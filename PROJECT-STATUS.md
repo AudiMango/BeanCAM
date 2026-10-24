@@ -1,0 +1,66 @@
+# BeanCAM project status
+Updated October 24, 2026. This checkpoint records the conversation and prior local inspections; it is not a fresh audit of the original Mac's checkout.
+
+## Current outcome
+Standalone preparation and queue UI are implemented locally. Windows-to-Mac Fusion connectivity was verified, and live jobs reached toolpath generation. No successful complete CAM generation, NC postprocessing, or editable F3D round-trip has been verified.
+
+Testing is moving from the Windows machine to a separate Mac with Fusion. Both Macs will be on the same network. Installation and connectivity on the replacement Mac are not yet confirmed. The original Mac hosts BeanCAM on port 3002.
+
+## Implemented locally
+- BeanParts-style light/dark appearance, row hover, static isometric part thumbnails and interactive STEP viewing.
+- STEP upload and quantities, stock inputs, actual-silhouette layout previews, rotation-aware heuristic nesting and manual arrangement editing.
+- Persistent source files, saved setups, separate Queue and Completed setups views, included part names/numbers and quantities, automatic pickup when a compatible Fusion runner is available.
+- Editable tool profiles, tool/material cutting profiles and operation templates. Missing cutting settings remain unset.
+- Imported team tool library; editable numbering currently 4 mm = T1, 5 mm = T2, 6 mm = T3.
+- grblHAL CPS imported and selected as the default post. Actual posted output remains unverified.
+- Fusion runner with authentication, connection-only mode, progress reporting, frozen placements, stock checks, profile patching, split-output code and feature-fit code. Feature-fit adapter code exists, but automatic selection of new-part CAD geometry is incomplete.
+
+## Agreed machining behavior
+- Bores: Fusion Bore, 4 mm.
+- Pockets: 2D Adaptive Clearing with radial stock, followed by 2D Contour wall finishing.
+- Internal through-cutouts: Adaptive Clearing only, without a separate finishing contour. This supersedes the original dedicated internal-contour stage.
+- Outside profiles: 2D Contour, last.
+- 6061/7075 non-bore features: prefer 6 mm, then 5 mm if 6 mm will not fit. Polycarbonate: only 4 mm throughout.
+- Toe clamps hold stock; wood screws through machined holes secure parts to the wasteboard. No extra clamp allowance, tabs or onion skin.
+- Intended output: numbered NC files split by operation/tool/sheet, a screw-installation stop after all bore files, one editable F3D per sheet and run-order instructions.
+
+## Uploaded Fusion template
+V1perations.f3dhsm-template contains:
+1. Bore1 — Bore.
+2. 2D Adaptive Roughing1 — pocket roughing / adaptive clearing.
+3. 2D Contour2 — pocket wall finishing (user-confirmed).
+4. 2D Contour3 — outside contour (user-confirmed).
+
+Last inspected machine settings selected this base template and grblHAL, but no app operation profile. The saved draft recipe had no base/source mapping and still contained the superseded internal-contour stage. Its radial allowance was 0.1 mm; separate material finishing values were absent. Recheck current settings on the original Mac before editing.
+
+## Live test findings and fixes
+- Initial Windows jobs failed the stock/WCS readback.
+- Runner now reapplies the exact solid stock on the created setup.
+- On the tested Windows Fusion build, CAM WCS matrix translations matched millimeters, while Design BRep bounds used centimeters. The validator was updated accordingly; wrong-origin/rotation/nonfinite-value checks remain.
+- Runner previously replaced the STEP occurrence transform. It now composes the layout transform with the imported transform and validates precise CAD bounds before and after placement.
+- Latest inspected failed run, October 24 at 19:56:25 UTC, passed the updated origin and placement checks and failed during toolpath generation.
+- User reported Bore: no machinable faces found / misaligned axes / bad tool orientation. User had also reported a low part position before the latest placement fix; visual confirmation after that fix is still needed.
+- Uploaded Adaptive and Contour XML contains empty chain selections. Importing the template does not automatically assign geometry to new STEP parts. This is a remaining implementation gap, not something the template alone resolves.
+- Last inspected queue had two waiting jobs and a stale Windows runner heartbeat. This is historical state; recheck before starting a replacement runner.
+
+## Next implementation and verification
+1. Install the runner on the replacement Mac in connection-only mode, confirm access to the host, and review waiting jobs before enabling processing.
+2. Implement automatic CAD selection: cylindrical hole walls for Bore, pocket floors/boundaries for roughing and wall finishing, internal through-cutouts for adaptive-only clearing, and outside boundaries for the final contour.
+3. Define the Bore-versus-Adaptive circular-feature cutoff; do not invent it.
+4. Migrate the app recipe to distinguish adaptive-only internal cutouts from finished pockets. Do not leave radial stock on cutout walls without a finishing operation.
+5. Finish base/source mapping and separate finishing profiles. Preserve existing user cutting settings.
+6. Run one real part end to end, inspect actual geometry coverage, Z placement and tool axes, confirm 6-to-5 fitting behavior, inspect split NC and reopen editable F3D. No physical machining validation has occurred.
+
+## Validation evidence
+Earlier application API/layout/profile/recipe tests and production builds passed at their recorded checkpoints. Latest runner checks passed placement math for 42 axis/layout combinations, 126 imported transform compositions, stock/WCS unit regressions, and connection-only behavior. These are automated checks, not proof of successful live machining.
+
+## Architecture and retention
+Develop BeanCAM independently now. Future hierarchy: Bean Tools → BeanParts → BeanCAM module, with shared authentication, part/stock records and manufacturing history. Fusion remains a separate backend service. No BeanParts code was modified for this standalone work. Uploaded CAD and generated artifacts are permanent unless an admin deletes them.
+
+## Source synchronization checkpoint
+Repository: https://github.com/AudiMango/BeanCAM (private).
+In this session GitHub reported repository size 0 and PROJECT-CONTEXT.md was not found. The original Mac environment is unavailable, and this cloud workspace does not contain its working tree. This status document can be committed now; the full local application and current changes have NOT been synchronized by this session.
+
+Resume on the original Mac at ~/Documents/ChatGPT/BeanCAM. Inspect AGENTS.md and PROJECT-CONTEXT.md, review the complete diff and ignore rules, run appropriate checks, then commit/push the intended sources. Exclude real config.json, .env files, connection keys, SQLite databases, user CAD, generated NC/F3D, node_modules and build output. Preserve concurrent queue/UI/post changes.
+
+Latest credential-free runner package is saved separately as BeanCAM-Windows-Runner.zip (also supports macOS), version 3. It does not replace a full source backup.
