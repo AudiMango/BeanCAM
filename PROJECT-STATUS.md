@@ -4,7 +4,7 @@ Updated October 24, 2026. Source and automated checks were inspected on the orig
 ## Current outcome
 Standalone preparation and queue UI are implemented locally. Windows-to-Mac Fusion connectivity was verified, and live jobs reached toolpath generation. No successful complete CAM generation, NC postprocessing, or editable F3D round-trip has been verified.
 
-Testing is moving from the Windows machine to a separate Mac with Fusion. Both Macs will be on the same network. Installation and connectivity on the replacement Mac are not yet confirmed. The original Mac hosts BeanCAM on port 3002.
+Testing has moved from the Windows machine to a separate Mac with Fusion. The replacement Mac has connected and accepted jobs. The original Mac hosts BeanCAM on port 3002.
 
 ## Implemented locally
 - BeanParts-style light/dark appearance, row hover, static isometric part thumbnails and interactive STEP viewing.
@@ -18,7 +18,7 @@ Testing is moving from the Windows machine to a separate Mac with Fusion. Both M
 ## Agreed machining behavior
 - Bores: Fusion Bore, 4 mm.
 - Pockets: 2D Adaptive Clearing with radial stock, followed by 2D Contour wall finishing.
-- Internal through-cutouts: Adaptive Clearing only, without a separate finishing contour. This supersedes the original dedicated internal-contour stage.
+- Internal through-cutouts and through-pockets: Adaptive Clearing followed by a finishing Contour. This supersedes the earlier adaptive-only rule.
 - Outside profiles: 2D Contour, last.
 - 6061/7075 non-bore features: prefer 6 mm, then 5 mm if 6 mm will not fit. Polycarbonate: only 4 mm throughout.
 - Toe clamps hold stock; wood screws through machined holes secure parts to the wasteboard. No extra clamp allowance, tabs or onion skin.
@@ -46,8 +46,8 @@ Last inspected machine settings selected this base template and grblHAL, but no 
 ## Next implementation and verification
 1. Install the runner on the replacement Mac in connection-only mode, confirm access to the host, and review waiting jobs before enabling processing.
 2. Implement automatic CAD selection: cylindrical hole walls for Bore, pocket floors/boundaries for roughing and wall finishing, internal through-cutouts for adaptive-only clearing, and outside boundaries for the final contour.
-3. Define the Bore-versus-Adaptive circular-feature cutoff; do not invent it.
-4. Migrate the app recipe to distinguish adaptive-only internal cutouts from finished pockets. Do not leave radial stock on cutout walls without a finishing operation.
+3. Apply the confirmed inclusive 7.5 mm Bore cutoff with the 4 mm cutter. Larger openings use Adaptive plus finishing; too-small holes require review.
+4. Migrate the app recipe so internal cutouts and through-pockets get Adaptive plus a finishing Contour, as clarified by the user.
 5. Finish base/source mapping and separate finishing profiles. Preserve existing user cutting settings.
 6. Run one real part end to end, inspect actual geometry coverage, Z placement and tool axes, confirm 6-to-5 fitting behavior, inspect split NC and reopen editable F3D. No physical machining validation has occurred.
 
@@ -66,5 +66,22 @@ App tests, seven Python runner checks and the production build passed on October
 
 Private config.json, environment credentials, SQLite databases, user STEP files, generated NC/F3D, package output, dependencies and build directories are excluded. The existing local files and queue are preserved. No application restart or deployment is part of this source synchronization.
 
-The runner package supports macOS as well as Windows. The replacement Mac still needs installation, connection-only verification and review of queued jobs before processing.
+The runner package supports macOS as well as Windows. Review waiting jobs before restarting a processing runner.
 
+## Latest implementation checkpoint
+The replacement Mac has since connected and run jobs; latest inspected generation reached toolpaths and failed with missing selections. LAN layout preview now works after the UUID fix.
+
+First-stage Bore recognition is now implemented for complete vertical cylindrical through-holes above 4 mm through 7.5 mm inclusive. It validates the 4 mm tool/reach, excludes bosses/partial cylinders, supports split cylindrical faces and assigns explicit faces to the imported Bore operation. Smaller/blind/stepped bores require review in this initial implementation. SDK-shaped recognition tests pass; real Fusion recognition/toolpath verification is pending. Pockets and contours still need automatic selection, so a full generation can still fail after this update. The runner now reports the names and errors of failing operations.
+
+
+
+## Current pocket-recognition checkpoint
+Closed blind pockets and through-cutouts now have automatic BRep selection in new BEAN operation-profile jobs. Matching roughing and optional finishing use exact boundaries, CAD depth and the configured 6/5 or polycarbonate 4 mm candidates. Circular openings through 7.5 mm remain with Bore. New recipes use four stages, retaining legacy stage support for old snapshots. Runner 0.4 advertises plate-recognition-v1; old runners cannot claim these jobs.
+
+Open/stepped/island-bearing pockets and unsupported sloped/curved geometry explicitly need review. Bore recognition currently supports simple through holes. Automatic outside selection and native Fusion verification remain pending; no complete CAM output is claimed. The saved local BEAN recipe still needs base/source mapping and selection, with finishing values unset.
+
+The finishing-pass checkbox has now been applied to the original Mac checkout. Tests cover persistence, old-job immutability and zero radial stock when finishing is disabled. All application and nine Python runner checks pass. A fresh isolated-host HTTP smoke test passed in the cloud workspace. The Mac build/start checkpoint follows in the conversation; no user data has been migrated.
+
+For a fresh local host: install Node.js 24+, then run npm install, npm run setup:runner, npm run build and npm run start:lan from app/. Reconfigure a remote Fusion runner to point at that host and review queued jobs before enabling processing.
+
+The original Mac has now built and started the updated application. HTTP checks passed for the page, workspace and processing APIs; saved data remains present. Current LAN test address: http://10.0.0.185:3002 (replaces the earlier address). Native Fusion verification remains pending.

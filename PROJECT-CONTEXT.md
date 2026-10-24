@@ -580,6 +580,41 @@ source commit; upstream Website/Runner local edits are preserved as reference
 patches with base commit IDs. Private configuration, environment files, SQLite,
 user CAD and generated output remain local. No runtime restart or deployment.
 
+## LAN layout preview fix — October 24, 2026
+
+Live browser on http://10.0.0.168:3002 showed Preview layout failing with
+crypto.randomUUID is not a function. Insecure LAN HTTP does not expose that API.
+Added shared newId using native randomUUID when available, otherwise cryptographic
+getRandomValues with UUID v4 bits. Nesting worker, arrangement copies and profile
+editors use it. Added a nesting regression without randomUUID; full npm tests and
+production build pass. React review confirmed direct imports and no hook changes.
+Attempt to stop port-3002 server PID 90293 returned operation not permitted, so the
+running app still requires a manual restart before live-browser verification.
+
+## Bore recognition first stage and corrected cutout policy — October 24, 2026
+
+User confirmed through-pockets and internal cutouts ALSO get Adaptive Clearing
+followed by a finishing Contour. This supersedes the earlier adaptive-only cutout
+rule. User approved 7.5 mm inclusive as the Bore upper cutoff, using the 4 mm tool.
+Larger circular openings require Adaptive plus finishing; too-small holes review.
+
+Replacement Mac has now connected and processed jobs. Latest inspected job at
+22:12:24Z failed at toolpath generation with the same missing geometry issue.
+User confirmed LAN layout preview worked after the UUID fix; generation reached
+the runner successfully. No full end-to-end CAM output is verified.
+
+Added bore_recognition.py as the first automatic CAD selection stage. It recognizes
+complete Z-aligned cylindrical through holes from placed BRep bodies, excludes
+external bosses and partial cylindrical corners, combines split cylindrical faces,
+selects holes above 4 and up to 7.5 mm, and defers larger openings to future pocket
+selection. Small/blind/stepped bores fail with review diagnostics in this initial
+scope. It checks actual 4 mm tool diameter and flute reach, assigns explicit face
+geometry and disables same-diameter expansion. No Manufacturing Extension is used.
+Applied after template operations are imported, with a single Bore source per
+sheet restriction. Added operation names/errors to failed-toolpath diagnostics.
+SDK-shaped recognition tests and connection checks pass. Real Mac Fusion selection
+API behavior and generated Bore paths still need a retry; pockets/contours still
+need their own automatic geometry selection and remain full-generation blockers.
 
 ## Optional pocket finishing — October 24, 2026
 
@@ -601,3 +636,46 @@ finishing profiles, zero-stock overrides, clearance and artifact coverage.
 This change was prepared against GitHub in a cloud workspace because the original
 Mac environment is unavailable. Applying it to port 3002 and live Fusion testing
 remain pending. Automatic pocket/cutout geometry recognition remains unfinished.
+
+
+## Pocket recognition and local test host — October 24, 2026
+
+User approved pocket/cutout recognition and may move test hosting to the current
+computer. Work began in a cloud workspace; user then reconnected the original Mac.
+Finishing toggle changes from GitHub were brought into the Mac checkout while
+preserving the LAN UUID fix, latest Bore code, private config and saved data.
+
+New BEAN profile snapshots freeze geometrySelection=plate-brep-v1 and a 7.5 mm
+Bore cutoff. Runner 0.4 recognizes simple closed blind floors and through-cutout
+bottom loops, excludes Bore-size circles, checks straight walls reaching stock
+top, deduplicates per part instance and uses exact planar regions for cutter fit.
+It applies the same boundary to Adaptive and optional wall finishing, explicitly
+sets stock-top-relative CAD depth and checks selection readback. Open, stepped,
+island-bearing, sloped, tapered or curved-floor geometry needs review in this
+initial scope. Bore still initially supports simple through holes only.
+
+New recipes use Bore, pocket roughing, optional pocket finishing and outside
+contour. The legacy internal-contour enum remains for old queued jobs, but its
+separate stage is omitted from new BEAN jobs to avoid duplicate cutout finishing.
+With finishing disabled, new jobs omit finishing and use zero radial stock. Axial
+stock is zero for these floor-depth-aware pocket operations. No cutting presets
+or finishing feed values were invented. Old snapshots remain unchanged.
+
+New capability plate-recognition-v1 prevents older runners claiming recognition
+jobs. Added analytical/SDK-shaped tests for pocket kinds, circle cutoff, split
+arcs, repeated instances, unsupported geometry, explicit depth/side, matching
+finish boundaries, 6/5 candidates and polycarbonate-only 4 mm. Npm and Python
+checks pass on the Mac. Real Fusion kernel/toolpath/post/archive verification is
+still pending. Outside source selection remains unresolved in the uploaded
+template, so complete automatic CAM is not yet verified.
+
+Added start:lan and test:runner scripts. Fresh isolated-host startup and HTTP/API
+smoke tests passed in the cloud workspace. The original Mac remains the data host;
+no saved parts, presets or jobs were migrated. Its saved BEAN recipe is still
+unmapped and not selected, and finishing settings remain unset; configure it
+before a recognition test. Template-only submissions keep their legacy behavior.
+
+Mac production build and real HTTP checks passed for /, /api/workspace and
+/api/processing. Started the updated app on 0.0.0.0:3002; current LAN IP is
+10.0.0.185 (supersedes the earlier 10.0.0.168). Original saved jobs and recipe
+remain present. The updated runner package's helper uses this current LAN URL.

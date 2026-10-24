@@ -1,5 +1,18 @@
 # BeanCAM
 
+Latest recognition checkpoint: BEAN operation profiles now freeze automatic closed
+pocket/through-cutout selection, a 7.5 mm Bore cutoff and optional wall finishing.
+Blind floors use their actual CAD depth; through-cutouts use the stock depth.
+Open, stepped, island-bearing, sloped and curved-floor pockets require review in
+this first version. Native Fusion selection/toolpath validation is still pending.
+Outside profiles still require a resolved source selection. Template-only jobs
+retain their previous workflow; use a mapped BEAN operation profile for recognition.
+
+For LAN testing on another host, use Node.js 24+, `npm install`, `npm run build`,
+then `npm run start:lan` from app/. Run `npm run setup:runner` for a fresh matching
+local credential pair. Keep the server terminal open. Existing saved data is in
+the original host's ignored data/ directory and is not transferred by Git.
+
 Current checkpoint: [../PROJECT-STATUS.md](../PROJECT-STATUS.md). Windows Fusion
 connectivity and toolpath-generation attempts have been tested; successful CAM
 output is still blocked by incomplete automatic geometry selection. Testing is

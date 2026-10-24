@@ -15,7 +15,7 @@ export function materialKey(name:string):Material|null{return /7075/.test(name)?
 export function profileClearance(stock:Stock,config:CamProfiles,id:string):Stock{
  const template=config.templates.find(t=>t.id===id);if(!template)return stock;
  const existing=stock.operations||[];
- const operations=template.operations.filter(op=>!(template.usePlateRules&&template.pocketFinishing===false&&['pocket-finishing','internal-contours'].includes(op.stage||''))).flatMap(op=>{const diameters=template.usePlateRules?preferredDiameters(materialKey(stock.material)||'',op.stage||'internal-contours'):[];const tool=template.usePlateRules?config.tools.find(t=>Math.abs(t.diameter-diameters[0])<.01):config.tools.find(t=>t.id===op.tool);if(!tool)return [];const name='App operation: '+op.id;const previous=existing.find(o=>o.name===name);return [{name,diameter:tool.diameter,radialAllowance:template.usePlateRules&&template.pocketFinishing===false&&op.stage==='pocket-roughing'?0:Math.max(previous?.radialAllowance||0,op.overrides.stockToLeave||0,op.stage==='pocket-roughing'?template.radialStock||0:0),leadReach:previous?.leadReach||0,external:true}]});
+ const operations=template.operations.filter(op=>!(template.usePlateRules&&(op.stage==='internal-contours'||(template.pocketFinishing===false&&op.stage==='pocket-finishing')))).flatMap(op=>{const diameters=template.usePlateRules?preferredDiameters(materialKey(stock.material)||'',op.stage||'internal-contours'):[];const tool=template.usePlateRules?config.tools.find(t=>Math.abs(t.diameter-diameters[0])<.01):config.tools.find(t=>t.id===op.tool);if(!tool)return [];const name='App operation: '+op.id;const previous=existing.find(o=>o.name===name);return [{name,diameter:tool.diameter,radialAllowance:template.usePlateRules&&template.pocketFinishing===false&&op.stage==='pocket-roughing'?0:Math.max(previous?.radialAllowance||0,op.overrides.stockToLeave||0,op.stage==='pocket-roughing'?template.radialStock||0:0),leadReach:previous?.leadReach||0,external:true}]});
  return {...stock,operations:[...existing.filter(o=>!o.name.startsWith('App operation: ')),...operations]};
 }
 function label(v:unknown){if(typeof v!=='string'||!v.trim()||v.length>150)throw Error('Enter a name or identifier under 150 characters')}
@@ -34,8 +34,9 @@ export function resolveProfile(config:CamProfiles,id:string,material:string,sour
  const template=config.templates.find(t=>t.id===id);if(!template)throw Error('Saved operation template no longer exists');
  const key=materialKey(material);if(!key)throw Error('Choose Polycarbonate, 6061 or 7075 for this operation template');
  const source=sources.find(s=>s.id===template.base);if(!source)throw Error('Select a base Fusion template for this recipe');if(!template.operations.length)throw Error('Add at least one operation to the template');if(template.usePlateRules&&!template.operations.some(o=>o.stage==='bores'))throw Error('A bore stage is required before installing screw workholding');
- const active=template.operations.filter(op=>!(template.usePlateRules&&template.pocketFinishing===false&&['pocket-finishing','internal-contours'].includes(op.stage||'')));
+ const active=template.operations.filter(op=>!(template.usePlateRules&&(op.stage==='internal-contours'||(template.pocketFinishing===false&&op.stage==='pocket-finishing'))));
  if(template.usePlateRules&&template.pocketFinishing!==false&&active.some(o=>o.stage==='pocket-roughing')&&!active.some(o=>o.stage==='pocket-finishing'))throw Error('Add a pocket finishing stage or turn off Finishing pass for pockets');
+ if(template.usePlateRules){if(new Set(active.map(o=>o.stage)).size!==active.length)throw Error('Use one source operation per BEAN recipe stage');for(const stage of ['pocket-roughing','outside-contours'])if(!active.some(o=>o.stage===stage))throw Error('Add the required '+stage+' stage for automatic geometry recognition')}
  const ordered=template.usePlateRules?[...active].sort((a,b)=>plateStages.indexOf(a.stage!)-plateStages.indexOf(b.stage!)):active;
  const resolveTool=(tool:ToolProfile|undefined,stage:PlateStage|undefined)=>{
   if(!tool)throw Error('Add the required 4, 5 and 6 mm tool profiles');
@@ -55,6 +56,8 @@ export function resolveProfile(config:CamProfiles,id:string,material:string,sour
    if(template.pocketFinishing!==false&&(template.radialStock==null||template.radialStock<=0))throw Error('Set the pocket roughing radial stock allowance');
    if(!base.parameters.includes('stockToLeave'))throw Error('Adaptive source must support radial stock to leave');
    overrides.stockToLeave=template.pocketFinishing===false?0:template.radialStock!;
+   if(!base.parameters.includes('verticalStockToLeave'))throw Error('Adaptive source must support axial stock to leave');
+   overrides.verticalStockToLeave=0;
   }
   if(template.usePlateRules&&['pocket-finishing','internal-contours','outside-contours'].includes(op.stage!)){
    if(!base.parameters.includes('stockToLeave'))throw Error('Finishing contour source must support stock to leave');
@@ -64,7 +67,7 @@ export function resolveProfile(config:CamProfiles,id:string,material:string,sour
   const candidates=template.usePlateRules?diameters.map(d=>resolveTool(config.tools.find(t=>Math.abs(t.diameter-d)<.01),op.stage)):[resolveTool(config.tools.find(t=>t.id===op.tool),undefined)];
   return {...op,strategy,...candidates[0],...(template.usePlateRules?{candidates}:{}),overrides};
  });
- return {revision:config.revision,id:template.id,name:template.name,base:template.base,material:key,...(template.usePlateRules?{recipe:plateRecipe,pocketFinishing:template.pocketFinishing!==false,featureFit:'fusion-planar-offset-v1'}:{}),output:{split:'operation-and-tool'},operations};
+ return {revision:config.revision,id:template.id,name:template.name,base:template.base,material:key,...(template.usePlateRules?{recipe:plateRecipe,geometrySelection:'plate-brep-v1',boreMaxDiameter:7.5,pocketFinishing:template.pocketFinishing!==false,featureFit:'fusion-planar-offset-v1'}:{}),output:{split:'operation-and-tool'},operations};
 }
 
 export function recipeExecutionIssue(_profile:ReturnType<typeof resolveProfile>):string|null{return null}

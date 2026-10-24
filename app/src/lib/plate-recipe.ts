@@ -1,4 +1,5 @@
 export const plateStages=['bores','pocket-roughing','pocket-finishing','internal-contours','outside-contours'] as const;
+export const currentPlateStages=plateStages.filter(stage=>stage!=='internal-contours');
 export type PlateStage=typeof plateStages[number];
 export const stageLabels:Record<PlateStage,string>={bores:'Bores','pocket-roughing':'Pocket roughing','pocket-finishing':'Pocket wall finishing','internal-contours':'Internal contours','outside-contours':'Outside contours'};
 export const stageStrategies:Record<PlateStage,string>={bores:'bore','pocket-roughing':'adaptive2d','pocket-finishing':'contour2d','internal-contours':'contour2d','outside-contours':'contour2d'};

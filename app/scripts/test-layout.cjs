@@ -3,6 +3,16 @@ require.extensions['.ts']=(m,file)=>m._compile(ts.transpileModule(fs.readFileSyn
 const {nest}=require('../src/lib/nesting.ts'),{mask,shapeConflict,rotated,effectiveGap}=require('../src/lib/shapes.ts'),{initialHistory,layoutReducer,move}=require('../src/lib/layout.ts');
 const rect=(x,y,w,h)=>[[x,y,x+w,y,x+w,y+h],[x,y,x+w,y+h,x,y+h]],L={w:60,h:60,triangles:[...rect(0,0,60,14),...rect(0,14,14,46)]};
 const stock={w:85,h:85,t:3,gap:2,margin:2,material:'test',rotations:[0,90,180,270]};
+// LAN HTTP pages/workers expose getRandomValues but not randomUUID.
+const cryptoDescriptor=Object.getOwnPropertyDescriptor(globalThis,'crypto');
+try{
+ const webcrypto=require('node:crypto').webcrypto;
+ Object.defineProperty(globalThis,'crypto',{configurable:true,value:{getRandomValues:a=>webcrypto.getRandomValues(a)}});
+ const lan=nest({parts:[{id:'L',shape:L}],qty:{L:2},stock});
+ assert.equal(lan.placed.length,2,'LAN preview must work without crypto.randomUUID');
+ assert.equal(new Set(lan.placed.map(p=>p.id)).size,2);
+ for(const p of lan.placed)assert.match(p.id,/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+}finally{Object.defineProperty(globalThis,'crypto',cryptoDescriptor)}
 const t=performance.now(),result=nest({parts:[{id:'L',shape:L}],qty:{L:2},stock});
 assert.equal(result.unplaced.length,0);assert.equal(result.sheetCount,1,'Concave copies must share a sheet that cannot hold two rectangular envelopes');
 const rotation=nest({parts:[{id:'long',shape:{w:100,h:20}}],qty:{long:1},stock:{...stock,w:60,h:120}});assert.equal(rotation.unplaced.length,0);assert.equal(rotation.placed[0].rot,90,'Rotate long part to fit stock');

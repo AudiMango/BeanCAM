@@ -13,7 +13,9 @@
     "start": "next start --hostname 127.0.0.1 --port 3002",
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test-layout.cjs && node scripts/test-api.cjs && node scripts/test-cam-readiness.cjs && node scripts/test-tool-library.cjs && node scripts/test-profiles.cjs && node scripts/test-plate-recipe.cjs && node scripts/test-feature-artifacts.cjs && node scripts/test-runner-link.cjs",
-    "setup:runner": "node scripts/setup-runner.cjs"
+    "setup:runner": "node scripts/setup-runner.cjs",
+    "test:runner": "python3 scripts/test-fusion-placement.py && python3 scripts/test-fusion-stock.py && python3 scripts/test-fusion-profiles.py && python3 scripts/test-fusion-output.py && python3 scripts/test-feature-fit.py && python3 scripts/test-feature-adapter.py && python3 scripts/test-bore-recognition.py && python3 scripts/test-pocket-recognition.py && python3 scripts/test-runner-connection.py",
+    "start:lan": "next start --hostname 0.0.0.0 --port 3002"
   },
   "dependencies": {
     "next": "15.5.26",

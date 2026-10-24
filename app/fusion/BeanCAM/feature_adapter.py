@@ -13,6 +13,7 @@ import adsk.fusion
 import adsk.cam
 from .feature_fit import select_candidate, GeometryReview
 from .profiles import patch_template
+from .pocket_recognition import recognize_pockets, stage_feature, set_pocket_depth
 
 def items(collection):
     return [collection.item(i) for i in range(collection.count)]
@@ -156,9 +157,17 @@ def apply_feature(operation,stage,feature):
     selection=chains.createNewPocketSelection() if kind=='pocket' else chains.createNewFaceContourSelection() if kind=='face' else chains.createNewChainSelection()
     for key,item in feature['props'].items():
         if hasattr(selection,key):setattr(selection,key,item)
+        elif feature.get('automatic'):raise GeometryReview('Fusion selection lacks required side control: '+key)
     selection.inputGeometry=geometry
     value.applyCurveSelections(chains)
     if selection.hasError:raise GeometryReview('Cannot apply explicit feature geometry: '+selection.error)
+    if feature.get('automatic'):
+        if getattr(selection,'isOpen',False):raise GeometryReview('Recognized pocket resolved as an open chain')
+        if kind=='chain':
+            resolved=list(selection.value)
+            if {edge_key(e) for e in resolved}!={edge_key(e) for e in geometry}:
+                raise GeometryReview('Fusion pocket selection expanded or lost boundary edges')
+        set_pocket_depth(operation,feature['depth'])
 
 def create_from_source(setup,cam,folder,base_bytes,profile,spec):
     path=os.path.join(folder,'feature-'+hashlib.sha256(spec['id'].encode()).hexdigest()[:24]+'.f3dhsm-template')
@@ -173,8 +182,14 @@ def create_from_source(setup,cam,folder,base_bytes,profile,spec):
     operation=added[0];operation.name='BeanCAM:'+spec['id']
     return operation
 
-def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda message:None):
+def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda message:None,models=None):
     kernel=FusionKernel();expanded=[];records=[];skipped=[]
+    automatic=profile.get('geometrySelection')=='plate-brep-v1'
+    pockets=None
+    if automatic:
+        if models is None:raise GeometryReview('Automatic pocket recognition requires the placed sheet models')
+        pockets=recognize_pockets(models,stock,kernel,profile['boreMaxDiameter'])
+        progress('Recognized '+str(len(pockets))+' closed pockets/cutouts')
     for spec in profile['operations']:
         progress('Checking feature fit: '+spec['stage'])
         probe=create_from_source(setup,cam,folder,base_bytes,profile,spec)
@@ -185,7 +200,9 @@ def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda mess
             expanded.append(spec)
             records.append(dict(id=spec['id'],parent=spec['id'],tool=spec['tool']['number'],fit=dict(method='fixed-bore-tool-v1',depth=stock['t'])))
             continue
-        features=extract_features(probe,spec['stage'],kernel)
+        features=([stage_feature(f,spec['stage']) for f in pockets]
+                  if automatic and spec['stage'] in ('pocket-roughing','pocket-finishing')
+                  else extract_features(probe,spec['stage'],kernel))
         if not probe.deleteMe():raise GeometryReview('Cannot remove feature-selection probe')
         if not features:
             skipped.append(dict(parent=spec['id'],reason='no-selected-features'));continue
@@ -194,7 +211,7 @@ def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda mess
             allowance=spec['overrides'].get('stockToLeave',0)
             depth=stock['t']
             if spec['stage'] in ('pocket-roughing','pocket-finishing'):
-                depth=stock['t']-feature['region'].boundingBox.minPoint.z*10
+                depth=feature['depth'] if feature.get('automatic') else stock['t']-feature['region'].boundingBox.minPoint.z*10
                 if not math.isfinite(depth) or depth<=0.001 or depth>stock['t']+0.001:raise GeometryReview('Pocket source must select its actual horizontal floor/bottom boundary')
             candidate,fit=select_candidate(candidates,feature['region'],kernel,feature['outside'],allowance,depth)
             child={**copy.deepcopy(spec),**candidate,'id':spec['id']+'~f'+str(index+1).zfill(4)}

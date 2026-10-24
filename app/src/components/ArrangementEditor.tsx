@@ -1,4 +1,5 @@
 "use client";
+import {newId} from '../lib/new-id';
 import {useMemo,useRef,useState,useEffect} from 'react';
 import type {Dispatch,KeyboardEvent,PointerEvent} from 'react';
 import type {Part,Placement} from '../lib/model';
@@ -33,7 +34,7 @@ export default function ArrangementEditor({parts,qty,history,dispatch,disabled=f
  function update(p:Placement){commit({...layout,placed:placed.map(a=>a.id===p.id?p:a)})}
  function rotate(){if(!picked)return;const g=geo[picked.part],b=bounds(picked,g),p={...picked,rot:(()=>{const allowed=stock.rotations||[0,90,180,270];return allowed[(allowed.indexOf(picked.rot)+1)%allowed.length]})()},n=bounds(p,g);update(move(p,g,stock,picked.x+(b.w-n.w)/2,picked.y+(b.h-n.h)/2,0))}
  async function autoArrange(){setNesting(true);setMessage('Nesting actual part shapes and testing rotations…');try{const request={parts:parts.map(p=>({id:p.id,shape:geo[p.id]})),qty,stock};const running=startNesting(request);task.current=running;const result=await running.promise;commit({...layout,placed:result.placed,sheetCount:result.sheetCount});select('');setMessage(`${result.unplaced.length?result.unplaced.length+' copies cannot fit. ':''}Shape nesting complete; ${result.resolution} mm conservative resolution.`)}catch(e){setMessage((e as Error).message)}finally{task.current=null;setNesting(false)}}
- function addCopy(part:string){const p=findSpace(part,geo,layout,sheet);if(!p){setMessage('No clear space on this sheet. Add a sheet or move parts, then try again.');return}p.id=crypto.randomUUID();commit({...layout,placed:[...placed,p]});select(p.id);setMessage('')}
+ function addCopy(part:string){const p=findSpace(part,geo,layout,sheet);if(!p){setMessage('No clear space on this sheet. Add a sheet or move parts, then try again.');return}p.id=newId();commit({...layout,placed:[...placed,p]});select(p.id);setMessage('')}
  function point(svg:SVGSVGElement,event:{clientX:number,clientY:number}){
   const matrix=svg.getScreenCTM();if(!matrix)return null;
   const p=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());

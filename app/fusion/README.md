@@ -1,5 +1,18 @@
 # Local Fusion runner
 
+Runner 0.4 adds `plate-recognition-v1` for new BEAN profile jobs. It recognizes
+simple closed horizontal pockets and straight through-cutouts from placed CAD,
+excludes circular openings through 7.5 mm for Bore, and creates matching Adaptive
+and optional finishing selections per feature. It applies explicit CAD depths.
+Axial stock is zero; radial stock is zero when finishing is disabled. Older
+runners cannot claim these jobs. Legacy snapshots retain their earlier contract.
+
+This first recognition scope flags open/stepped/island-bearing pockets, chamfers,
+tapers, sloped or curved faces for review. Outside geometry still comes from its
+source operation; automatic outside selection remains pending. API-shaped tests
+are not native Fusion/kernel or machining verification. Use a mapped app-owned
+BEAN recipe; importing a template alone does not activate recognition.
+
 From app/, run `npm run setup:runner`. This writes a matching local credential to
 ignored `.env.local` and `fusion/BeanCAM/config.json`. It preserves existing keys.
 Restart the app after setup. Do not commit either credential file.

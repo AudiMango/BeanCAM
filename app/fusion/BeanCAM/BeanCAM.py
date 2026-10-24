@@ -6,6 +6,7 @@ from .placement import placement_matrix, compose_placement, placed_bounds, valid
 from .profiles import patch_template
 from .output import group_outputs, stage_for
 from .feature_adapter import expand_recipe
+from .bore_recognition import assign_bores
 import base64, json, os, threading, time, urllib.request, urllib.error, traceback, tempfile, math
 APP = None
 EVENT = 'beanCAM_generation_v1'
@@ -16,7 +17,7 @@ CURRENT = None
 CONFIG = {}
 
 def request(action, **data):
-    payload = dict(action=action, runner=CONFIG['runner'], connectionOnly=bool(CONFIG.get('connectionOnly',False)), capabilities=['cam-profiles-v1','operation-tool-output-v1','feature-fit-v1'], **data)
+    payload = dict(action=action, runner=CONFIG['runner'], connectionOnly=bool(CONFIG.get('connectionOnly',False)), capabilities=['cam-profiles-v1','operation-tool-output-v1','feature-fit-v1','plate-recognition-v1'], **data)
     req = urllib.request.Request(CONFIG['url'].rstrip('/')+'/api/runner', json.dumps(payload).encode(), {'Content-Type':'application/json','Authorization':'Bearer '+CONFIG['key']})
     try:
         with urllib.request.urlopen(req,timeout=30) as response:
@@ -117,12 +118,18 @@ def generate(job):
             validate_stock_coordinates(setup,stock,stock_body)
             profile=snapshot.get('camProfile');feature_records=[];skipped=[]
             if profile and profile.get('featureFit')=='fusion-planar-offset-v1':
-                profile,feature_records,skipped=expand_recipe(setup,cam,folder,base_template,profile,stock,lambda message:report('progress',stage=message))
+                profile,feature_records,skipped=expand_recipe(setup,cam,folder,base_template,profile,stock,lambda message:report('progress',stage=message),models=models)
             else:
                 if profile:
                     with open(assets['template'],'wb') as f:f.write(base_template)
                     patch_template(assets['template'],profile)
                 template=adsk.cam.CreateFromCAMTemplateInput.create();template.camTemplate=adsk.cam.CAMTemplate.createFromFile(assets['template']);setup.createFromCAMTemplate2(template)
+            bores=[op for op in cam.allOperations if op.strategy=='bore']
+            if len(bores)>1:raise RuntimeError('Automatic Bore recognition currently requires one Bore source operation per sheet')
+            if bores:
+                report('progress',stage='Recognizing bores up to 7.5 mm')
+                recognition=assign_bores(bores[0],models,stock)
+                APP.log('BeanCAM: selected '+str(len(recognition['holes']))+' through bores; '+str(len(recognition['larger']))+' larger circular features need Adaptive and finishing')
             report('heartbeat')
             report('progress',stage='Generating toolpaths for sheet '+str(sheet))
             future=cam.generateAllToolpaths(False)
@@ -131,7 +138,10 @@ def generate(job):
                 if STOP.is_set() or time.monotonic()>deadline:raise RuntimeError('Generation interrupted or timed out')
                 adsk.doEvents();time.sleep(.1)
             operations=list(cam.allOperations)
-            if not operations or any(not o.hasToolpath or not o.isToolpathValid or o.hasError for o in operations):raise RuntimeError('Missing or invalid generated toolpaths; inspect template selections in Fusion')
+            invalid=[o for o in operations if not o.hasToolpath or not o.isToolpathValid or o.hasError]
+            if not operations or invalid:
+                details='; '.join(o.name+': '+str(getattr(o,'error','') or 'no valid toolpath; check geometry selection') for o in invalid)
+                raise RuntimeError('Missing or invalid generated toolpaths: '+(details[:3000] or 'No operations created'))
             validate_stock_coordinates(setup,stock,stock_body)
             report('progress',stage='Exporting sheet '+str(sheet))
             f3d=os.path.join(folder,'sheet-'+str(sheet)+'.f3d')

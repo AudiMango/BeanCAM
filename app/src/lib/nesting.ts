@@ -1,3 +1,4 @@
+import {newId} from './new-id';
 import type {Placement,Stock} from './model';
 import type {Shape,Mask} from './shapes';
 import {effectiveGap,mask} from './shapes';
@@ -45,7 +46,7 @@ export function nest({parts,qty,stock}:NestRequest):NestResult{
    if(chosen){if(!boards[index])boards.push(b);break}
   }
   if(!chosen){unplaced.push(part.id);continue}
-  const a=chosen;occupy(boards[a.sheet],a.m,a.x,a.y);placed.push({id:crypto.randomUUID(),part:part.id,x:a.x*resolution,y:a.y*resolution,rot:a.rot,sheet:a.sheet+1});
+  const a=chosen;occupy(boards[a.sheet],a.m,a.x,a.y);placed.push({id:newId(),part:part.id,x:a.x*resolution,y:a.y*resolution,rot:a.rot,sheet:a.sheet+1});
  }
  return {placed,unplaced,sheetCount:Math.max(1,boards.length),resolution};
 }
