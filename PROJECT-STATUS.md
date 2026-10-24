@@ -33,7 +33,7 @@ V1perations.f3dhsm-template contains:
 
 Last inspected machine settings selected this base template and grblHAL, but no app operation profile. The saved draft recipe had no base/source mapping and still contained the superseded internal-contour stage. Its radial allowance was 0.1 mm; separate material finishing values were absent. Recheck current settings on the original Mac before editing.
 
-## Live test findings and fixes
+## Historical live test findings and fixes
 - Initial Windows jobs failed the stock/WCS readback.
 - Runner now reapplies the exact solid stock on the created setup.
 - On the tested Windows Fusion build, CAM WCS matrix translations matched millimeters, while Design BRep bounds used centimeters. The validator was updated accordingly; wrong-origin/rotation/nonfinite-value checks remain.
@@ -44,12 +44,11 @@ Last inspected machine settings selected this base template and grblHAL, but no 
 - Last inspected queue had two waiting jobs and a stale Windows runner heartbeat. This is historical state; recheck before starting a replacement runner.
 
 ## Next implementation and verification
-1. Install the runner on the replacement Mac in connection-only mode, confirm access to the host, and review waiting jobs before enabling processing.
-2. Implement automatic CAD selection: cylindrical hole walls for Bore, pocket floors/boundaries for roughing and wall finishing, internal through-cutouts for adaptive-only clearing, and outside boundaries for the final contour.
-3. Apply the confirmed inclusive 7.5 mm Bore cutoff with the 4 mm cutter. Larger openings use Adaptive plus finishing; too-small holes require review.
-4. Migrate the app recipe so internal cutouts and through-pockets get Adaptive plus a finishing Contour, as clarified by the user.
-5. Finish base/source mapping and separate finishing profiles. Preserve existing user cutting settings.
-6. Run one real part end to end, inspect actual geometry coverage, Z placement and tool axes, confirm 6-to-5 fitting behavior, inspect split NC and reopen editable F3D. No physical machining validation has occurred.
+1. Map and select the saved BEAN operation profile: Bore, Adaptive, pocket finishing and outside contour. Configure finishing values, or disable the optional finishing pass for an initial test.
+2. Implement automatic outside-boundary selection. Pockets and through-cutouts now have an initial recognizer; unsupported open/stepped/island-bearing or curved geometry requires review.
+3. Install runner 0.4 on the Fusion computer, use the current host URL, and review queued jobs before processing. The Mac host is currently http://10.0.0.185:3002.
+4. Run a real part and inspect Bore recognition, pocket/cutout boundaries, exact depths, 6-to-5 cutter choice and optional finishing. The approved Bore cutoff is 7.5 mm inclusive with the 4 mm cutter.
+5. Verify separate NC files, screw-installation instructions and reopened editable F3D. No complete live CAM or physical machining validation has occurred.
 
 ## Validation evidence
 Earlier application API/layout/profile/recipe tests and production builds passed at their recorded checkpoints. Latest runner checks passed placement math for 42 axis/layout combinations, 126 imported transform compositions, stock/WCS unit regressions, and connection-only behavior. These are automated checks, not proof of successful live machining.
