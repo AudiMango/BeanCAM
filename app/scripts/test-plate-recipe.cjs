@@ -12,11 +12,43 @@ assert.deepEqual(alloy.operations.map(o=>o.stage),plateStages);assert.deepEqual(
 const draft=structuredClone(config);draft.templates[0].base='';draft.templates[0].radialStock=null;draft.templates[0].operations.forEach(o=>o.source=-1);assert.equal(validateProfiles(draft,[]).templates[0].radialStock,null);assert.throws(()=>resolveProfile(draft,'recipe','6061',[]),/base Fusion template/);
 const unfinished=structuredClone(config);delete unfinished.materials.find(p=>p.tool==='tool6'&&p.material==='6061').finishing;assert.throws(()=>resolveProfile(unfinished,'recipe','6061',sources),/finishing/);
 const unset=structuredClone(config);unset.templates[0].radialStock=null;assert.throws(()=>resolveProfile(unset,'recipe','6061',sources),/radial stock/);
+// Finishing is enabled for older templates; disabling it preserves mappings but
+// removes pocket/cutout finishing from frozen jobs and leaves no radial stock.
+assert.equal(clean.templates[0].pocketFinishing,true);
+assert.equal(alloy.pocketFinishing,true);
+const noFinish=structuredClone(config);noFinish.templates[0].pocketFinishing=false;
+noFinish.templates[0].radialStock=null;
+noFinish.templates[0].operations.find(o=>o.stage==='pocket-finishing').source=-1;
+noFinish.materials.forEach(p=>delete p.finishing);
+const noFinishClean=validateProfiles(noFinish,sources);
+assert.equal(noFinishClean.templates[0].pocketFinishing,false);
+assert.equal(noFinishClean.templates[0].operations.length,5,'Preserve disabled stage mappings');
+const roughOnly=resolveProfile(noFinishClean,'recipe','6061',sources);
+assert.equal(roughOnly.pocketFinishing,false);
+assert.deepEqual(roughOnly.operations.map(o=>o.stage),['bores','pocket-roughing','outside-contours']);
+assert.equal(roughOnly.operations.find(o=>o.stage==='pocket-roughing').overrides.stockToLeave,0);
+assert.equal(roughOnly.operations.at(-1).stage,'outside-contours');
+const noFinishClearance=profileClearance({material:'6061',operations:[{name:'App operation: pocket-roughing',radialAllowance:2,leadReach:1}]},noFinishClean,'recipe');
+assert(!noFinishClearance.operations.some(o=>/finishing|internal-contours/.test(o.name)));
+assert.equal(noFinishClearance.operations.find(o=>o.name==='App operation: pocket-roughing').radialAllowance,0);
+assert.equal(noFinishClearance.operations.find(o=>o.name==='App operation: pocket-roughing').leadReach,1);
+const badToggle=structuredClone(config);badToggle.templates[0].pocketFinishing='false';
+assert.throws(()=>validateProfiles(badToggle,sources),/finishing must/);
+noFinishClean.templates[0].pocketFinishing=true;
+assert.equal(roughOnly.operations.length,3,'Queued profile stays frozen after a toggle edit');
+assert.throws(()=>resolveProfile(noFinishClean,'recipe','6061',sources),/radial stock|matching base|finishing/);
+const missingStage=structuredClone(config);missingStage.templates[0].operations=missingStage.templates[0].operations.filter(o=>o.stage!=='pocket-finishing');
+assert.throws(()=>resolveProfile(missingStage,'recipe','6061',sources),/Add a pocket finishing stage/);
+const optionalStock=structuredClone(config);optionalStock.templates[0].pocketFinishing=false;optionalStock.templates[0].radialStock=2;
+optionalStock.templates[0].operations.find(o=>o.stage==='pocket-roughing').overrides.stockToLeave=3;
+assert.equal(resolveProfile(optionalStock,'recipe','Polycarbonate',sources).operations.find(o=>o.stage==='pocket-roughing').overrides.stockToLeave,0);
+assert.equal(optionalStock.templates[0].radialStock,2,'Retain saved allowance for re-enabling finishing');
 const wrong=structuredClone(sources);wrong[0].operations[1].strategy='pocket_new';assert.throws(()=>validateProfiles(config,wrong),/strategy/);
 const clearance=profileClearance({material:'Polycarbonate',operations:[]},config,'recipe');assert(clearance.operations.every(o=>o.diameter===4));
 function filesFor(snapshot){const groups=snapshot.camProfile.operations.map((o,i)=>({sequence:i+1,stage:o.stage,tool:o.tool.number,operations:[o.id],file:`sheet-1-${String(i+1).padStart(2,'0')}-${o.stage}-t${o.tool.number}.nc`,installScrewsAfter:i===0}));const run={schema:1,sheet:1,groups};return {run,files:[{name:'sheet-1.f3d',bytes:'eA=='},...groups.map(g=>({name:g.file,bytes:'eA=='})),{name:'sheet-1-run-order.json',bytes:Buffer.from(JSON.stringify(run)).toString('base64')}]}}
+const optionalSnapshot={placed:[{sheet:1}],camProfile:{...roughOnly}};delete optionalSnapshot.camProfile.featureFit;validateArtifacts(optionalSnapshot,filesFor(optionalSnapshot).files);
 const legacyProfile={...alloy};delete legacyProfile.featureFit;const snapshot={placed:[{sheet:1}],camProfile:legacyProfile};let {run,files}=filesFor(snapshot);validateArtifacts(snapshot,files);
 assert.throws(()=>validateArtifacts(snapshot,files.slice(0,-1)),/instructions/);
 for(const alter of [r=>r.groups[0].installScrewsAfter=false,r=>r.groups[1].operations=['not-in-job'],r=>r.groups[1].tool=1,r=>r.groups.reverse()]){const copy=structuredClone(run);alter(copy);const tampered=files.map(f=>f.name.endsWith('.json')?{...f,bytes:Buffer.from(JSON.stringify(copy)).toString('base64')}:f);assert.throws(()=>validateArtifacts(snapshot,tampered))}
 assert.throws(()=>validateArtifacts(snapshot,[{name:'sheet-1.f3d'},{name:'sheet-1.nc'}]),/instructions/);
-console.log('PASS: BEAN material/tool rules, stage order, Bore/Adaptive/Contour mapping, separate finishing, radial allowance, unset draft persistence, no 2D Pocket, clamp settings, split output completeness/order/tool coverage and screw stop.');
+console.log('PASS: BEAN material/tool rules, stage order, Bore/Adaptive/Contour mapping, optional finishing on/off, zero-stock roughing without finishing, saved mappings, separate finishing, radial allowance, unset draft persistence, no 2D Pocket, clamp settings, split output completeness/order/tool coverage and screw stop.');

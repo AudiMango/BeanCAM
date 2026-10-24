@@ -579,3 +579,25 @@ production build pass. Full standalone app sources and docs are prepared for one
 source commit; upstream Website/Runner local edits are preserved as reference
 patches with base commit IDs. Private configuration, environment files, SQLite,
 user CAD and generated output remain local. No runtime restart or deployment.
+
+
+## Optional pocket finishing — October 24, 2026
+
+User corrected the earlier adaptive-only rule: pockets, through-pockets and internal
+cutouts get Adaptive plus finishing Contour. User approved an inclusive 7.5 mm Bore
+cutoff for the 4 mm cutter. The newest Bore recognition implementation exists in
+the development Mac/runner package; this repository checkpoint does not add it.
+
+Added a per-BEAN-operation-template "Finishing pass for pockets" checkbox, enabled
+by default for existing templates. Turning it off omits pocket-finishing and the
+legacy internal-contour finishing stage from new resolved jobs, sets Adaptive
+radial stock to leave to zero, and no longer requires separate finishing values
+or a roughing allowance. Saved source mappings, allowance and finishing profiles
+remain available for re-enabling. Outside contour is unaffected. The choice is
+validated, persisted and frozen with the resolved operation list in each new job.
+Tests cover on/off/default behavior, persistence, unmapped disabled stages, missing
+finishing profiles, zero-stock overrides, clearance and artifact coverage.
+
+This change was prepared against GitHub in a cloud workspace because the original
+Mac environment is unavailable. Applying it to port 3002 and live Fusion testing
+remain pending. Automatic pocket/cutout geometry recognition remains unfinished.
