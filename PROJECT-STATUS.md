@@ -1,5 +1,5 @@
 # BeanCAM project status
-Updated October 24, 2026. This checkpoint records the conversation and prior local inspections; it is not a fresh audit of the original Mac's checkout.
+Updated October 24, 2026. Source and automated checks were inspected on the original development Mac for this checkpoint.
 
 ## Current outcome
 Standalone preparation and queue UI are implemented locally. Windows-to-Mac Fusion connectivity was verified, and live jobs reached toolpath generation. No successful complete CAM generation, NC postprocessing, or editable F3D round-trip has been verified.
@@ -59,8 +59,12 @@ Develop BeanCAM independently now. Future hierarchy: Bean Tools â†’ BeanParts â†
 
 ## Source synchronization checkpoint
 Repository: https://github.com/AudiMango/BeanCAM (private).
-In this session GitHub reported repository size 0 and PROJECT-CONTEXT.md was not found. The original Mac environment is unavailable, and this cloud workspace does not contain its working tree. This status document can be committed now; the full local application and current changes have NOT been synchronized by this session.
 
-Resume on the original Mac at ~/Documents/ChatGPT/BeanCAM. Inspect AGENTS.md and PROJECT-CONTEXT.md, review the complete diff and ignore rules, run appropriate checks, then commit/push the intended sources. Exclude real config.json, .env files, connection keys, SQLite databases, user CAD, generated NC/F3D, node_modules and build output. Preserve concurrent queue/UI/post changes.
+This checkpoint accompanies the full standalone app source snapshot from the original Mac: app sources and lockfile, Fusion add-in and installer/configuration helpers, automated checks, project context and UI reference. Reference-checkout modifications are preserved as patches with their upstream commit IDs.
 
-Latest credential-free runner package is saved separately as BeanCAM-Windows-Runner.zip (also supports macOS), version 3. It does not replace a full source backup.
+App tests, seven Python runner checks and the production build passed on October 24. No additional real Fusion job was submitted during source synchronization.
+
+Private config.json, environment credentials, SQLite databases, user STEP files, generated NC/F3D, package output, dependencies and build directories are excluded. The existing local files and queue are preserved. No application restart or deployment is part of this source synchronization.
+
+The runner package supports macOS as well as Windows. The replacement Mac still needs installation, connection-only verification and review of queued jobs before processing.
+

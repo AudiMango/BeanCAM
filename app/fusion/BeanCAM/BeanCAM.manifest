@@ -1,0 +1,11 @@
+{
+  "autodeskProduct": "Fusion360",
+  "type": "addin",
+  "author": "BEAN 1833",
+  "description": {
+    "": "BeanCAM local generation runner"
+  },
+  "version": "0.3.0",
+  "runOnStartup": false,
+  "supportedOS": "windows|mac"
+}

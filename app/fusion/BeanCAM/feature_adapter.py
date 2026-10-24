@@ -1,0 +1,205 @@
+"""Bridge resolved CAM selections to exact planar B-rep regions and split ops.
+
+Closed horizontal BRepFace/BRepLoop selections are supported. Sketch-only, open,
+nonplanar or ambiguous selections fail explicitly rather than dropping features.
+"""
+import copy
+import hashlib
+import json
+import math
+import os
+import adsk.core
+import adsk.fusion
+import adsk.cam
+from .feature_fit import select_candidate, GeometryReview
+from .profiles import patch_template
+
+def items(collection):
+    return [collection.item(i) for i in range(collection.count)]
+
+def edge_key(edge):
+    occurrence=edge.assemblyContext
+    return (occurrence.fullPathName if occurrence else '',edge.body.name,edge.tempId)
+
+class FusionKernel:
+    def __init__(self):
+        self.manager=adsk.fusion.TemporaryBRepManager.get()
+        self.normal=adsk.core.Vector3D.create(0,0,1)
+
+    def area(self,region):
+        value=region.area*100  # cm² → mm²
+        if not math.isfinite(value) or value<0:raise GeometryReview('Invalid CAD kernel area')
+        return value
+
+    def wire_body(self,loop):
+        body=self.manager.copy(loop)
+        if not body or body.wires.count!=1 or not body.wires.item(0).isPlanar:
+            raise GeometryReview('Expected a single closed planar CAD loop')
+        return body
+
+    def region_from_loop(self,loop):
+        body=self.manager.createFaceFromPlanarWires([self.wire_body(loop)])
+        if not body: raise GeometryReview('Cannot construct closed contour region')
+        self.check_plane(body)
+        return body
+
+    def check_plane(self,body):
+        for face in items(body.faces):
+            plane=adsk.core.Plane.cast(face.geometry)
+            if not plane or not plane.normal.isParallelTo(self.normal):
+                raise GeometryReview('Only horizontal planar plate features are supported')
+
+    def offset(self,region,distance):
+        if region is None:return None
+        if not distance:return self.manager.copy(region)
+        self.check_plane(region)
+        bodies=[]
+        for face in items(region.faces):
+            for loop in items(face.loops):
+                wire_body=self.wire_body(loop)
+                wire=wire_body.wires.item(0)
+                original=self.manager.createFaceFromPlanarWires([wire_body])
+                if not original:raise GeometryReview('Cannot measure source loop')
+                # Outer loops grow when a region grows; island holes shrink.
+                grow=(distance>0)==loop.isOuter
+                alternatives=[]
+                for sign in (-1,1):
+                    shifted=wire.offsetPlanarWire(self.normal,sign*abs(distance)/10,adsk.fusion.OffsetCornerTypes.CircularOffsetCornerType)
+                    if not shifted:continue
+                    measured=self.manager.createFaceFromPlanarWires([shifted])
+                    if not measured:continue
+                    delta=measured.area-original.area
+                    if (grow and delta>1e-10) or (not grow and delta < -1e-10):
+                        alternatives.append((measured.area,shifted))
+                if not alternatives:return None
+                # Offset direction depends on wire orientation. Compare exact
+                # enclosed areas instead of assuming the source edge winding.
+                alternatives.sort(key=lambda pair:pair[0],reverse=grow)
+                bodies.append(alternatives[0][1])
+        if not bodies:return None
+        return self.manager.createFaceFromPlanarWires(bodies)
+
+def horizontal_loops(edge):
+    matches=[]
+    key=edge_key(edge)
+    for face in items(edge.faces):
+        plane=adsk.core.Plane.cast(face.geometry)
+        if not plane or abs(abs(plane.normal.z)-1)>1e-8:continue
+        for loop in items(face.loops):
+            if any(edge_key(e)==key for e in items(loop.edges)):matches.append(loop)
+    return matches
+
+def extract_features(operation,stage,kernel):
+    parameter=operation.parameters.itemByName('pockets' if stage=='pocket-roughing' else 'contours')
+    if not parameter:raise GeometryReview('Source operation must expose pockets/contours geometry')
+    value=parameter.value
+    if not hasattr(value,'getCurveSelections'):raise GeometryReview('Unsupported source geometry parameter')
+    chains=value.getCurveSelections()
+    features=[];seen=set()
+    for chain in items(chains):
+        if getattr(chain,'hasError',False):raise GeometryReview('Source geometry selection has an error')
+        geometry=list(chain.value)
+        if not geometry and list(chain.inputGeometry):
+            raise GeometryReview('Source geometry selection did not resolve its input')
+        props={key:getattr(chain,key) for key in ('isReverted','sideType','loopType') if hasattr(chain,key)}
+        for entity in geometry:
+            face=adsk.fusion.BRepFace.cast(entity)
+            edge=adsk.fusion.BRepEdge.cast(entity)
+            if face and stage=='pocket-roughing':
+                region=kernel.manager.copy(face);kernel.check_plane(region)
+                key=('face',face.assemblyContext.fullPathName if face.assemblyContext else '',face.body.name,face.tempId)
+                outside=False
+                selection=('pocket',[face])
+            elif face:
+                kernel.check_plane(kernel.manager.copy(face))
+                loops=items(face.loops)
+                if stage=='outside-contours':loops=[loop for loop in loops if loop.isOuter]
+                elif stage=='internal-contours':loops=[loop for loop in loops if not loop.isOuter]
+                else:
+                    # Pocket wall finishing needs the complete floor boundary,
+                    # including any islands. Keep the face as one fit feature.
+                    key=('face',face.assemblyContext.fullPathName if face.assemblyContext else '',face.body.name,face.tempId)
+                    if key not in seen:
+                        region=kernel.manager.copy(face)
+                        features.append(dict(region=region,selection=('face',[face]),props=props,key=str(key),outside=False))
+                        seen.add(key)
+                    continue
+                for loop in loops:
+                    edges=items(loop.edges);key=tuple(sorted(edge_key(e) for e in edges))
+                    if key not in seen:
+                        features.append(dict(region=kernel.region_from_loop(loop),selection=('chain',edges),props=props,key=str(key),outside=stage=='outside-contours'))
+                        seen.add(key)
+                continue
+            elif edge and stage!='pocket-roughing':
+                if getattr(chain,'isOpen',False):raise GeometryReview('Open contours need manual review')
+                loops=horizontal_loops(edge)
+                if len(loops)!=1:raise GeometryReview('Contour edge does not identify one horizontal closed CAD loop')
+                loop=loops[0];edges=items(loop.edges)
+                # Expanding a partial selection could add an unintended cut.
+                selected={edge_key(e) for e in geometry if adsk.fusion.BRepEdge.cast(e)}
+                if not all(edge_key(e) in selected for e in edges):
+                    raise GeometryReview('Contour source must resolve its entire closed loop')
+                key=tuple(sorted(edge_key(e) for e in edges))
+                region=kernel.region_from_loop(loop);selection=('chain',edges)
+                outside=stage=='outside-contours' or (stage=='pocket-finishing' and not loop.isOuter)
+            else:raise GeometryReview('Use resolved planar CAD faces/closed edge loops; sketch or body-only selections need review')
+            if key not in seen:
+                features.append(dict(region=region,selection=selection,props=props,key=str(key),outside=outside))
+                seen.add(key)
+    if not chains.count:raise GeometryReview('No explicit source geometry selection was provided')
+    return features
+
+def apply_feature(operation,stage,feature):
+    value=operation.parameters.itemByName('pockets' if stage=='pocket-roughing' else 'contours').value
+    chains=value.getCurveSelections();chains.clear()
+    kind,geometry=feature['selection']
+    selection=chains.createNewPocketSelection() if kind=='pocket' else chains.createNewFaceContourSelection() if kind=='face' else chains.createNewChainSelection()
+    for key,item in feature['props'].items():
+        if hasattr(selection,key):setattr(selection,key,item)
+    selection.inputGeometry=geometry
+    value.applyCurveSelections(chains)
+    if selection.hasError:raise GeometryReview('Cannot apply explicit feature geometry: '+selection.error)
+
+def create_from_source(setup,cam,folder,base_bytes,profile,spec):
+    path=os.path.join(folder,'feature-'+hashlib.sha256(spec['id'].encode()).hexdigest()[:24]+'.f3dhsm-template')
+    with open(path,'wb') as f:f.write(base_bytes)
+    patch_template(path,{**profile,'operations':[spec]})
+    before=cam.allOperations.count
+    template=adsk.cam.CreateFromCAMTemplateInput.create()
+    template.camTemplate=adsk.cam.CAMTemplate.createFromFile(path)
+    setup.createFromCAMTemplate2(template)
+    added=items(cam.allOperations)[before:]
+    if len(added)!=1:raise GeometryReview('Each source stage must create exactly one milling operation')
+    operation=added[0];operation.name='BeanCAM:'+spec['id']
+    return operation
+
+def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda message:None):
+    kernel=FusionKernel();expanded=[];records=[];skipped=[]
+    for spec in profile['operations']:
+        progress('Checking feature fit: '+spec['stage'])
+        probe=create_from_source(setup,cam,folder,base_bytes,profile,spec)
+        candidates=spec['candidates']
+        if spec['stage']=='bores':
+            if candidates[0]['tool']['fluteLength']+0.001<stock['t']:
+                raise GeometryReview('Bore tool flute length is shorter than the stock')
+            expanded.append(spec)
+            records.append(dict(id=spec['id'],parent=spec['id'],tool=spec['tool']['number'],fit=dict(method='fixed-bore-tool-v1',depth=stock['t'])))
+            continue
+        features=extract_features(probe,spec['stage'],kernel)
+        if not probe.deleteMe():raise GeometryReview('Cannot remove feature-selection probe')
+        if not features:
+            skipped.append(dict(parent=spec['id'],reason='no-selected-features'));continue
+        if len(records)+len(features)>2000:raise GeometryReview('More than 2000 features on one sheet; use a smaller batch')
+        for index,feature in enumerate(features):
+            allowance=spec['overrides'].get('stockToLeave',0)
+            depth=stock['t']
+            if spec['stage'] in ('pocket-roughing','pocket-finishing'):
+                depth=stock['t']-feature['region'].boundingBox.minPoint.z*10
+                if not math.isfinite(depth) or depth<=0.001 or depth>stock['t']+0.001:raise GeometryReview('Pocket source must select its actual horizontal floor/bottom boundary')
+            candidate,fit=select_candidate(candidates,feature['region'],kernel,feature['outside'],allowance,depth)
+            child={**copy.deepcopy(spec),**candidate,'id':spec['id']+'~f'+str(index+1).zfill(4)}
+            operation=create_from_source(setup,cam,folder,base_bytes,profile,child)
+            apply_feature(operation,spec['stage'],feature)
+            expanded.append(child)
+            records.append(dict(id=child['id'],parent=spec['id'],tool=candidate['tool']['number'],geometryDigest=hashlib.sha256(feature['key'].encode()).hexdigest(),fit=fit))
+    return {**profile,'operations':expanded},records,skipped

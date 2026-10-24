@@ -1,0 +1,6 @@
+{
+  "url": "http://YOUR_MAC_IP:3002",
+  "key": "COPY_THE_KEY_FROM_YOUR_MAC_CONFIG",
+  "runner": "bean-fusion-windows",
+  "connectionOnly": true
+}

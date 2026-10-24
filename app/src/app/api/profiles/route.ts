@@ -1,0 +1,6 @@
+import {db,guard} from '../../../lib/store';
+import {readProfiles,templateSources} from '../../../lib/profile-store';
+import {validateProfiles} from '../../../lib/cam-profiles';
+export const runtime='nodejs';export const dynamic='force-dynamic';
+export async function GET(){const d=db();try{return Response.json({profiles:readProfiles(d),sources:templateSources(d)})}finally{d.close()}}
+export async function POST(req:Request){const d=db();let transaction=false;try{guard(req);const text=await req.text();if(text.length>1024*1024)throw Error('Profiles exceed 1 MB');const next=validateProfiles(JSON.parse(text),templateSources(d));d.exec('BEGIN IMMEDIATE');transaction=true;const current=readProfiles(d);if(next.revision!==current.revision){d.exec('ROLLBACK');transaction=false;return Response.json({error:'Profiles were changed in another window. Reload saved profiles before saving.'},{status:409})}next.revision++;d.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('cam-profiles',JSON.stringify(next));d.exec('COMMIT');transaction=false;return Response.json({profiles:next})}catch(e){if(transaction)d.exec('ROLLBACK');return Response.json({error:(e as Error).message},{status:400})}finally{d.close()}}

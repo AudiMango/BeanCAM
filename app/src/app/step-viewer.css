@@ -1,0 +1,201 @@
+.cad-heading {
+  padding: 18px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.cad-heading strong {
+  font: 600 19px var(--sans);
+}
+.cad-heading small {
+  display: block;
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.cad-actions {
+  display: flex;
+  gap: 8px;
+}
+.cad-stage {
+  position: relative;
+  height: min(58vh, 590px);
+  min-height: 300px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 45%, #203132 0%, #131b1d 60%, #101516 100%);
+}
+.cad-canvas {
+  position: absolute;
+  inset: 0;
+}
+.cad-canvas canvas {
+  display: block;
+  touch-action: none;
+}
+.cad-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  padding: 32px;
+  text-align: center;
+  color: var(--muted);
+  background: #121a1cee;
+}
+.cad-status p {
+  max-width: 520px;
+  margin: 0;
+}
+.cad-status strong {
+  color: var(--text);
+}
+.cad-view-controls {
+  position: absolute;
+  top: 14px;
+  left: 16px;
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  right: 64px;
+}
+.cad-measure-toggle {
+  position: absolute;
+  top: 14px;
+  right: 16px;
+  width: 34px;
+  height: 34px;
+  padding: 6px;
+  background: #131c1de6;
+}
+.cad-measure-toggle[aria-pressed='true'] {
+  color: #62f5ca;
+  border-color: #62f5ca;
+  background: #16352e;
+}
+.cad-measure-toggle .spinner {
+  width: 16px;
+  height: 16px;
+}
+.cad-review-loading {
+  position: absolute;
+  top: 56px;
+  right: 16px;
+  padding: 8px 12px;
+  border-radius: 5px;
+  background: #131c1dee;
+  font-size: 11px;
+}
+.cad-measurement {
+  position: absolute;
+  right: 16px;
+  bottom: 16px;
+  max-width: calc(100% - 32px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #365750;
+  border-radius: 6px;
+  background: #101a19ee;
+}
+.cad-measurement small {
+  display: block;
+  color: var(--muted);
+  font-size: 10px;
+  margin-bottom: 4px;
+}
+.cad-measurement strong {
+  display: block;
+  font: 13px var(--mono);
+  color: #bff9e6;
+}
+.cad-measurement button {
+  padding: 3px;
+  border: 0;
+  background: transparent;
+}
+.cad-measuring-help {
+  bottom: 82px;
+}
+.cad-view-controls button {
+  background: #131c1de6;
+  font-size: 11px;
+  padding: 6px 10px;
+}
+.cad-help {
+  position: absolute;
+  bottom: 18px;
+  left: 20px;
+  font: 11px var(--sans);
+  color: #b2c5c5;
+  pointer-events: none;
+}
+.cad-help span {
+  display: none;
+}
+.cad-axes {
+  position: absolute;
+  bottom: 16px;
+  right: 22px;
+  font-size: 11px;
+  color: var(--cyan);
+  text-align: center;
+  pointer-events: none;
+}
+.cad-axes span {
+  display: block;
+}
+.cad-footer {
+  padding: 15px 24px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cad-footer > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+.cad-evidence {
+  padding: 0 24px 18px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.cad-evidence summary {
+  cursor: pointer;
+  width: fit-content;
+}
+.cad-evidence dl {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 7px 14px;
+}
+.cad-evidence dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: var(--text);
+}
+.cad-modal .notice,
+.cad-modal > .modal-body > .text-link {
+  margin: 12px 24px;
+}
+.modal.cad-expanded {
+  width: 98vw;
+}
+.cad-expanded .cad-stage {
+  height: 65vh;
+}
+
+.step-viewer{padding:0;border:1px solid var(--line);border-radius:7px;background:var(--panel);color:var(--text);width:min(920px,calc(100vw - 32px));max-width:calc(100vw - 24px);max-height:calc(100dvh - 32px);overflow:auto;box-shadow:0 20px 80px #13252440}.step-viewer::backdrop{background:#15232688;backdrop-filter:blur(4px)}.viewer-header{display:flex;align-items:center;justify-content:space-between;padding:18px 24px;border-bottom:1px solid var(--line)}.viewer-header h2{font-size:18px;overflow-wrap:anywhere}.viewer-header p{font-size:11px;margin:5px 0 0}.viewer-header button{font-size:20px;padding:3px 10px}.cad-heading strong{font:600 14px var(--mono)}.cad-stage{background:radial-gradient(ellipse at 50% 45%,#f9fcfc 0%,#e9efee 65%,#dce6e3 100%)}.cad-status{background:#edf3f2ee}.cad-view-controls button{background:var(--panel);border:1px solid var(--line);color:var(--text)}.cad-help,.cad-axes{color:var(--muted)}.cad-footer{padding:14px 24px;display:flex;flex-wrap:wrap;justify-content:space-between;gap:10px;font-size:10px;border-top:1px solid var(--line)}.cad-evidence{padding:0 24px 18px;color:var(--muted);font-size:11px}.cad-evidence summary{cursor:pointer}.cad-thumbnail{padding:0;border:0;background:var(--panel2);position:relative;flex-shrink:0;width:49px;height:49px;overflow:hidden;border-radius:5px}.cad-thumbnail .part-thumbnail{margin:0;display:block}.cad-thumbnail-label{position:absolute;bottom:0;right:0;font-size:8px;padding:0 3px;background:var(--panel);color:var(--teal)}.part-preview-name{display:inline;padding:0;border:0;background:transparent;text-align:left;white-space:normal;font-weight:600;font-size:13px;line-height:1.4}.part-preview-name:hover{background:none;color:var(--teal);text-decoration:underline}.cad-expanded{width:calc(100vw - 32px)}.cad-expanded .cad-stage{height:70vh}.cad-evidence p{margin-top:10px}.step-viewer a.primary{color:white;text-decoration:none;padding:9px 13px;border-radius:4px;background:var(--teal-strong)}@media(max-width:600px){.cad-heading{flex-direction:column;align-items:flex-start;padding:16px}.viewer-header{padding:16px}.cad-stage{height:55vh;min-height:260px}.cad-view-controls{right:12px;left:12px}.cad-view-controls button{font-size:10px;padding:7px}.cad-footer{padding:12px 16px}.step-viewer{max-height:calc(100dvh - 16px)}}
+.cad-thumbnail{width:72px;height:64px}.cad-thumbnail .isometric-thumbnail{width:72px;height:64px;padding:2px;object-fit:contain}.thumbnail-fallback{font-size:11px;color:var(--muted)}
+.placed-copy:focus path,.layout-preview-canvas g[role=button]:focus path{stroke:none;fill:#4eaa9b}

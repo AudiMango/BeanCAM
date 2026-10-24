@@ -1,0 +1,28 @@
+node_modules/
+.next/
+__pycache__/
+*.pyc
+*.tsbuildinfo
+.DS_Store
+.env*
+!.env.example
+config.json
+app/data/
+local-services/data/
+*.sqlite*
+*.step
+*.stp
+*.f3d
+*.f3z
+*.nc
+*.zip
+# Separate upstream reference checkouts; local changes are saved as patches.
+/Website/
+/Runner/
+/local-services/
+/tools/
+/generated_images/
+/*.png
+/LOCAL-TEST.md
+/local-smoke.mjs
+/Start AutoCAM.command

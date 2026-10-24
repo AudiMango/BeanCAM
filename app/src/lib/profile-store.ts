@@ -1,0 +1,5 @@
+import type {DatabaseSync} from 'node:sqlite';
+import {emptyProfiles,type CamProfiles,type TemplateSource} from './cam-profiles';
+const decode=(s:string)=>s.replace(/&quot;/g,'"').replace(/&apos;/g,"'").replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&amp;/g,'&');
+export function templateSources(d:DatabaseSync):TemplateSource[]{return d.prepare("SELECT id,name,bytes FROM assets WHERE kind='template'").all().map((row:any)=>{const xml=Buffer.from(row.bytes).toString('utf8');const operations=[...xml.matchAll(/<template\s+([^>]+)>([\s\S]*?)<\/template>/g)].map((match,index)=>{const attr=(name:string)=>decode(new RegExp(`\\b${name}="([^"]*)"`).exec(match[1])?.[1]||'');return {index,name:attr('description'),strategy:attr('strategy'),parameters:[...match[2].matchAll(/<parameter\s+[^>]*\bname="([^"]+)"/g)].map(m=>decode(m[1]))}});return {id:row.id,name:row.name,operations}})}
+export function readProfiles(d:DatabaseSync):CamProfiles{const row:any=d.prepare("SELECT value FROM settings WHERE key='cam-profiles'").get();return row?JSON.parse(row.value):structuredClone(emptyProfiles)}

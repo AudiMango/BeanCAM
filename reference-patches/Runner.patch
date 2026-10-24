@@ -1,0 +1,59 @@
+diff --git a/.gitignore b/.gitignore
+index 1d77a6e..14e392f 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -6,3 +6,5 @@ __pycache__/
+ 2.json
+ test.ipynb
+ claude.md
++
++vendor/
+diff --git a/config.py b/config.py
+index 38b9f4a..611d6c3 100644
+--- a/config.py
++++ b/config.py
+@@ -31,8 +31,11 @@ def _read_env_value(key: str) -> str:
+ 
+ BASE_URL = _read_env_value("BASE_URL") or "http://localhost:3000"
+ 
+-with open(os.path.join(os.path.dirname(__file__), ".overridepath")) as f:
+-    OVERRIDE_PATH = f.read().strip()
++OVERRIDE_PATH = os.path.join(_ADDIN_DIR, "vendor")
++_override_file = os.path.join(_ADDIN_DIR, ".overridepath")
++if os.path.isfile(_override_file):
++    with open(_override_file) as f:
++        OVERRIDE_PATH = f.read().strip() or OVERRIDE_PATH
+ 
+ TEMP_PATH = os.path.join(os.path.dirname(__file__), "temp")
+ INITIAL_PATH = os.path.join(TEMP_PATH, "initial")
+diff --git a/test.py b/test.py
+index 75f0da9..c132f44 100644
+--- a/test.py
++++ b/test.py
+@@ -6,6 +6,9 @@ import sys
+ import threading
+ import time
+ from typing import List, Optional
++
++# Load add-in dependencies before importing workflows.
++sys.path.insert(0, os.path.join(os.path.dirname(os.path.realpath(__file__)), "vendor"))
+ from .workflows import importPlate as importPlate
+ from .workflows import camPlate as camPlate
+ from .workflows import camTube as camTube
+diff --git a/workflows/importPlate.py b/workflows/importPlate.py
+index 9ddeb93..6464313 100644
+--- a/workflows/importPlate.py
++++ b/workflows/importPlate.py
+@@ -89,8 +89,10 @@ def start(data, session):
+     try:
+         excess_parts = []
+         oversized_parts = []  # Parts that are too big for the plate or can't be arranged
+-        doc = app.documents.item(0).activate()
+-        design = adsk.fusion.Design.cast(app.activeProduct)
++        ui.workspaces.itemById("FusionSolidEnvironment").activate()
++        doc = app.documents.add(adsk.core.DocumentTypes.FusionDesignDocumentType)
++        doc.activate()
++        design = adsk.fusion.Design.cast(doc.products.itemByProductType("DesignProductType"))
+         clear_design_nuke(design)
+         time.sleep(1.0)
+         importFiles(

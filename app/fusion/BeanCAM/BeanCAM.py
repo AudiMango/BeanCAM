@@ -1,0 +1,216 @@
+"""BeanCAM Fusion runner. API work executes on Fusion's custom event thread.
+No automatic installation. Configure config.json beside this add-in first.
+"""
+import adsk.core, adsk.fusion, adsk.cam
+from .placement import placement_matrix, compose_placement, placed_bounds, validate_bounds
+from .profiles import patch_template
+from .output import group_outputs, stage_for
+from .feature_adapter import expand_recipe
+import base64, json, os, threading, time, urllib.request, urllib.error, traceback, tempfile, math
+APP = None
+EVENT = 'beanCAM_generation_v1'
+HANDLERS = []
+STOP = threading.Event()
+BUSY = threading.Event()
+CURRENT = None
+CONFIG = {}
+
+def request(action, **data):
+    payload = dict(action=action, runner=CONFIG['runner'], connectionOnly=bool(CONFIG.get('connectionOnly',False)), capabilities=['cam-profiles-v1','operation-tool-output-v1','feature-fit-v1'], **data)
+    req = urllib.request.Request(CONFIG['url'].rstrip('/')+'/api/runner', json.dumps(payload).encode(), {'Content-Type':'application/json','Authorization':'Bearer '+CONFIG['key']})
+    try:
+        with urllib.request.urlopen(req,timeout=30) as response:
+            return json.load(response)
+    except urllib.error.HTTPError as error:
+        try:message=json.load(error).get('error','HTTP '+str(error.code))
+        except Exception:message='HTTP '+str(error.code)
+        raise RuntimeError(str(message)[:500]) from None
+
+def report(action, **data):
+    return request(action,id=CURRENT['id'],token=CURRENT['token'],**data)
+
+def polling():
+    global CURRENT
+    while not STOP.is_set():
+        try:
+            if BUSY.is_set():
+                report('heartbeat')
+            elif CONFIG.get('connectionOnly',False):
+                request('heartbeat')
+            else:
+                result=request('claim')
+                if result['job']:
+                    CURRENT=result['job']; BUSY.set(); APP.fireCustomEvent(EVENT,'')
+        except Exception as e:
+            APP.log('BeanCAM connection: '+str(e))
+        STOP.wait(5)
+
+def param(setup,name,expression):
+    p=setup.parameters.itemByName(name)
+    if not p: raise RuntimeError('Fusion parameter unavailable: '+name)
+    p.expression=expression
+
+def generate(job):
+    snapshot=job['snapshot']
+    with tempfile.TemporaryDirectory(prefix='beancam-') as folder:
+        paths={}
+        for f in job['files']:
+            target=os.path.join(folder,f['id']+'.step');open(target,'wb').write(base64.b64decode(f['bytes']));paths[f['id']]=target
+        assets={}
+        for f in job['assets']:
+            ext='.cps' if f['kind']=='post' else '.f3dhsm-template'
+            target=os.path.join(folder,f['kind']+ext);open(target,'wb').write(base64.b64decode(f['bytes']));assets[f['kind']]=target
+        with open(assets['template'],'rb') as f:base_template=f.read()
+        result=[]
+        for sheet in sorted(set(p['sheet'] for p in snapshot['placed'])):
+            report('progress',stage='Importing sheet '+str(sheet))
+            doc=APP.documents.add(adsk.core.DocumentTypes.FusionDesignDocumentType)
+            # Preserve this job document on errors for manual inspection.
+            design=adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
+            design.designType=adsk.fusion.DesignTypes.DirectDesignType
+            root=design.rootComponent
+            for p in [p for p in snapshot['placed'] if p['sheet']==sheet]:
+                before=root.occurrences.count
+                options=APP.importManager.createSTEPImportOptions(paths[p['part']])
+                if not APP.importManager.importToTarget(options,root):raise RuntimeError('STEP import failed')
+                added=[root.occurrences.item(i) for i in range(before,root.occurrences.count)]
+                if len(added)!=1:raise RuntimeError('Only one component per STEP is supported by this runner')
+                occ=added[0]
+                if occ.childOccurrences.count or occ.bRepBodies.count!=1:raise RuntimeError('Only a single solid plate per file is supported')
+                info=next(a for a in snapshot['parts'] if a['id']==p['part'])['geometry']
+                # Browser geometry is in STEP world coordinates. Preserve the
+                # import's native-to-world transform instead of replacing it.
+                body=occ.bRepBodies.item(0)
+                bounds=body.preciseBoundingBox
+                xyz=lambda q:[q.x,q.y,q.z]
+                validate_bounds(xyz(bounds.minPoint),xyz(bounds.maxPoint),
+                                [v/10 for v in info['min']],[v/10 for v in info['max']],
+                                'Imported STEP')
+                transform=adsk.core.Matrix3D.create()
+                transform.setWithArray(compose_placement(placement_matrix(p,info),occ.transform2.asArray()))
+                occ.transform2=transform
+                adsk.doEvents()
+                bounds=occ.bRepBodies.item(0).preciseBoundingBox
+                expected_min,expected_max=placed_bounds(p,info)
+                validate_bounds(xyz(bounds.minPoint),xyz(bounds.maxPoint),expected_min,expected_max,'Placed part')
+                occ.component.name=next(a['name'] for a in snapshot['parts'] if a['id']==p['part'])
+            APP.userInterface.workspaces.itemById('CAMEnvironment').activate()
+            cam=adsk.cam.CAM.cast(doc.products.itemByProductType('CAMProductType'))
+            if not cam:raise RuntimeError('Fusion Manufacture workspace unavailable')
+            stock=snapshot['stock'];models=[o.bRepBodies.item(0) for o in root.occurrences]
+            inp=cam.setups.createInput(adsk.cam.OperationTypes.MillingOperation);inp.models=models
+            # A real stock solid gives exact bounds independent of model extents.
+            center=adsk.core.Point3D.create(stock['w']/20,stock['h']/20,stock['t']/20)
+            box=adsk.core.OrientedBoundingBox3D.create(center,adsk.core.Vector3D.create(1,0,0),adsk.core.Vector3D.create(0,1,0),stock['w']/10,stock['h']/10,stock['t']/10)
+            stock_body=root.bRepBodies.add(adsk.fusion.TemporaryBRepManager.get().createBox(box))
+            stock_body.name='BeanCAM stock'; stock_body.isLightBulbOn=False
+            inp.stockSolids=[stock_body]
+            setup=cam.setups.add(inp);setup.name='Sheet '+str(sheet)
+            # Setup creation can inherit stock defaults. Reapply the exact solid
+            # on the created setup, as in Autodesk's stock/WCS API sample.
+            setup.stockMode=adsk.cam.SetupStockModes.SolidStock
+            setup.stockSolids=adsk.core.ObjectCollection.createWithArray([stock_body])
+            param(setup,'wcs_orientation_mode',"'modelOrientation'")
+            param(setup,'wcs_origin_mode',"'stockPoint'")
+            param(setup,'wcs_origin_boxPoint',"'top 1'")
+            adsk.doEvents()
+            validate_stock_coordinates(setup,stock,stock_body)
+            profile=snapshot.get('camProfile');feature_records=[];skipped=[]
+            if profile and profile.get('featureFit')=='fusion-planar-offset-v1':
+                profile,feature_records,skipped=expand_recipe(setup,cam,folder,base_template,profile,stock,lambda message:report('progress',stage=message))
+            else:
+                if profile:
+                    with open(assets['template'],'wb') as f:f.write(base_template)
+                    patch_template(assets['template'],profile)
+                template=adsk.cam.CreateFromCAMTemplateInput.create();template.camTemplate=adsk.cam.CAMTemplate.createFromFile(assets['template']);setup.createFromCAMTemplate2(template)
+            report('heartbeat')
+            report('progress',stage='Generating toolpaths for sheet '+str(sheet))
+            future=cam.generateAllToolpaths(False)
+            deadline=time.monotonic()+1800
+            while not future.isGenerationCompleted:
+                if STOP.is_set() or time.monotonic()>deadline:raise RuntimeError('Generation interrupted or timed out')
+                adsk.doEvents();time.sleep(.1)
+            operations=list(cam.allOperations)
+            if not operations or any(not o.hasToolpath or not o.isToolpathValid or o.hasError for o in operations):raise RuntimeError('Missing or invalid generated toolpaths; inspect template selections in Fusion')
+            validate_stock_coordinates(setup,stock,stock_body)
+            report('progress',stage='Exporting sheet '+str(sheet))
+            f3d=os.path.join(folder,'sheet-'+str(sheet)+'.f3d')
+            if not design.exportManager.execute(design.exportManager.createFusionArchiveExportOptions(f3d)):raise RuntimeError('F3D export failed')
+            if profile and profile.get('output',{}).get('split')=='operation-and-tool':
+                indexed={}
+                entries=[]
+                for spec in profile['operations']:
+                    name='BeanCAM:'+spec['id']
+                    matched=[op for op in operations if op.name==name]
+                    if len(matched)!=1:raise RuntimeError('Cannot match generated operation to recipe: '+name)
+                    op=matched[0]
+                    tool_number=op.parameters.itemByName('tool_number')
+                    if not tool_number or abs(tool_number.value.value-spec['tool']['number'])>0.001:
+                        raise RuntimeError('Fusion tool number differs from frozen profile')
+                    indexed[spec['id']]=op
+                    entries.append(dict(id=spec['id'],stage=stage_for(spec),tool=spec['tool']['number']))
+                if len(indexed)!=len(operations):raise RuntimeError('Unmapped Fusion operations; refusing an incomplete split export')
+                manifest=group_outputs(sheet,entries,bool(profile.get('recipe')))
+                if profile.get('featureFit'):
+                    manifest.update(schema=2,features=feature_records,skipped=skipped)
+                filenames=[f3d]
+                for group in manifest['groups']:
+                    collection=adsk.core.ObjectCollection.create()
+                    for operation_id in group['operations']:collection.add(indexed[operation_id])
+                    post=adsk.cam.PostProcessInput.create(group['file'][:-3],assets['post'],folder,adsk.cam.PostOutputUnitOptions.MillimetersOutput)
+                    post.isOpenInEditor=False
+                    if not cam.postProcess(collection,post):raise RuntimeError('Post processing failed: '+group['file'])
+                    filenames.append(os.path.join(folder,group['file']))
+                manifest_path=os.path.join(folder,'sheet-'+str(sheet)+'-run-order.json')
+                with open(manifest_path,'w') as f:json.dump(manifest,f,indent=2)
+                filenames.append(manifest_path)
+            else:
+                post=adsk.cam.PostProcessInput.create('sheet-'+str(sheet),assets['post'],folder,adsk.cam.PostOutputUnitOptions.MillimetersOutput);post.isOpenInEditor=False
+                if not cam.postProcessAll(post):raise RuntimeError('Post processing failed')
+                filenames=[f3d,os.path.join(folder,'sheet-'+str(sheet)+'.nc')]
+            for filename in filenames:
+                with open(filename,'rb') as f:result.append(dict(name=os.path.basename(filename),bytes=base64.b64encode(f.read()).decode()))
+            doc.close(False)
+        report('complete',files=result)
+
+def validate_stock_coordinates(setup,stock,body):
+    """Read back the actual WCS; refuse to post if Fusion chose a different corner."""
+    tolerance=0.001  # cm (0.01 mm)
+    bounds=body.boundingBox
+    expected_min=(0,0,0);expected_max=(stock['w']/10,stock['h']/10,stock['t']/10)
+    for point,expected in [(bounds.minPoint,expected_min),(bounds.maxPoint,expected_max)]:
+        if any(not math.isfinite(a) or abs(a-b)>tolerance for a,b in zip((point.x,point.y,point.z),expected)):
+            raise RuntimeError('Stock solid does not match the reviewed sheet bounds')
+    # CAM's WCS matrix translation is in mm on the tested Fusion runner,
+    # unlike the Design/BRep bounds above, which are in cm. Keep rotations
+    # dimensionless and do not apply the Design conversion to this matrix.
+    expected=[1,0,0,0,0,1,0,0,0,0,1,stock['t'],0,0,0,1]
+    actual=setup.workCoordinateSystem.asArray()
+    if len(actual)!=16 or any(not math.isfinite(a) or abs(a-b)>(0.01 if i in (3,7,11) else 1e-6)
+                             for i,(a,b) in enumerate(zip(actual,expected))):
+        raise RuntimeError('Fusion WCS differs from lower-left stock-top origin (CAM translation in mm): expected '+str(expected)+'; actual '+str(actual))
+
+class Handler(adsk.core.CustomEventHandler):
+    def notify(self,args):
+        try:generate(CURRENT)
+        except Exception:
+            error=traceback.format_exc();APP.log(error)
+            try:report('fail',error=error)
+            except Exception:pass
+        finally:BUSY.clear()
+
+def run(context):
+    global APP,CONFIG
+    APP=adsk.core.Application.get()
+    try:
+        with open(os.path.join(os.path.dirname(__file__),'config.json')) as f:CONFIG=json.load(f)
+        if not CONFIG.get('key'):raise RuntimeError('Set the runner key in config.json')
+        STOP.clear();event=APP.registerCustomEvent(EVENT);handler=Handler();event.add(handler);HANDLERS.append(handler)
+        threading.Thread(target=polling,daemon=True).start()
+    except Exception:APP.userInterface.messageBox(traceback.format_exc())
+
+def stop(context):
+    STOP.set()
+    try:APP.unregisterCustomEvent(EVENT)
+    except Exception:pass
+    HANDLERS.clear()
