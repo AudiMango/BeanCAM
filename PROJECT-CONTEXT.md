@@ -679,3 +679,32 @@ Mac production build and real HTTP checks passed for /, /api/workspace and
 /api/processing. Started the updated app on 0.0.0.0:3002; current LAN IP is
 10.0.0.185 (supersedes the earlier 10.0.0.168). Original saved jobs and recipe
 remain present. The updated runner package's helper uses this current LAN URL.
+
+## Hosting and SSH clarification — latest user update
+
+The user confirms BeanCAM is running on the Mac desktop. This computer has SSH
+access, allowing runner files to be updated through the terminal. Use that access
+for runner maintenance rather than assuming updates require manual ZIP transfer.
+Preserve the runner's private config and the desktop's saved application data.
+Verify the SSH destination, installed add-in path and current desktop app URL
+before making a remote update. The previously recorded 10.0.0.185 address is
+historical until checked against the desktop. This update records the user's
+reported setup; no SSH connection, file transfer or Fusion restart was performed.
+
+
+## Desktop Fusion checkpoint — October 25, 2026
+
+Current status is recorded at the top of PROJECT-STATUS.md. Desktop host is
+10.0.0.222:3002; active add-in is Documents/BeanCAM-Windows/BeanCAM. SSH updates
+are performed by the user in Terminal because direct SSH in this assistant
+session is blocked. Preserve the desktop database, private config and startup
+manifest. The local runner URL is 127.0.0.1:3002 on that desktop.
+
+Latest actual retry passed import, placed-bound checks and stock/WCS checks,
+then raised repeated blind/stepped-bore review diagnostics for 5.004 mm holes.
+The PointContainment enum issue is therefore passed on this run. The diagnostic
+does not establish that the holes are truly blind: inspect actual cylinder Z
+extents, part/stock thickness and topology. Do not remove the check or invent
+machining depth. Complete toolpaths/posts/F3D remain unverified. Progress bars,
+more detailed reporting, task document cleanup and dedicated credential-redacted
+runner logging are implemented locally; desktop UI deployment remains unconfirmed.

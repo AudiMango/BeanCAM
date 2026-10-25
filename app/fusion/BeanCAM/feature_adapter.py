@@ -8,6 +8,7 @@ import hashlib
 import json
 import math
 import os
+import time
 import adsk.core
 import adsk.fusion
 import adsk.cam
@@ -207,7 +208,11 @@ def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda mess
         if not features:
             skipped.append(dict(parent=spec['id'],reason='no-selected-features'));continue
         if len(records)+len(features)>2000:raise GeometryReview('More than 2000 features on one sheet; use a smaller batch')
+        last_progress=-math.inf
         for index,feature in enumerate(features):
+            if time.monotonic()-last_progress>=5 or index==len(features)-1:
+                progress('Checking feature fit: '+spec['stage']+' · feature '+str(index+1)+'/'+str(len(features)))
+                last_progress=time.monotonic()
             allowance=spec['overrides'].get('stockToLeave',0)
             depth=stock['t']
             if spec['stage'] in ('pocket-roughing','pocket-finishing'):

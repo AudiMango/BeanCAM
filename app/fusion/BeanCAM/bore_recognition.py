@@ -27,7 +27,7 @@ def recognize_bores(bodies,stock):
             if not all(math.isfinite(v) for v in (lo,hi,radius)) or radius<=0 or hi-lo<=1e-7:
                 raise RuntimeError('Invalid cylindrical face geometry')
             center=adsk.core.Point3D.create(cylinder.origin.x,cylinder.origin.y,(lo+hi)/2)
-            if body.pointContainment(center)!=adsk.fusion.PointContainment.OutsidePointContainment:
+            if body.pointContainment(center)!=adsk.fusion.PointContainment.PointOutsidePointContainment:
                 continue  # External bosses are not holes.
             key=(body_index,round(center.x,7),round(center.y,7),round(radius,7),round(lo,7),round(hi,7))
             face_key=(body_index,face.tempId)

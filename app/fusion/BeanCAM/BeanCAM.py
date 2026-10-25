@@ -15,6 +15,20 @@ STOP = threading.Event()
 BUSY = threading.Event()
 CURRENT = None
 CONFIG = {}
+TASK_ENTERED = threading.Event()
+LOG_LOCK = threading.Lock()
+LOG_PATH = os.path.join(os.path.dirname(__file__),'BeanCAM-runner.log')
+
+def trace(message):
+    """Terminal-readable diagnostics without private config or payloads."""
+    try:
+        message=str(message)
+        for secret in (CONFIG.get('key'),(CURRENT or {}).get('token')):
+            if secret:message=message.replace(secret,'[redacted]')
+        with LOG_LOCK,open(LOG_PATH,'a',encoding='utf-8') as log:
+            log.write(time.strftime('%Y-%m-%dT%H:%M:%SZ',time.gmtime())+' '+message+'\n')
+    except Exception:
+        pass  # A diagnostic write must not prevent processing.
 
 def request(action, **data):
     payload = dict(action=action, runner=CONFIG['runner'], connectionOnly=bool(CONFIG.get('connectionOnly',False)), capabilities=['cam-profiles-v1','operation-tool-output-v1','feature-fit-v1','plate-recognition-v1'], **data)
@@ -28,22 +42,33 @@ def request(action, **data):
         raise RuntimeError(str(message)[:500]) from None
 
 def report(action, **data):
-    return request(action,id=CURRENT['id'],token=CURRENT['token'],**data)
+    if action!='heartbeat':trace('Job '+CURRENT['id']+' '+action+': '+str(data.get('stage') or data.get('error') or 'sending outputs'))
+    result=request(action,id=CURRENT['id'],token=CURRENT['token'],**data)
+    if action!='heartbeat':trace('Server acknowledged '+action+' for '+CURRENT['id'])
+    return result
 
 def polling():
     global CURRENT
+    last_wait_log=0
+    trace('Polling started; connectionOnly='+str(bool(CONFIG.get('connectionOnly',False))))
     while not STOP.is_set():
         try:
             if BUSY.is_set():
                 report('heartbeat')
+                if not TASK_ENTERED.is_set() and time.monotonic()-last_wait_log>=30:
+                    trace('Job '+CURRENT['id']+': waiting for Fusion task handler to enter')
+                    last_wait_log=time.monotonic()
             elif CONFIG.get('connectionOnly',False):
                 request('heartbeat')
             else:
                 result=request('claim')
                 if result['job']:
-                    CURRENT=result['job']; BUSY.set(); APP.fireCustomEvent(EVENT,'')
+                    CURRENT=result['job']; TASK_ENTERED.clear();BUSY.set()
+                    trace('Claimed job '+CURRENT['id']+'; dispatching Fusion custom event')
+                    accepted=APP.fireCustomEvent(EVENT,'')
+                    trace('Fusion custom event accepted: '+str(accepted))
         except Exception as e:
-            APP.log('BeanCAM connection: '+str(e))
+            trace('BeanCAM connection: '+str(e))
         STOP.wait(5)
 
 def param(setup,name,expression):
@@ -51,8 +76,26 @@ def param(setup,name,expression):
     if not p: raise RuntimeError('Fusion parameter unavailable: '+name)
     p.expression=expression
 
-def generate(job):
+def wait_for_toolpaths(future,progress):
+    started=time.monotonic();last_report=-math.inf
+    def update():
+        counts={}
+        total=getattr(future,'numberOfOperations',None)
+        completed=getattr(future,'numberOfCompleted',None)
+        if isinstance(total,int) and isinstance(completed,int) and total>0 and 0<=completed<=total:
+            counts=dict(completed=completed,total=total)
+        progress('Generating toolpaths','toolpaths',**counts)
+    while not future.isGenerationCompleted:
+        now=time.monotonic()
+        if STOP.is_set() or now-started>1800:raise RuntimeError('Generation interrupted or timed out')
+        if now-last_report>=5:
+            update();last_report=now
+        adsk.doEvents();time.sleep(.1)
+    update()
+
+def generate(job, documents):
     snapshot=job['snapshot']
+    report('progress',stage='Preparing files for Fusion',progress=dict(phase='preparing'))
     with tempfile.TemporaryDirectory(prefix='beancam-') as folder:
         paths={}
         for f in job['files']:
@@ -63,14 +106,21 @@ def generate(job):
             target=os.path.join(folder,f['kind']+ext);open(target,'wb').write(base64.b64decode(f['bytes']));assets[f['kind']]=target
         with open(assets['template'],'rb') as f:base_template=f.read()
         result=[]
-        for sheet in sorted(set(p['sheet'] for p in snapshot['placed'])):
-            report('progress',stage='Importing sheet '+str(sheet))
+        sheets=sorted(set(p['sheet'] for p in snapshot['placed']))
+        for sheet_index,sheet in enumerate(sheets,1):
+            def update(message,phase,**counts):
+                report('progress',stage='Sheet '+str(sheet_index)+'/'+str(len(sheets))+' · '+message,
+                       progress=dict(phase=phase,sheet=sheet_index,sheets=len(sheets),**counts))
+            update('Opening sheet','importing')
             doc=APP.documents.add(adsk.core.DocumentTypes.FusionDesignDocumentType)
-            # Preserve this job document on errors for manual inspection.
+            documents.append(doc)
             design=adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
             design.designType=adsk.fusion.DesignTypes.DirectDesignType
             root=design.rootComponent
-            for p in [p for p in snapshot['placed'] if p['sheet']==sheet]:
+            placements=[p for p in snapshot['placed'] if p['sheet']==sheet]
+            for part_index,p in enumerate(placements,1):
+                part_name=next(a['name'] for a in snapshot['parts'] if a['id']==p['part'])
+                update('Importing part '+str(part_index)+'/'+str(len(placements))+': '+part_name,'importing')
                 before=root.occurrences.count
                 options=APP.importManager.createSTEPImportOptions(paths[p['part']])
                 if not APP.importManager.importToTarget(options,root):raise RuntimeError('STEP import failed')
@@ -95,6 +145,7 @@ def generate(job):
                 expected_min,expected_max=placed_bounds(p,info)
                 validate_bounds(xyz(bounds.minPoint),xyz(bounds.maxPoint),expected_min,expected_max,'Placed part')
                 occ.component.name=next(a['name'] for a in snapshot['parts'] if a['id']==p['part'])
+            update('Creating stock and work origin','setup')
             APP.userInterface.workspaces.itemById('CAMEnvironment').activate()
             cam=adsk.cam.CAM.cast(doc.products.itemByProductType('CAMProductType'))
             if not cam:raise RuntimeError('Fusion Manufacture workspace unavailable')
@@ -118,8 +169,10 @@ def generate(job):
             validate_stock_coordinates(setup,stock,stock_body)
             profile=snapshot.get('camProfile');feature_records=[];skipped=[]
             if profile and profile.get('featureFit')=='fusion-planar-offset-v1':
-                profile,feature_records,skipped=expand_recipe(setup,cam,folder,base_template,profile,stock,lambda message:report('progress',stage=message),models=models)
+                update('Recognizing pockets and checking cutter fit','recognition')
+                profile,feature_records,skipped=expand_recipe(setup,cam,folder,base_template,profile,stock,lambda message:update(message,'recognition'),models=models)
             else:
+                update('Applying operation template','recognition')
                 if profile:
                     with open(assets['template'],'wb') as f:f.write(base_template)
                     patch_template(assets['template'],profile)
@@ -127,23 +180,21 @@ def generate(job):
             bores=[op for op in cam.allOperations if op.strategy=='bore']
             if len(bores)>1:raise RuntimeError('Automatic Bore recognition currently requires one Bore source operation per sheet')
             if bores:
-                report('progress',stage='Recognizing bores up to 7.5 mm')
+                update('Recognizing bores up to 7.5 mm','recognition')
                 recognition=assign_bores(bores[0],models,stock)
                 APP.log('BeanCAM: selected '+str(len(recognition['holes']))+' through bores; '+str(len(recognition['larger']))+' larger circular features need Adaptive and finishing')
             report('heartbeat')
-            report('progress',stage='Generating toolpaths for sheet '+str(sheet))
+            update('Starting toolpath generation','toolpaths')
             future=cam.generateAllToolpaths(False)
-            deadline=time.monotonic()+1800
-            while not future.isGenerationCompleted:
-                if STOP.is_set() or time.monotonic()>deadline:raise RuntimeError('Generation interrupted or timed out')
-                adsk.doEvents();time.sleep(.1)
+            wait_for_toolpaths(future,update)
+            update('Checking generated toolpaths and stock','validating')
             operations=list(cam.allOperations)
             invalid=[o for o in operations if not o.hasToolpath or not o.isToolpathValid or o.hasError]
             if not operations or invalid:
                 details='; '.join(o.name+': '+str(getattr(o,'error','') or 'no valid toolpath; check geometry selection') for o in invalid)
                 raise RuntimeError('Missing or invalid generated toolpaths: '+(details[:3000] or 'No operations created'))
             validate_stock_coordinates(setup,stock,stock_body)
-            report('progress',stage='Exporting sheet '+str(sheet))
+            update('Exporting editable Fusion archive','exporting')
             f3d=os.path.join(folder,'sheet-'+str(sheet)+'.f3d')
             if not design.exportManager.execute(design.exportManager.createFusionArchiveExportOptions(f3d)):raise RuntimeError('F3D export failed')
             if profile and profile.get('output',{}).get('split')=='operation-and-tool':
@@ -165,6 +216,7 @@ def generate(job):
                     manifest.update(schema=2,features=feature_records,skipped=skipped)
                 filenames=[f3d]
                 for group in manifest['groups']:
+                    update('Posting '+group['file'],'exporting')
                     collection=adsk.core.ObjectCollection.create()
                     for operation_id in group['operations']:collection.add(indexed[operation_id])
                     post=adsk.cam.PostProcessInput.create(group['file'][:-3],assets['post'],folder,adsk.cam.PostOutputUnitOptions.MillimetersOutput)
@@ -175,12 +227,15 @@ def generate(job):
                 with open(manifest_path,'w') as f:json.dump(manifest,f,indent=2)
                 filenames.append(manifest_path)
             else:
+                update('Posting NC file','exporting')
                 post=adsk.cam.PostProcessInput.create('sheet-'+str(sheet),assets['post'],folder,adsk.cam.PostOutputUnitOptions.MillimetersOutput);post.isOpenInEditor=False
                 if not cam.postProcessAll(post):raise RuntimeError('Post processing failed')
                 filenames=[f3d,os.path.join(folder,'sheet-'+str(sheet)+'.nc')]
             for filename in filenames:
                 with open(filename,'rb') as f:result.append(dict(name=os.path.basename(filename),bytes=base64.b64encode(f.read()).decode()))
             doc.close(False)
+            documents.remove(doc)
+        report('progress',stage='Uploading '+str(len(result))+' output files',progress=dict(phase='uploading'))
         report('complete',files=result)
 
 def validate_stock_coordinates(setup,stock,body):
@@ -202,12 +257,26 @@ def validate_stock_coordinates(setup,stock,body):
 
 class Handler(adsk.core.CustomEventHandler):
     def notify(self,args):
-        try:generate(CURRENT)
+        TASK_ENTERED.set()
+        trace('Fusion task handler entered for '+str((CURRENT or {}).get('id')))
+        documents=[]
+        try:generate(CURRENT,documents)
         except Exception:
-            error=traceback.format_exc();APP.log(error)
+            error=traceback.format_exc();trace(error);APP.log(error)
             try:report('fail',error=error)
             except Exception:pass
-        finally:BUSY.clear()
+        finally:
+            try:
+                if not CONFIG.get('keepFailedDocuments',False):
+                    for doc in reversed(documents):
+                        try:
+                            if doc.isValid and doc.close(False) is False:
+                                APP.log('BeanCAM: could not close a task document')
+                        except Exception as error:
+                            APP.log('BeanCAM document cleanup: '+str(error))
+            finally:
+                trace('Fusion task handler finished')
+                BUSY.clear()
 
 def run(context):
     global APP,CONFIG
@@ -215,11 +284,15 @@ def run(context):
     try:
         with open(os.path.join(os.path.dirname(__file__),'config.json')) as f:CONFIG=json.load(f)
         if not CONFIG.get('key'):raise RuntimeError('Set the runner key in config.json')
+        trace('Runner starting from '+os.path.dirname(__file__))
         STOP.clear();event=APP.registerCustomEvent(EVENT);handler=Handler();event.add(handler);HANDLERS.append(handler)
         threading.Thread(target=polling,daemon=True).start()
-    except Exception:APP.userInterface.messageBox(traceback.format_exc())
+    except Exception:
+        trace(traceback.format_exc())
+        APP.userInterface.messageBox(traceback.format_exc())
 
 def stop(context):
+    trace('Runner stopping')
     STOP.set()
     try:APP.unregisterCustomEvent(EVENT)
     except Exception:pass

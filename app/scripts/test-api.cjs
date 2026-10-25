@@ -22,6 +22,15 @@ d=db();d.prepare('UPDATE parts SET name=? WHERE id=?').run('renamed.step','part'
 assert.equal((await (await get()).json()).jobs.find(j=>j.id===id).parts[0].name,'test.step');assert.equal((await (await workspace.GET()).json()).setups[0].parts[0].name,'test.step');
 assert.equal((await post(runner,{runner:'test',action:'claim'})).status,400);
 let claim=await (await post(runner,{runner:'test',action:'claim'},true)).json();assert.equal(claim.job.id,id);assert.deepEqual(claim.job.snapshot.placed,setup.placed);
+let live=(await (await get()).json()).jobs.find(j=>j.id===id);assert.equal(live.progress.phase,'preparing');assert(live.progress.startedAt>0);assert(live.heartbeatAt>0);
+const startedAt=live.progress.startedAt;
+const progressRequest={runner:'test',id,token:claim.job.token,action:'progress',stage:'Sheet 1/1 · Generating toolpaths',progress:{phase:'toolpaths',sheet:1,sheets:1,completed:2,total:4}};
+assert.equal((await post(runner,{...progressRequest,token:'wrong'},true)).status,400);
+assert.equal((await post(runner,{...progressRequest,progress:{phase:'toolpaths',completed:5,total:4}},true)).status,400);
+assert.equal((await post(runner,progressRequest,true)).status,200);
+live=(await (await get()).json()).jobs.find(j=>j.id===id);assert.equal(live.stage,progressRequest.stage);assert.equal(live.progress.completed,2);assert.equal(live.progress.total,4);assert.equal(live.progress.startedAt,startedAt);
+assert.equal((await post(runner,{...progressRequest,stage:'Exporting',progress:{phase:'exporting',sheet:1,sheets:1}},true)).status,200);
+live=(await (await get()).json()).jobs.find(j=>j.id===id);assert.equal(live.progress.completed,undefined);assert.equal(live.progress.phase,'exporting');
 const secondClaim=(await (await post(runner,{runner:'second',action:'claim'},true)).json()).job;assert.equal(secondClaim.id,secondId);assert.equal((await post(processing,{action:'cancel',id:secondId})).status,200);
 const c={runner:'test',id,token:claim.job.token};assert.equal((await (await post(runner,{runner:'second',action:'claim'},true)).json()).job,null);assert.equal((await post(runner,{...c,action:'heartbeat'},true)).status,200);assert.equal((await post(runner,{...c,action:'complete',files:[]},true)).status,400);
 const files=['sheet-1.f3d','sheet-1.nc'].map(name=>({name,bytes:Buffer.from('API fixture, not machining output').toString('base64')}));assert.equal((await post(runner,{...c,action:'complete',files},true)).status,200);assert.equal((await post(runner,{...c,action:'complete',files},true)).status,400);

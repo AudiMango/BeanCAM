@@ -9,7 +9,7 @@ adsk=ModuleType('adsk');adsk.core=ModuleType('adsk.core');adsk.fusion=ModuleType
 sys.modules.update({'adsk':adsk,'adsk.core':adsk.core,'adsk.fusion':adsk.fusion})
 adsk.core.Cylinder=S(cast=lambda g:g if getattr(g,'isCylinder',False) else None)
 adsk.core.Point3D=S(create=lambda x,y,z:S(x=x,y=y,z=z))
-adsk.fusion.PointContainment=S(OutsidePointContainment=0)
+adsk.fusion.PointContainment=S(PointOutsidePointContainment=0)
 spec=importlib.util.spec_from_file_location('bore_recognition',Path(__file__).resolve().parents[1]/'fusion/BeanCAM/bore_recognition.py')
 mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
 

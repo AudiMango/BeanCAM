@@ -21,6 +21,23 @@ In Fusion, open Utilities → Scripts and Add-ins → Add-ins, add the BeanCAM f
 containing BeanCAM.py and its manifest, then run BeanCAM. Fusion must remain open.
 Stop the add-in to stop claiming new jobs. The web app reports recent connectivity.
 
+The runner reports per-sheet imports, setup, feature recognition and cutter-fit
+checks, toolpath counts, validation, export filenames and output upload. During
+generation it polls Fusion's completed-operation count at most every five seconds;
+this measures the toolpath phase, not a predicted percentage of total job time.
+Queue-card bars use an activity indicator for phases without native counts.
+
+For terminal diagnosis, BeanCAM-runner.log beside BeanCAM.py records startup,
+job claim, custom-event acceptance, entry into Fusion's task handler, stage
+reports, server acknowledgements and errors. It redacts the configured key and
+current job token. A connected heartbeat alone does not prove the Fusion task
+handler has entered. Read the log with tail -n 100; no UI interaction is needed.
+
+Runner-created documents close automatically after successful export and after a
+failed task has been reported. Manually opened documents are left alone. Set
+`"keepFailedDocuments": true` in config.json to retain failed task documents for
+inspection instead. Cleanup errors are logged without changing the job outcome.
+
 Upload and select your tested `.f3dhsm-template` and `.cps` in Machining. The template
 must contain its tools, cutting settings and applicable geometry-selection rules.
 The runner does not invent feeds, speeds, tabs, feature coverage or post properties.
@@ -30,7 +47,7 @@ The runner imports one solid component per STEP, applies the reviewed placement,
 constructs exact sheet stock, and checks the returned work coordinate system against
 lower-left/top before and after toolpath generation. Unsupported structures and
 coordinate mismatches fail the job with diagnostics. Failed documents stay open
-for inspection. Successful jobs export one F3D and NC per sheet.
+only when keepFailedDocuments is enabled. Successful jobs export one F3D and NC per sheet.
 
 ## Validation still required
 

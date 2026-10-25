@@ -1,10 +1,74 @@
 # BeanCAM project status
-Updated October 24, 2026. Source and automated checks were inspected on the original development Mac for this checkpoint.
+Updated October 25, 2026, using the latest user-provided desktop Fusion traceback and recorded local checks.
 
-## Current outcome
-Standalone preparation and queue UI are implemented locally. Windows-to-Mac Fusion connectivity was verified, and live jobs reached toolpath generation. No successful complete CAM generation, NC postprocessing, or editable F3D round-trip has been verified.
+## Current outcome — October 25, 2026
 
-Testing has moved from the Windows machine to a separate Mac with Fusion. The replacement Mac has connected and accepted jobs. The original Mac hosts BeanCAM on port 3002.
+Latest real desktop Fusion retry passed STEP import, placement and stock/WCS checks
+and reached Bore recognition. It failed with repeated **Blind or stepped bore
+5.004 mm needs depth/access review** messages. This supersedes the earlier
+PointContainment enum error: that correction is now exercised successfully in
+Fusion. It does not prove toolpath generation has started on this retry.
+
+The recognizer currently requires cylindrical through-hole faces to span from
+Z=0 to stock thickness. The reported condition is a review diagnostic, not proof
+that the actual CAD holes are blind. Inspect each affected face's placed Z bounds,
+the part thickness and stock thickness, and actual hole topology before changing
+recognition or machining depth. Do not bypass the check or assume stock and part
+thickness match. No full successful CAM generation, NC post or editable F3D
+round-trip has been verified.
+
+## Current test host and connection
+
+- BeanCAM runs on the Mac desktop at http://10.0.0.222:3002.
+- SSH target: adityameduri@10.0.0.222. The user runs terminal commands from the laptop;
+  direct SSH from this assistant session is blocked.
+- Desktop app checkout: /Users/adityameduri/Documents/ChatGPT/BeanCAM/app.
+- Fusion's active add-in: /Users/adityameduri/Documents/BeanCAM-Windows/BeanCAM.
+- Runner uses the desktop's local server, http://127.0.0.1:3002. An obsolete
+  10.0.0.168 address and mismatched key were corrected using the working app config.
+- Fusion startup flag was restored after an earlier manifest copy disabled it.
+  Future source updates must preserve config.json and the installed manifest.
+- User verified updated BeanCAM.py logging markers in the installed copy. The
+  newest traceback confirms the newer handler is executing generation.
+
+## Recent changes and verification
+
+- LAN HTTP UUID fallback was applied to the desktop's arrangement editor and
+  nesting code. Desktop build passed after patch backups were moved outside app/,
+  where TypeScript would otherwise compile their incomplete source trees.
+- Queue cards now have bottom progress bars in the development source, with
+  sheet/part/stage details, elapsed runtime, stale-heartbeat feedback and real
+  Fusion completed-operation counts during toolpath generation. Other phases
+  use indeterminate activity; queued bars stay empty. Desktop UI deployment is
+  not confirmed by the latest user report.
+- Dedicated BeanCAM-runner.log beside the installed add-in records claim, event
+  handoff, task entry, stage acknowledgements and errors with credential redaction.
+- Successful and failed task documents now close automatically in the source;
+  manually opened documents remain untouched. keepFailedDocuments=true retains
+  failed task documents for debugging. Latest installed handler includes cleanup;
+  live tab-close behavior has not been separately confirmed.
+- Application tests, all nine Python runner checks and production build passed
+  for the progress update. Additional logging/redaction and enum regression
+  checks passed locally. These checks do not establish real machining success.
+- Actual template, grblHAL post and team tool-library assets were prepared for
+  desktop import. Desktop import/profile mapping completion remains unverified.
+
+## Immediate next steps
+
+1. Diagnose the 5.004 mm face Z extents and actual part/stock thickness. Determine
+   whether these are through holes, blind holes or stepped holes before extending
+   the initial through-bore recognizer.
+2. Confirm desktop operation-profile mapping and selection, with approved
+   cutting values. Pocket finishing can be disabled for an initial test; otherwise
+   its separate material settings must be configured.
+3. Confirm progress-card deployment and collect the dedicated runner log on retry.
+4. Implement automatic outside-contour selection, which remains unresolved for
+   the uploaded empty-selection source template.
+5. Verify a complete real job, split NC outputs, screw-installation run order and
+   reopened editable F3D. No physical machining validation is claimed.
+
+Earlier sections below are historical checkpoints; the current outcome above
+supersedes their deployment addresses, installation pending notes and prior blockers.
 
 ## Implemented locally
 - BeanParts-style light/dark appearance, row hover, static isometric part thumbnails and interactive STEP viewing.
@@ -46,7 +110,7 @@ Last inspected machine settings selected this base template and grblHAL, but no 
 ## Next implementation and verification
 1. Map and select the saved BEAN operation profile: Bore, Adaptive, pocket finishing and outside contour. Configure finishing values, or disable the optional finishing pass for an initial test.
 2. Implement automatic outside-boundary selection. Pockets and through-cutouts now have an initial recognizer; unsupported open/stepped/island-bearing or curved geometry requires review.
-3. Install runner 0.4 on the Fusion computer, use the current host URL, and review queued jobs before processing. The Mac host is currently http://10.0.0.185:3002.
+3. Update runner 0.4 on the Fusion computer through the available SSH connection, preserve its private configuration, and review queued jobs before processing. Verify the Mac desktop's current app URL first; http://10.0.0.185:3002 is the previously observed address, not a newly verified desktop address.
 4. Run a real part and inspect Bore recognition, pocket/cutout boundaries, exact depths, 6-to-5 cutter choice and optional finishing. The approved Bore cutoff is 7.5 mm inclusive with the 4 mm cutter.
 5. Verify separate NC files, screw-installation instructions and reopened editable F3D. No complete live CAM or physical machining validation has occurred.
 
