@@ -20,6 +20,7 @@ class Collection:
     createNewPocketSelection=create
     createNewFaceContourSelection=create
     createNewChainSelection=create
+    createNewSketchSelection=create
 class Plane:
     def __init__(self):self.normal=types.SimpleNamespace(z=1)
 class Region:
@@ -44,7 +45,7 @@ class Params:
     def itemByName(self,key):return types.SimpleNamespace(value=self.value) if key==self.key else None
 class Operation:
     def __init__(self,spec,geometry,cam):
-        self.name='BeanCAM:'+spec['id'];self.spec=spec;self.cam=cam;self.value=Value(geometry)
+        self.name='BeanCAM_'+spec['id'].replace('~','_');self.spec=spec;self.cam=cam;self.value=Value(geometry)
         self.parameters=Params('pockets' if spec['stage']=='pocket-roughing' else 'contours',self.value)
     def deleteMe(self):self.cam.operations.remove(self);return True
 adsk=types.ModuleType('adsk');adsk.core=types.ModuleType('adsk.core');adsk.fusion=types.ModuleType('adsk.fusion');adsk.cam=types.ModuleType('adsk.cam')
@@ -62,6 +63,7 @@ class Kernel:
     def offset(self,region,distance):
         w,h=region.w+2*distance,region.h+2*distance
         return Region(w,h,max(0,region.r+distance)) if min(w,h)>0 else None
+NativeFusionKernel=adapter.FusionKernel
 adapter.FusionKernel=Kernel
 large=Face(1,Region(30,12,3.5));small=Face(2,Region(30,5.6,2.8));outside=Face(3,Region(2,2,0,0));edge=Edge(7,outside);outside.loops=Collection([Loop(edge,outside.region)])
 cam=types.SimpleNamespace(operations=[])

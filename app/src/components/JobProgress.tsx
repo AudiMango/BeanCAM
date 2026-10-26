@@ -15,7 +15,7 @@ export default function JobProgress({job}:{job:{name:string;status:string;stage:
   <p id={labelId} role="status">{job.status==='queued'?'Waiting for Fusion':job.stage}</p>
   <progress aria-labelledby={labelId} max={determinate?p.total:1} {...(job.status==='queued'?{value:0}:determinate?{value:p.completed}:{})}/>
   <div className="job-progress-meta">
-   <span>{determinate?`${p.completed} of ${p.total} toolpath operations finished`:job.status==='queued'?'Queued':p?.phase==='toolpaths'?'Fusion is calculating toolpaths':'Working…'}</span>
+   <span>{determinate?`${p.completed} of ${p.total} toolpath operations finished`:job.status==='queued'?'Queued':p?.phase==='toolpaths'?'Fusion is calculating toolpaths':p?.phase==='preparing'?'Waiting for Fusion task handler':'Working…'}</span>
    {seconds!==null&&job.status==='running'&&<span>Elapsed {Math.floor(seconds/60)}m {seconds%60}s</span>}
   </div>
   {stale&&<p className="job-progress-stale">Waiting for a runner update…</p>}

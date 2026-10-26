@@ -5,6 +5,7 @@ No Manufacturing Extension is used. Real Fusion execution still needs testing.
 """
 import math
 import adsk.core
+import adsk.fusion
 from .feature_fit import GeometryReview
 
 def items(values):
@@ -46,18 +47,57 @@ def validate_walls(loop,floor,top):
         if len(walls)!=1:
             raise GeometryReview('Open, stepped or nonvertical pocket wall needs review')
 
+def bore_transition(face,body,top,bore_max):
+    """A stock-surface cone connected to a complete Bore-size through throat.
+
+    This classifies existing CAD only; the cone itself is not a machining stage.
+    """
+    cone=adsk.core.Cone.cast(face.geometry)
+    if not cone:return False
+    axis=cone.axis
+    length=math.sqrt(axis.x**2+axis.y**2+axis.z**2)
+    if not length or abs(axis.z)/length<1-1e-8:return False
+    bounds=face.boundingBox
+    bottom=abs(bounds.minPoint.z)<.001
+    upper=abs(bounds.maxPoint.z-top)<.001
+    if bottom==upper:return False
+    loops=items(face.loops)
+    if len(loops)!=2 or any(circle_diameter(loop) is None for loop in loops):return False
+    for loop in loops:
+        diameter=circle_diameter(loop)
+        if not 4<diameter<=bore_max+1e-6:continue
+        for edge in items(loop.edges):
+            for neighbor in items(edge.faces):
+                cylinder=adsk.core.Cylinder.cast(neighbor.geometry)
+                if not cylinder or not straight_wall(neighbor):continue
+                b=neighbor.boundingBox
+                seam=bounds.maxPoint.z if bottom else bounds.minPoint.z
+                if abs((b.minPoint.z if bottom else b.maxPoint.z)-seam)>.001:continue
+                if abs((b.maxPoint.z if bottom else b.minPoint.z)-(top if bottom else 0))>.001:continue
+                if abs(cylinder.radius*20-diameter)>.001:continue
+                center=adsk.core.Point3D.create(cylinder.origin.x,cylinder.origin.y,(b.minPoint.z+b.maxPoint.z)/2)
+                if body.pointContainment(center)==adsk.fusion.PointContainment.PointOutsidePointContainment:
+                    return True
+    return False
+
 def recognize_pockets(bodies,stock,kernel,bore_max=7.5):
     top=stock['t']/10
     if not math.isfinite(bore_max) or bore_max<=4:raise GeometryReview('Invalid Bore cutoff')
     features=[];seen=set()
     for index,body in enumerate(bodies):
+        bore_transition_edges=set()
         for candidate in items(body.faces):
             plane=adsk.core.Plane.cast(candidate.geometry)
             if plane:
                 if abs(plane.normal.z)>1e-8 and abs(abs(plane.normal.z)-1)>1e-8:
                     raise GeometryReview('Sloped plate faces need manual review')
             elif not straight_wall(candidate):
-                raise GeometryReview('Only planar faces and vertical cylindrical walls are supported; review chamfers, tapers or curved floors')
+                if bore_transition(candidate,body,top,bore_max):
+                    bore_transition_edges.update(edge_key(e) for loop in items(candidate.loops) for e in items(loop.edges))
+                    continue
+                b=candidate.boundingBox
+                raise GeometryReview('Unsupported plate face %s: %s, Z %.4f..%.4f mm; only planar faces and vertical cylindrical walls currently supported'
+                                     %(candidate.tempId,getattr(candidate.geometry,'objectType',type(candidate.geometry).__name__),b.minPoint.z*10,b.maxPoint.z*10))
         for face in items(body.faces):
             plane=adsk.core.Plane.cast(face.geometry)
             if not plane or abs(abs(plane.normal.z)-1)>1e-8:continue
@@ -77,6 +117,7 @@ def recognize_pockets(bodies,stock,kernel,bore_max=7.5):
             for loop,through in candidates:
                 edges=items(loop.edges)
                 if not edges:raise GeometryReview('Pocket boundary is empty')
+                if through and all(edge_key(e) in bore_transition_edges for e in edges):continue
                 key=(index,tuple(sorted(edge_key(e) for e in edges)))
                 if key in seen:continue
                 seen.add(key)
@@ -97,7 +138,13 @@ def recognize_pockets(bodies,stock,kernel,bore_max=7.5):
 def stage_feature(feature,stage):
     result={**feature,'props':{}}
     if feature['through']:
-        result.update(selection=('chain',feature['edges']),props={'isReverted':False})
+        if stage=='pocket-roughing':
+            import adsk.cam
+            result.update(selection=('pocket-sketch',feature['edges']),props={
+                'sideType':adsk.cam.SideTypes.AlwaysInsideSideType,
+                'loopType':adsk.cam.LoopTypes.OnlyOutsideLoops})
+        else:
+            result.update(selection=('chain',feature['edges']),props={'isReverted':True,'isOpen':False})
     elif stage=='pocket-roughing':
         result['selection']=('pocket',[feature['face']])
     else:
@@ -105,6 +152,26 @@ def stage_feature(feature,stage):
         result.update(selection=('face',[feature['face']]),
                       props={'sideType':adsk.cam.SideTypes.AlwaysInsideSideType})
     return result
+
+def recognize_outside(bodies,stock,kernel):
+    features=[]
+    for index,body in enumerate(bodies):
+        candidates=[]
+        for face in items(body.faces):
+            plane=adsk.core.Plane.cast(face.geometry)
+            b=face.boundingBox
+            if not plane or abs(abs(plane.normal.z)-1)>1e-8 or abs(b.minPoint.z)>.001 or abs(b.maxPoint.z)>.001:continue
+            candidates.extend(loop for loop in items(face.loops) if loop.isOuter)
+        if len(candidates)!=1:raise GeometryReview('Outside contour needs one closed bottom outer loop per plate')
+        loop=candidates[0];edges=items(loop.edges)
+        if not edges:raise GeometryReview('Outside contour is empty')
+        validate_walls(loop,0,stock['t']/10)
+        region=kernel.region_from_loop(loop);kernel.check_plane(region)
+        if kernel.area(region)<=0:raise GeometryReview('Outside contour has no enclosed area')
+        features.append(dict(region=region,selection=('chain',edges),props={'isReverted':False,'isOpen':False},
+                             key=str((index,'outside',tuple(sorted(edge_key(e) for e in edges)))),
+                             automatic=True,outside=True,depth=stock['t']))
+    return features
 
 def set_pocket_depth(operation,depth):
     """Never inherit a through-depth for a blind pocket."""

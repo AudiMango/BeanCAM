@@ -1,150 +1,157 @@
-# BeanCAM project status
-Updated October 25, 2026, using the latest user-provided desktop Fusion traceback and recorded local checks.
+# BeanCAM status
 
-## Current outcome — October 25, 2026
+Updated October 25, 2026. Real Part 48 Fusion generation now completes Bore,
+internal Adaptive, outside contour, NC and F3D export. The prior Bore-depth and
+external-stock-clearing blockers are resolved for this tested part. Same-tool
+combined output is also verified through native posting; physical machine testing
+and reopening exported F3D remain pending.
 
-Latest real desktop Fusion retry passed STEP import, placement and stock/WCS checks
-and reached Bore recognition. It failed with repeated **Blind or stepped bore
-5.004 mm needs depth/access review** messages. This supersedes the earlier
-PointContainment enum error: that correction is now exercised successfully in
-Fusion. It does not prove toolpath generation has started on this retry.
+## Optional one-path manufacturing — October 25, 2026
 
-The recognizer currently requires cylindrical through-hole faces to span from
-Z=0 to stock thickness. The reported condition is a review diagnostic, not proof
-that the actual CAD holes are blind. Inspect each affected face's placed Z bounds,
-the part thickness and stock thickness, and actual hole topology before changing
-recognition or machining depth. Do not bypass the check or assume stock and part
-thickness match. No full successful CAM generation, NC post or editable F3D
-round-trip has been verified.
+Implemented and deployed checkbox, default off, only eligible for complete single-
+cutter BEAN profiles. Flag persists in saved machining/setup JSON and freezes new
+output.combined='same-tool-pauses-v1'; older jobs unchanged. Mixed-tool jobs remain
+split and cannot enable the mode. Runner capability prevents old runners claiming
+these jobs. Individual files remain; same-tool file is an alternative, not an extra
+program to run after them. Native post helper wraps a temporary compatible grblHAL
+post; original stored CPS stays unchanged. Backend validates manifest/file/tool/
+pause/home/restart policy before publishing all artifacts atomically.
 
-## Current test host and connection
+Real desktop Fusion test 2e014449-3fe7-46c5-8c76-3692b2565d7e, "Part 48 - optional
+one path pause test", completed with six outputs. Combined file
+sheet-1-one-path-t2.nc has two M0s, one initial T2/M6 declaration, no G28 and no
+in-program tool change. Readback verified G53 Z0 before post-Bore G53 X0 Y0;
+ordinary pocket-to-outside pause retracts Z without XY park. Both resumes restore
+G90/G21/G17/G94/G54, retract Z again, return pre-pause XY, S20000 M3 and G4 P2,
+then separate raised XY positioning before descending for the next group.
+All 115,801 cutting XY segments exactly match the three individual NC files.
+No physical router movement/cutting was performed; machine-home/clearance and
+sender pause/resume behavior still require an air test on the actual machine.
 
-- BeanCAM runs on the Mac desktop at http://10.0.0.222:3002.
-- SSH target: adityameduri@10.0.0.222. The user runs terminal commands from the laptop;
-  direct SSH from this assistant session is blocked.
-- Desktop app checkout: /Users/adityameduri/Documents/ChatGPT/BeanCAM/app.
-- Fusion's active add-in: /Users/adityameduri/Documents/BeanCAM-Windows/BeanCAM.
-- Runner uses the desktop's local server, http://127.0.0.1:3002. An obsolete
-  10.0.0.168 address and mismatched key were corrected using the working app config.
-- Fusion startup flag was restored after an earlier manifest copy disabled it.
-  Future source updates must preserve config.json and the installed manifest.
-- User verified updated BeanCAM.py logging markers in the installed copy. The
-  newest traceback confirms the newer handler is executing generation.
+Typecheck, eleven JS check scripts, ten Python runner check scripts, local/desktop
+builds and live option/combined-preview checks passed. Tests cover default off,
+single-tool gate, old-runner refusal, artifact policy and modal-aware post hooks.
+Installed BeanCAM.py/combined.py updated; installed private config and manifest
+preserved; Fusion restarted under the user's existing authorization. Standalone
+UI default remains off; the new check job explicitly opted in.
 
-## Recent changes and verification
+Material selection UI update, October 25: Create CAM and Machine settings use
+native dropdowns for Polycarbonate / 6061 aluminum / 7075 aluminum. Legacy saved
+material strings remain visible as a disabled existing option until a supported
+material is chosen; existing stored files/jobs are not migrated or renamed.
+Selection uses the same stock/material profile resolution as before.
 
-- LAN HTTP UUID fallback was applied to the desktop's arrangement editor and
-  nesting code. Desktop build passed after patch backups were moved outside app/,
-  where TypeScript would otherwise compile their incomplete source trees.
-- Queue cards now have bottom progress bars in the development source, with
-  sheet/part/stage details, elapsed runtime, stale-heartbeat feedback and real
-  Fusion completed-operation counts during toolpath generation. Other phases
-  use indeterminate activity; queued bars stay empty. Desktop UI deployment is
-  not confirmed by the latest user report.
-- Dedicated BeanCAM-runner.log beside the installed add-in records claim, event
-  handoff, task entry, stage acknowledgements and errors with credential redaction.
-- Successful and failed task documents now close automatically in the source;
-  manually opened documents remain untouched. keepFailedDocuments=true retains
-  failed task documents for debugging. Latest installed handler includes cleanup;
-  live tab-close behavior has not been separately confirmed.
-- Application tests, all nine Python runner checks and production build passed
-  for the progress update. Additional logging/redaction and enum regression
-  checks passed locally. These checks do not establish real machining success.
-- Actual template, grblHAL post and team tool-library assets were prepared for
-  desktop import. Desktop import/profile mapping completion remains unverified.
+## Material-specific pocket depth — October 25, 2026
 
-## Immediate next steps
+Active profile revision 6 adds pocket operation materialStepdowns.polycarbonate=7.62
+mm (0.30 in), retaining common/aluminum maximumStepdown=2.032 mm (0.08 in).
+Schema validation, persistence and resolution support positive material-specific
+pocket values; material-specific depths resolve into existing frozen runner
+overrides. New UI fields use selected length units. Bore/outside and old jobs
+are unchanged; zero stock/no finishing are retained. Existing PC feed remains
+1900 mm/min; current 6061 feed remains 540 mm/min. These feeds were not changed
+by the polycarbonate-depth request.
 
-1. Diagnose the 5.004 mm face Z extents and actual part/stock thickness. Determine
-   whether these are through holes, blind holes or stepped holes before extending
-   the initial through-bore recognizer.
-2. Confirm desktop operation-profile mapping and selection, with approved
-   cutting values. Pocket finishing can be disabled for an initial test; otherwise
-   its separate material settings must be configured.
-3. Confirm progress-card deployment and collect the dedicated runner log on retry.
-4. Implement automatic outside-contour selection, which remains unresolved for
-   the uploaded empty-selection source template.
-5. Verify a complete real job, split NC outputs, screw-installation run order and
-   reopened editable F3D. No physical machining validation is claimed.
+Full app tests, typecheck, local/desktop builds passed. Tests cover PC override,
+aluminum fallback, invalid materials/depths, zero stock and frozen prior jobs.
+Live profile POST/GET and resolution confirm PC=7.62 and 6061=2.032 mm. Live UI
+shows PC=0.30 in. No new polycarbonate Fusion generation or physical machining
+was run for this setting-only change. Runner code/config remain unchanged.
 
-Earlier sections below are historical checkpoints; the current outcome above
-supersedes their deployment addresses, installation pending notes and prior blockers.
+## Pocket depth and inch-default update — October 25, 2026
 
-## Implemented locally
-- BeanParts-style light/dark appearance, row hover, static isometric part thumbnails and interactive STEP viewing.
-- STEP upload and quantities, stock inputs, actual-silhouette layout previews, rotation-aware heuristic nesting and manual arrangement editing.
-- Persistent source files, saved setups, separate Queue and Completed setups views, included part names/numbers and quantities, automatic pickup when a compatible Fusion runner is available.
-- Editable tool profiles, tool/material cutting profiles and operation templates. Missing cutting settings remain unset.
-- Imported team tool library; editable numbering currently 4 mm = T1, 5 mm = T2, 6 mm = T3.
-- grblHAL CPS imported and selected as the default post. Actual posted output remains unverified.
-- Fusion runner with authentication, connection-only mode, progress reporting, frozen placements, stock checks, profile patching, split-output code and feature-fit code. Feature-fit adapter code exists, but automatic selection of new-part CAD geometry is incomplete.
+Active desktop profile revision 5: pocket-only maximumStepdown=2.032 mm (0.08 in),
+540 mm/min cutting feed for the current 4 mm / 6061 profile, zero radial/axial
+stock, pocket finishing disabled. Stepover/optimal load remains 1.25 mm unchanged.
+Bore and outside-contour shared stepdown values remain unchanged. Existing jobs
+keep frozen settings. Inch default and browser unit preference deployed for stock
+and CAM-profile length inputs; these inputs convert to stored mm. Feed labels
+remain mm/min; other metric reference/clearance/layout displays remain explicit.
 
-## Agreed machining behavior
-- Bores: Fusion Bore, 4 mm.
-- Pockets: 2D Adaptive Clearing with radial stock, followed by 2D Contour wall finishing.
-- Internal through-cutouts and through-pockets: Adaptive Clearing followed by a finishing Contour. This supersedes the earlier adaptive-only rule.
-- Outside profiles: 2D Contour, last.
-- 6061/7075 non-bore features: prefer 6 mm, then 5 mm if 6 mm will not fit. Polycarbonate: only 4 mm throughout.
-- Toe clamps hold stock; wood screws through machined holes secure parts to the wasteboard. No extra clamp allowance, tabs or onion skin.
-- Intended output: numbered NC files split by operation/tool/sheet, a screw-installation stop after all bore files, one editable F3D per sheet and run-order instructions.
+Historical check job f5cea0f4-d121-4dad-af1d-f23069ed728d, named
+"Part 48 - 0.08in pocket stepdown", completed. Pocket NC main levels are -2.032,
+-4.064, -6.096 and -6.35 mm, with F540 cutting/F300 ramp. Extra moves about 0.203 mm
+above the main levels remain for separate native-operation review; no claim that
+every horizontal move is a full roughing pass. Typecheck, full app tests and
+local/desktop builds pass. New regression checks pocket-only override, Adaptive,
+zero stock and frozen older resolution. Live settings display 0.08 in correctly.
 
-## Uploaded Fusion template
-V1perations.f3dhsm-template contains:
-1. Bore1 — Bore.
-2. 2D Adaptive Roughing1 — pocket roughing / adaptive clearing.
-3. 2D Contour2 — pocket wall finishing (user-confirmed).
-4. 2D Contour3 — outside contour (user-confirmed).
+Consolidated October 25, 2026. This supersedes the
+[archived chronological checkpoints](docs/archive/PROJECT-STATUS-through-2026-10-25.md).
+Live-host facts below were checked during the October 25 app review; recheck
+process IDs, addresses and settings before maintenance.
 
-Last inspected machine settings selected this base template and grblHAL, but no app operation profile. The saved draft recipe had no base/source mapping and still contained the superseded internal-contour stage. Its radial allowance was 0.1 mm; separate material finishing values were absent. Recheck current settings on the original Mac before editing.
+## Working and verified
 
-## Historical live test findings and fixes
-- Initial Windows jobs failed the stock/WCS readback.
-- Runner now reapplies the exact solid stock on the created setup.
-- On the tested Windows Fusion build, CAM WCS matrix translations matched millimeters, while Design BRep bounds used centimeters. The validator was updated accordingly; wrong-origin/rotation/nonfinite-value checks remain.
-- Runner previously replaced the STEP occurrence transform. It now composes the layout transform with the imported transform and validates precise CAD bounds before and after placement.
-- Latest inspected failed run, October 24 at 19:56:25 UTC, passed the updated origin and placement checks and failed during toolpath generation.
-- User reported Bore: no machinable faces found / misaligned axes / bad tool orientation. User had also reported a low part position before the latest placement fix; visual confirmation after that fix is still needed.
-- Uploaded Adaptive and Contour XML contains empty chain selections. Importing the template does not automatically assign geometry to new STEP parts. This is a remaining implementation gap, not something the template alone resolves.
-- Last inspected queue had two waiting jobs and a stale Windows runner heartbeat. This is historical state; recheck before starting a replacement runner.
+- Independent Next.js/React/TypeScript app; SQLite persists original STEP,
+  parsed meshes, setups, machine assets, frozen jobs and output files.
+- STEP upload, real silhouette nesting, optional arrangement editor, mm/inch
+  inputs, 4 mm default / maximum-diameter selection, reusable profiles/settings.
+- Separate Create CAM, Queue, Completed setups, Saved Files and Settings screens;
+  source 3D viewing, light/dark appearance and search.
+- Fusion authenticated queue pickup, progress, cancellation/lease loss handling,
+  exact placement/stock/WCS validation, supported BRep recognition, toolpaths,
+  split posted files, run instructions and F3D export.
+- Completed-job 2D NC preview with file switching, travel toggle, zoom, pan, fit.
+- Checkbox-confirmed removal; active/dependent source protection. Only local-test
+  deletion is enabled for all users; no shared login/admin roles yet.
 
-## Next implementation and verification
-1. Map and select the saved BEAN operation profile: Bore, Adaptive, pocket finishing and outside contour. Configure finishing values, or disable the optional finishing pass for an initial test.
-2. Implement automatic outside-boundary selection. Pockets and through-cutouts now have an initial recognizer; unsupported open/stepped/island-bearing or curved geometry requires review.
-3. Update runner 0.4 on the Fusion computer through the available SSH connection, preserve its private configuration, and review queued jobs before processing. Verify the Mac desktop's current app URL first; http://10.0.0.185:3002 is the previously observed address, not a newly verified desktop address.
-4. Run a real part and inspect Bore recognition, pocket/cutout boundaries, exact depths, 6-to-5 cutter choice and optional finishing. The approved Bore cutoff is 7.5 mm inclusive with the 4 mm cutter.
-5. Verify separate NC files, screw-installation instructions and reopened editable F3D. No complete live CAM or physical machining validation has occurred.
+## Verification evidence
 
-## Validation evidence
-Earlier application API/layout/profile/recipe tests and production builds passed at their recorded checkpoints. Latest runner checks passed placement math for 42 axis/layout combinations, 126 imported transform compositions, stock/WCS unit regressions, and connection-only behavior. These are automated checks, not proof of successful live machining.
+Eleven JavaScript check scripts, ten Python runner check scripts, TypeScript and
+local/desktop production builds passed for the latest implementation. See
+[verification commands](docs/OPERATIONS.md#verification).
+Live browser checks covered nesting, units/cutters/materials, saving/searching,
+settings, both themes, source viewing, 2D NC preview and confirmed removal.
 
-## Architecture and retention
-Develop BeanCAM independently now. Future hierarchy: Bean Tools → BeanParts → BeanCAM module, with shared authentication, part/stock records and manufacturing history. Fusion remains a separate backend service. No BeanParts code was modified for this standalone work. Uploaded CAD and generated artifacts are permanent unless an admin deletes them.
+Historical references: `5f15994e-76bc-4ba6-a1f4-186b1e671f9e` (4 mm default),
+`3c06fcb9-33c7-486e-8b54-386c0515ae21` (inside-pocket correction), plus the
+stepdown and one-path tests above. These identify evidence at test time, not
+current database inventory. Users can remove generations. Earlier incorrect
+external-clearing outputs are not approved merely because their job says complete.
 
-## Source synchronization checkpoint
-Repository: https://github.com/AudiMango/BeanCAM (private).
+## Limits and remaining work
 
-This checkpoint accompanies the full standalone app source snapshot from the original Mac: app sources and lockfile, Fusion add-in and installer/configuration helpers, automated checks, project context and UI reference. Reference-checkout modifications are preserved as patches with their upstream commit IDs.
+Native exported F3D reopening/editability and physical machining remain unverified.
+Success on Part 48 does not establish every pocket/counterbore, material, template,
+platform or multi-part sheet. No stock-removal/collision simulation in the web app.
 
-App tests, seven Python runner checks and the production build passed on October 24. No additional real Fusion job was submitted during source synchronization.
+Recognition rejects unsupported open/stepped/island-bearing/sloped/curved pocket
+geometry. A supported underside conical hole transition on Part 48 is associated
+with its through Bore; this is not general countersink machining support.
+Arbitrarily oriented plates and assemblies are outside the current runner scope.
+Counterbores remain in intended scope, but general stepped-pocket machining is
+not established by the through-feature Part 48 test. No explicit blind-Bore web
+editor, crash resume or automatic retry of failed jobs.
+No BeanParts integration, external part/revision IDs, shared login, host-role
+checks, writeback, production storage adapter or production hosting deployment.
 
-Private config.json, environment credentials, SQLite databases, user STEP files, generated NC/F3D, package output, dependencies and build directories are excluded. The existing local files and queue are preserved. No application restart or deployment is part of this source synchronization.
+## Current test host
 
-The runner package supports macOS as well as Windows. Review waiting jobs before restarting a processing runner.
+- App: http://10.0.0.222:3002 on the Mac desktop; Fusion runs on that desktop.
+- SSH account/host: `adityameduri@10.0.0.222`; obtain credentials privately.
+- App checkout: `/Users/adityameduri/Documents/ChatGPT/BeanCAM/app`.
+- Installed add-in: `/Users/adityameduri/Documents/BeanCAM-Windows/BeanCAM`.
+- Runner server URL on desktop: `http://127.0.0.1:3002`.
+- Server was started/disowned from SSH after the review; page/workspace/processing
+  returned HTTP 200. Local deletion flag persisted in ignored `.env.local`.
 
-## Latest implementation checkpoint
-The replacement Mac has since connected and run jobs; latest inspected generation reached toolpaths and failed with missing selections. LAN layout preview now works after the UUID fix.
+Do not replace data, `.env.local`, installed `config.json` or manifest during
+source updates. Earlier notes saying SSH was blocked or pointing at 10.0.0.168 /
+.185 or Windows as the active runner are superseded. Follow the
+[operations guide](docs/OPERATIONS.md), not archived commands.
 
-First-stage Bore recognition is now implemented for complete vertical cylindrical through-holes above 4 mm through 7.5 mm inclusive. It validates the 4 mm tool/reach, excludes bosses/partial cylinders, supports split cylindrical faces and assigns explicit faces to the imported Bore operation. Smaller/blind/stepped bores require review in this initial implementation. SDK-shaped recognition tests pass; real Fusion recognition/toolpath verification is pending. Pockets and contours still need automatic selection, so a full generation can still fail after this update. The runner now reports the names and errors of failing operations.
+## Git and integration handoff
 
+Private source repository: AudiMango/BeanCAM, branch main. This workspace has no
+Git metadata; publication uses the connected GitHub API, existing branch history
+and an expected-head check. Source, tests and handoff docs are published together.
+Credentials, databases, CAD, generated outputs, dependency/build directories and
+local reference checkouts remain excluded. Git does not back up the running
+application's saved parts, imported machine assets or approved profile values.
+New hosts must separately import/configure approved templates, post and tools.
 
-
-## Current pocket-recognition checkpoint
-Closed blind pockets and through-cutouts now have automatic BRep selection in new BEAN operation-profile jobs. Matching roughing and optional finishing use exact boundaries, CAD depth and the configured 6/5 or polycarbonate 4 mm candidates. Circular openings through 7.5 mm remain with Bore. New recipes use four stages, retaining legacy stage support for old snapshots. Runner 0.4 advertises plate-recognition-v1; old runners cannot claim these jobs.
-
-Open/stepped/island-bearing pockets and unsupported sloped/curved geometry explicitly need review. Bore recognition currently supports simple through holes. Automatic outside selection and native Fusion verification remain pending; no complete CAM output is claimed. The saved local BEAN recipe still needs base/source mapping and selection, with finishing values unset.
-
-The finishing-pass checkbox has now been applied to the original Mac checkout. Tests cover persistence, old-job immutability and zero radial stock when finishing is disabled. All application and nine Python runner checks pass. A fresh isolated-host HTTP smoke test passed in the cloud workspace. The Mac build/start checkpoint follows in the conversation; no user data has been migrated.
-
-For a fresh local host: install Node.js 24+, then run npm install, npm run setup:runner, npm run build and npm run start:lan from app/. Reconfigure a remote Fusion runner to point at that host and review queued jobs before enabling processing.
-
-The original Mac has now built and started the updated application. HTTP checks passed for the page, workspace and processing APIs; saved data remains present. Current LAN test address: http://10.0.0.185:3002 (replaces the earlier address). Native Fusion verification remains pending.
+Start at root README, then architecture, API/data, integration handoff, history and
+operations. Archived blockers and addresses are historical. Integration belongs
+to the separately assigned agent; shared login, production hosting, host-ID
+mapping, writeback and durable storage migration remain unimplemented.

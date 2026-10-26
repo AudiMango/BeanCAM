@@ -4,13 +4,15 @@ No automatic installation. Configure config.json beside this add-in first.
 import adsk.core, adsk.fusion, adsk.cam
 from .placement import placement_matrix, compose_placement, placed_bounds, validate_bounds
 from .profiles import patch_template
-from .output import group_outputs, stage_for
+from .output import group_outputs, stage_for, operation_name
+from .combined import combined_program, prepare_post, MODE as COMBINED_MODE
 from .feature_adapter import expand_recipe
 from .bore_recognition import assign_bores
-import base64, json, os, threading, time, urllib.request, urllib.error, traceback, tempfile, math
+import base64, json, os, threading, time, urllib.request, urllib.error, traceback, tempfile, math, uuid
 APP = None
 EVENT = 'beanCAM_generation_v1'
 HANDLERS = []
+EVENTS = []
 STOP = threading.Event()
 BUSY = threading.Event()
 CURRENT = None
@@ -18,6 +20,9 @@ CONFIG = {}
 TASK_ENTERED = threading.Event()
 LOG_LOCK = threading.Lock()
 LOG_PATH = os.path.join(os.path.dirname(__file__),'BeanCAM-runner.log')
+
+class LeaseLostError(RuntimeError):
+    pass
 
 def trace(message):
     """Terminal-readable diagnostics without private config or payloads."""
@@ -31,7 +36,7 @@ def trace(message):
         pass  # A diagnostic write must not prevent processing.
 
 def request(action, **data):
-    payload = dict(action=action, runner=CONFIG['runner'], connectionOnly=bool(CONFIG.get('connectionOnly',False)), capabilities=['cam-profiles-v1','operation-tool-output-v1','feature-fit-v1','plate-recognition-v1'], **data)
+    payload = dict(action=action, runner=CONFIG['runner'], connectionOnly=bool(CONFIG.get('connectionOnly',False)), capabilities=['cam-profiles-v1','operation-tool-output-v1','feature-fit-v1','plate-recognition-v1','same-tool-pauses-v1'], **data)
     req = urllib.request.Request(CONFIG['url'].rstrip('/')+'/api/runner', json.dumps(payload).encode(), {'Content-Type':'application/json','Authorization':'Bearer '+CONFIG['key']})
     try:
         with urllib.request.urlopen(req,timeout=30) as response:
@@ -39,7 +44,8 @@ def request(action, **data):
     except urllib.error.HTTPError as error:
         try:message=json.load(error).get('error','HTTP '+str(error.code))
         except Exception:message='HTTP '+str(error.code)
-        raise RuntimeError(str(message)[:500]) from None
+        error_type=LeaseLostError if str(message)=='Lease expired or job cancelled' else RuntimeError
+        raise error_type(str(message)[:500]) from None
 
 def report(action, **data):
     if action!='heartbeat':trace('Job '+CURRENT['id']+' '+action+': '+str(data.get('stage') or data.get('error') or 'sending outputs'))
@@ -50,11 +56,19 @@ def report(action, **data):
 def polling():
     global CURRENT
     last_wait_log=0
+    dispatched_at=None
     trace('Polling started; connectionOnly='+str(bool(CONFIG.get('connectionOnly',False))))
     while not STOP.is_set():
         try:
             if BUSY.is_set():
                 report('heartbeat')
+                if not TASK_ENTERED.is_set() and dispatched_at is not None:
+                    if time.monotonic()-dispatched_at>=60:
+                        try:report('fail',error='Fusion task handler did not start within 60 seconds. Check Fusion for an open dialog or active command.')
+                        finally:CURRENT=None;BUSY.clear();dispatched_at=None
+                        continue
+                    accepted=APP.fireCustomEvent(EVENT,CURRENT['id'])
+                    trace('Retry Fusion custom event accepted: '+str(accepted))
                 if not TASK_ENTERED.is_set() and time.monotonic()-last_wait_log>=30:
                     trace('Job '+CURRENT['id']+': waiting for Fusion task handler to enter')
                     last_wait_log=time.monotonic()
@@ -64,9 +78,18 @@ def polling():
                 result=request('claim')
                 if result['job']:
                     CURRENT=result['job']; TASK_ENTERED.clear();BUSY.set()
+                    dispatched_at=time.monotonic()
+                    report('progress',stage='Waiting for Fusion task handler',progress=dict(phase='preparing'))
                     trace('Claimed job '+CURRENT['id']+'; dispatching Fusion custom event')
-                    accepted=APP.fireCustomEvent(EVENT,'')
+                    accepted=APP.fireCustomEvent(EVENT,CURRENT['id'])
                     trace('Fusion custom event accepted: '+str(accepted))
+        except LeaseLostError as e:
+            trace('BeanCAM connection: '+str(e))
+            # An executing handler owns CURRENT until it unwinds. An unstarted
+            # cancelled task has no handler to clear BUSY and must release it here.
+            if not TASK_ENTERED.is_set():
+                CURRENT=None;BUSY.clear()
+                trace('Released unstarted task after lease loss')
         except Exception as e:
             trace('BeanCAM connection: '+str(e))
         STOP.wait(5)
@@ -201,7 +224,7 @@ def generate(job, documents):
                 indexed={}
                 entries=[]
                 for spec in profile['operations']:
-                    name='BeanCAM:'+spec['id']
+                    name=operation_name(spec)
                     matched=[op for op in operations if op.name==name]
                     if len(matched)!=1:raise RuntimeError('Cannot match generated operation to recipe: '+name)
                     op=matched[0]
@@ -223,6 +246,22 @@ def generate(job, documents):
                     post.isOpenInEditor=False
                     if not cam.postProcess(collection,post):raise RuntimeError('Post processing failed: '+group['file'])
                     filenames.append(os.path.join(folder,group['file']))
+                if profile.get('output',{}).get('combined') == COMBINED_MODE:
+                    combined=combined_program(sheet,manifest['groups'])
+                    with open(assets['post'],'rb') as f: source_post=f.read()
+                    combined_post=os.path.join(folder,'beancam-combined.cps')
+                    with open(combined_post,'w',encoding='utf-8') as f:
+                        f.write(prepare_post(source_post,manifest['groups'],{spec['id']:operation_name(spec) for spec in profile['operations']}))
+                    collection=adsk.core.ObjectCollection.create()
+                    for group in manifest['groups']:
+                        for operation_id in group['operations']:collection.add(indexed[operation_id])
+                    update('Posting '+combined['file'],'exporting')
+                    post=adsk.cam.PostProcessInput.create(combined['file'][:-3],combined_post,folder,adsk.cam.PostOutputUnitOptions.MillimetersOutput)
+                    post.isOpenInEditor=False
+                    if not cam.postProcess(collection,post):raise RuntimeError('Combined post processing failed')
+                    filenames.append(os.path.join(folder,combined['file']))
+                    manifest['combined']=combined
+                    manifest['instructions'].append('Optional one-path file is an ALTERNATIVE to the individual files; never run both. Home the machine first. G53 machine zero must be the established home. Pause after bores parks XY for screws; other group pauses raise Z only. Do not change work offsets or tools during pauses.')
                 manifest_path=os.path.join(folder,'sheet-'+str(sheet)+'-run-order.json')
                 with open(manifest_path,'w') as f:json.dump(manifest,f,indent=2)
                 filenames.append(manifest_path)
@@ -257,6 +296,11 @@ def validate_stock_coordinates(setup,stock,body):
 
 class Handler(adsk.core.CustomEventHandler):
     def notify(self,args):
+        global CURRENT
+        event_job=getattr(args,'additionalInfo','')
+        if CURRENT is None or TASK_ENTERED.is_set() or (event_job and event_job!=CURRENT['id']):
+            trace('Ignoring stale Fusion task event')
+            return
         TASK_ENTERED.set()
         trace('Fusion task handler entered for '+str((CURRENT or {}).get('id')))
         documents=[]
@@ -276,16 +320,23 @@ class Handler(adsk.core.CustomEventHandler):
                             APP.log('BeanCAM document cleanup: '+str(error))
             finally:
                 trace('Fusion task handler finished')
+                CURRENT=None
                 BUSY.clear()
 
 def run(context):
-    global APP,CONFIG
+    global APP,CONFIG,EVENT
     APP=adsk.core.Application.get()
     try:
         with open(os.path.join(os.path.dirname(__file__),'config.json')) as f:CONFIG=json.load(f)
         if not CONFIG.get('key'):raise RuntimeError('Set the runner key in config.json')
         trace('Runner starting from '+os.path.dirname(__file__))
-        STOP.clear();event=APP.registerCustomEvent(EVENT);handler=Handler();event.add(handler);HANDLERS.append(handler)
+        EVENT='beanCAM_generation_'+uuid.uuid4().hex
+        STOP.clear();event=APP.registerCustomEvent(EVENT)
+        if event is None:raise RuntimeError('Fusion did not register the BeanCAM task event')
+        handler=Handler()
+        if event.add(handler) is False:raise RuntimeError('Fusion did not attach the BeanCAM task handler')
+        HANDLERS.append(handler);EVENTS.append(event)
+        trace('Registered Fusion task event '+EVENT)
         threading.Thread(target=polling,daemon=True).start()
     except Exception:
         trace(traceback.format_exc())
@@ -297,3 +348,4 @@ def stop(context):
     try:APP.unregisterCustomEvent(EVENT)
     except Exception:pass
     HANDLERS.clear()
+    EVENTS.clear()

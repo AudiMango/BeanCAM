@@ -1,91 +1,90 @@
-# Local Fusion runner
+# Fusion desktop runner
 
-Runner 0.4 adds `plate-recognition-v1` for new BEAN profile jobs. It recognizes
-simple closed horizontal pockets and straight through-cutouts from placed CAD,
-excludes circular openings through 7.5 mm for Bore, and creates matching Adaptive
-and optional finishing selections per feature. It applies explicit CAD depths.
-Axial stock is zero; radial stock is zero when finishing is disabled. Older
-runners cannot claim these jobs. Legacy snapshots retain their earlier contract.
+Maintained add-in source: `BeanCAM/`. Manifest version 0.4.0 supports macOS/Windows.
+Actual installed desktop source may live in a different directory; updating this
+folder alone does not reload that installed add-in.
 
-This first recognition scope flags open/stepped/island-bearing pockets, chamfers,
-tapers, sloped or curved faces for review. Outside geometry still comes from its
-source operation; automatic outside selection remains pending. API-shaped tests
-are not native Fusion/kernel or machining verification. Use a mapped app-owned
-BEAN recipe; importing a template alone does not activate recognition.
+Read [current status](../../PROJECT-STATUS.md), [operations](../../docs/OPERATIONS.md),
+[architecture](../../docs/ARCHITECTURE.md) and [runner protocol](../../docs/API-AND-DATA.md#runner-protocol).
+Real Part 48 CAM generation/posting has succeeded. Earlier statements that outside
+selection and all native toolpaths were still pending are superseded.
 
-From app/, run `npm run setup:runner`. This writes a matching local credential to
-ignored `.env.local` and `fusion/BeanCAM/config.json`. It preserves existing keys.
-Restart the app after setup. Do not commit either credential file.
+## Setup
 
-In Fusion, open Utilities → Scripts and Add-ins → Add-ins, add the BeanCAM folder
-containing BeanCAM.py and its manifest, then run BeanCAM. Fusion must remain open.
-Stop the add-in to stop claiming new jobs. The web app reports recent connectivity.
+1. Prepare the web app and matching server key. From `app/`, `npm run setup:runner`
+   preserves existing keys and creates ignored source config if absent. It does not
+   install or update an already installed runner's config.
+2. Copy/review private `config.json` beside the installed `BeanCAM.py`. `url` is the
+   web server base URL; `key` matches `BEANCAM_RUNNER_KEY`; `runner` is its ID.
+   Use `connectionOnly:true` to test availability without processing pending work.
+3. In Fusion: Utilities → Scripts and Add-ins → Add-ins, add the folder containing
+   `BeanCAM.py` and `BeanCAM.manifest`, then Run. Fusion must stay open. Review the
+   queue before changing connection-only to false and reloading the add-in.
+4. Upload/select reviewed template/post and mapped app profiles in web Settings.
+   Tools/material fields must be complete for enabled recipe stages.
 
-The runner reports per-sheet imports, setup, feature recognition and cutter-fit
-checks, toolpath counts, validation, export filenames and output upload. During
-generation it polls Fusion's completed-operation count at most every five seconds;
-this measures the toolpath phase, not a predicted percentage of total job time.
-Queue-card bars use an activity indicator for phases without native counts.
+On a remote runner, `url` must reach the web host; `127.0.0.1` means the runner's
+own machine. On the current Mac desktop both app/Fusion run together, so the
+installed runner uses `http://127.0.0.1:3002`. Cross-machine setup is documented in
+[Windows setup](WINDOWS-SETUP.md); the protocol is the same on macOS.
+Never copy real keys into docs, source control or the browser UI.
 
-For terminal diagnosis, BeanCAM-runner.log beside BeanCAM.py records startup,
-job claim, custom-event acceptance, entry into Fusion's task handler, stage
-reports, server acknowledgements and errors. It redacts the configured key and
-current job token. A connected heartbeat alone does not prove the Fusion task
-handler has entered. Read the log with tail -n 100; no UI interaction is needed.
+## Behavior to preserve
 
-Runner-created documents close automatically after successful export and after a
-failed task has been reported. Manually opened documents are left alone. Set
-`"keepFailedDocuments": true` in config.json to retain failed task documents for
-inspection instead. Cleanup errors are logged without changing the job outcome.
+The runner polls every five seconds and advertises profile, split-output,
+feature-fit and plate-recognition capabilities. Claims/heartbeats carry an expiring
+job token. Custom events marshal CAD/CAM work onto Fusion's main API thread.
+Heartbeat connectivity alone does not prove that handler has started. Unique
+retained events, job-ID checks, dispatch retries/timeout and cancellation ownership
+prevent stale tasks or unstarted cancelled tasks from blocking the next job.
 
-Upload and select your tested `.f3dhsm-template` and `.cps` in Machining. The template
-must contain its tools, cutting settings and applicable geometry-selection rules.
-The runner does not invent feeds, speeds, tabs, feature coverage or post properties.
-A template's valid toolpaths alone do not prove that every pocket or hole is covered.
+Only one solid component per STEP is supported. Original import transforms are
+composed with reviewed placements, precise bounds are checked, exact stock is
+assigned and WCS is verified. Frozen app profiles patch a temporary XML copy;
+original template assets and Fusion's local tool library are not modified.
+Mapped BEAN jobs explicitly recognize supported Bore/pocket/outside geometry.
+Template-only jobs do not automatically gain this behavior.
 
-The runner imports one solid component per STEP, applies the reviewed placement,
-constructs exact sheet stock, and checks the returned work coordinate system against
-lower-left/top before and after toolpath generation. Unsupported structures and
-coordinate mismatches fail the job with diagnostics. Failed documents stay open
-only when keepFailedDocuments is enabled. Successful jobs export one F3D and NC per sheet.
+Supported through-pocket roughing uses explicit closed native-sketch inside
+selection; never regress to ambiguous boss/outside selection. Cutter fit and
+reach are validated, unsupported geometry needs review. Bore defaults through
+stock subject to alignment/reach, with no added countersink operation.
+See [decisions](../../PROJECT-CONTEXT.md) for exact defaults and geometry limits.
 
-## Validation still required
+Export split stage/tool NC, per-sheet editable F3D and run-order JSON; tool numbers
+come from frozen profiles. Bore files are first and the last bore marks screw
+installation in instructions; outside contours are last. Backend validates the
+complete output set before publication. Old nonsplit snapshots keep their contract.
 
-The add-in has syntax and API-reference checks, not an executed Fusion CAM test.
-Test single-solid STEP imports, template selections (including holes, pockets and
-counterbores), stock orientation, post file extensions/properties, and a reopened
-F3D retaining editable CAM. Tool library/template/post assets are still needed.
-Network operations in the generation handler remain synchronous; large transfers
-may briefly block Fusion. There is no independent pause UI or resume-after-crash.
-Do not regard API fixture downloads from automated tests as real machining output.
+Runner-created documents close after successful or failed processing. Set
+`keepFailedDocuments:true` to retain failed task documents for diagnosis.
+Manually opened documents are preserved by normal task cleanup. Temporary
+processing files are distinct from permanent server-held user artifacts.
 
-## App-owned profiles
+## Diagnosis and verification
 
-The runner now advertises `cam-profiles-v1`. Stop and rerun the updated add-in to
-enable claiming jobs with app profiles. These jobs carry frozen tool geometry,
-numbers, material cutting values, selected source operations and numeric overrides.
-profiles.py patches only the downloaded temporary template before importing it;
-original assets and Fusion's local tool libraries are unchanged. Source geometry
-selection, heights, tabs/workholding rules and unexposed parameters remain inherited.
-Template-only jobs use the existing behavior. XML conversion is regression-tested
-without Fusion; actual operation values, posted numbers and editable F3D still
-require inspection during the planned Fusion test.
+`BeanCAM-runner.log` beside the installed entry file records startup, claim,
+dispatch, real handler entry, stages and reporting failures. It redacts the runner
+key and current claim token. `tail -n 100` is usable over SSH without screen access.
+A source update needs add-in reload; preserve installed config and manifest startup
+preferences. Follow the desktop restart rules in Operations.
 
-## BEAN plate recipe and separate programs
+From `app/`, run `npm run test:runner` for nine Python regression scripts. These
+exercise pure logic and SDK-shaped fixtures, not the actual Autodesk kernel.
+Actual Part 48 single-plate exports/downloads and preview passed on the Mac;
+reopening exported F3D and physical machining remain unverified. General blind/
+stepped/island/sloped geometry, every material, Windows parity and multi-part
+coverage are not established by that one test. Synchronous network requests may
+block Fusion briefly; there is no independent pause UI or crash resume.
 
-The updated add-in also advertises `operation-tool-output-v1`. New profile jobs
-export numbered NC files for each operation stage/tool, plus F3D and a JSON run
-order per sheet. Operation names embed frozen IDs for exact export mapping.
-Mapped operations and read-back tool numbers must match the job. Bore files run
-first; run instructions mark the last bore file as the stop for wood screws.
-Outside contours are last. Polycarbonate retains separate stage files with T1.
-Recipe tabs are disabled; no extra clamp allowance or onion skin is added.
+`python3 scripts/package-runner.py` builds an ignored credential-free bundle for
+macOS/Windows under `app/data/`. It includes source/manifest/example config and
+setup guide, not production assets, real credentials or CAD. Runtime uses Fusion's
+bundled Python; a separate Python installation is for developer tests/packaging.
 
-Automatic aluminum 6→5 selection now uses feature_adapter.py and feature_fit.py.
-The adapter reads resolved horizontal CAD faces/closed loops, constructs transient
-B-rep regions, and tests cutter-radius offsets. It splits selected features into
-explicit operations and checks finite flute reach/depth. Unsupported selectors or
-geometry stop with review diagnostics. Analytic geometry and SDK-shaped selection
-tests pass; actual Fusion kernel behavior remains untested.
-Radial stock and separate finishing values remain unset until configured. Real
-toolpaths, separate posted files and F3D editability remain untested in Fusion.
+Optional one-path jobs additionally require `same-tool-pauses-v1`. `combined.py`
+wraps a temporary compatible grblHAL post; deployed add-ins need that new module
+as well as updated BeanCAM.py. It never modifies the original stored CPS or
+concatenates posted NC. Ten runner test scripts now include modal-aware post-hook
+checks (that check uses local Node as well as Python). The native Part 48 post test
+passed; physical pause/park/resume remains to air-test.

@@ -15,6 +15,8 @@ export function geometry(p:Part){
 }
 export function validSetup(value:unknown):asserts value is Setup{
  const s=value as Setup;if(!s||!s.stock||!s.qty||!Array.isArray(s.placed))throw Error('Invalid setup');
+ if(s.machining?.onePathManufacturing!==undefined&&typeof s.machining.onePathManufacturing!=='boolean')throw Error('Invalid one path manufacturing option');
+ if(s.stock.cutterStrategy!==undefined&&!['minimise-tool-changes','maximum-diameter'].includes(s.stock.cutterStrategy))throw Error('Invalid cutter strategy');
  for(const k of ['w','h','t','gap','margin'] as const){const v=s.stock[k];if(!Number.isFinite(v)||v<(k==='gap'||k==='margin'?0:.001)||v>10000)throw Error(`Invalid stock ${k}`)}
  if(s.sheetCount!==undefined&&(!Number.isInteger(s.sheetCount)||s.sheetCount<1||s.sheetCount>300||s.placed.some(p=>p.sheet>s.sheetCount!)))throw Error('Invalid sheet count');
  if(typeof s.stock.material!=='string'||s.stock.material.length>100)throw Error('Invalid material');

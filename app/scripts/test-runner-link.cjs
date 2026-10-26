@@ -12,4 +12,6 @@ const status=async()=> (await processing.GET(new Request('http://localhost/api/p
  assert.equal((await (await request({action:'claim',capabilities:caps})).json()).job,null);
  const picked=await (await request({action:'claim',capabilities:[...caps,'plate-recognition-v1']})).json();
  assert.equal(picked.job.id,'recognition');
+ d=db();const combo={...recognitionSnapshot,camProfile:{...recognitionSnapshot.camProfile,output:{split:'operation-and-tool',combined:'same-tool-pauses-v1'}}};d.prepare('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?)').run('combined','Combined',JSON.stringify(combo),'queued','Waiting',null,0,new Date().toISOString(),null);d.close();
+ const fullCaps=[...caps,'plate-recognition-v1'];assert.equal((await (await request({action:'claim',capabilities:fullCaps})).json()).job,null);assert.equal((await (await request({action:'claim',capabilities:[...fullCaps,'same-tool-pauses-v1']})).json()).job.id,'combined');
  console.log('PASS: authenticated Windows heartbeat, visible connection-test mode, invalid-key rejection, and queued jobs untouched during connection tests.')}finally{fs.rmSync(folder,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});

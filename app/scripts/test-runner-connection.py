@@ -36,6 +36,36 @@ runner.CONFIG={'connectionOnly':True};runner.STOP=Stop();runner.polling();assert
 calls.clear();runner.CONFIG={'connectionOnly':False};runner.STOP=Stop();runner.polling();assert calls==['claim']
 print('PASS: connection-only worker sends heartbeat without claiming jobs; processing mode claims normally. No live Fusion connection was simulated.')
 
+# Cancelled tasks that never entered Fusion must not block the next claim.
+runner.CONFIG={'connectionOnly':False};runner.STOP=Stop()
+runner.CURRENT={'id':'cancelled','token':'test'};runner.BUSY.set();runner.TASK_ENTERED.clear()
+def lost(action,**data):raise runner.LeaseLostError('Lease expired or job cancelled')
+runner.request=lost;runner.polling()
+assert not runner.BUSY.is_set() and runner.CURRENT is None
+runner.CURRENT={'id':'executing','token':'test'};runner.BUSY.set();runner.TASK_ENTERED.set();runner.STOP=Stop()
+runner.polling()
+assert runner.BUSY.is_set() and runner.CURRENT['id']=='executing'
+runner.BUSY.clear();runner.CURRENT=None
+print('PASS: cancelled unstarted task releases busy state; executing handler retains ownership.')
+
+real_time=runner.time
+dispatch_clock=[0];events=[];actions=[]
+runner.time=types.SimpleNamespace(monotonic=lambda:dispatch_clock[0])
+class TimedStop:
+    def is_set(self):return dispatch_clock[0]>=75
+    def wait(self,seconds):dispatch_clock[0]+=seconds
+def dispatch_request(action,**data):
+    actions.append((action,data))
+    return {'job':{'id':'dispatch-test','token':'test'}} if action=='claim' and len(actions)==1 else {'job':None}
+runner.request=dispatch_request
+runner.APP=types.SimpleNamespace(fireCustomEvent=lambda event,job:events.append(job) or False)
+runner.STOP=TimedStop();runner.TASK_ENTERED.clear();runner.polling()
+assert len(events)>1 and set(events)=={'dispatch-test'}
+assert any(a=='fail' and '60 seconds' in d['error'] for a,d in actions)
+assert not runner.BUSY.is_set() and runner.CURRENT is None
+runner.time=real_time
+print('PASS: unstarted dispatch retries and times out without blocking later claims.')
+
 # Exercise the actual event handler: only explicitly tracked task documents close,
 # including when reporting the failure or closing another document fails.
 class Document:
@@ -46,8 +76,15 @@ class Document:
         return True
 logs=[]
 runner.APP=types.SimpleNamespace(log=logs.append)
+runner.CURRENT=None;runner.TASK_ENTERED.clear()
+runner.Handler().notify(types.SimpleNamespace(additionalInfo='cancelled'))
+assert not runner.TASK_ENTERED.is_set()
+runner.CURRENT={'id':'handler-test','token':'test'}
+runner.Handler().notify(types.SimpleNamespace(additionalInfo='cancelled'))
+assert not runner.TASK_ENTERED.is_set()
 manual=Document()
 for keep in (False,True):
+    runner.CURRENT={'id':'handler-test','token':'test'};runner.TASK_ENTERED.clear()
     task=Document();broken=Document(True)
     def failed(job,documents):
         documents.extend([task,broken])
@@ -64,6 +101,7 @@ for keep in (False,True):
 task=Document()
 def succeeded(job,documents):documents.append(task)
 runner.generate=succeeded;runner.CONFIG={};runner.BUSY.set()
+runner.CURRENT={'id':'handler-test','token':'test'};runner.TASK_ENTERED.clear()
 runner.Handler().notify(None)
 assert task.closed==[False] and not runner.BUSY.is_set()
 print('PASS: task document cleanup, opt-in failed-document retention, manual document preservation and cleanup/report failure isolation.')

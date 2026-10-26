@@ -1,17 +1,32 @@
 const fs=require('node:fs'),assert=require('node:assert/strict'),ts=require('typescript');
 require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
 const {validateProfiles,resolveProfile,profileClearance,recipeExecutionIssue}=require('../src/lib/cam-profiles.ts'),{plateStages,currentPlateStages,stageStrategies,plateRecipe}=require('../src/lib/plate-recipe.ts'),{validateArtifacts}=require('../src/lib/job-artifacts.ts');
+function resolveMaximum(config,id,material,sources){return resolveProfile(config,id,material,sources,'maximum-diameter')}
 const geometry={flutes:1,fluteLength:12,overallLength:50,shaftDiameter:6,bodyLength:38,shoulderLength:12,gaugeLength:38};
 const cutting={rpm:10000,feed:500,plunge:100,ramp:100,stepdown:1,stepover:1};
 const tools=[4,5,6].map((diameter,i)=>({id:'tool'+diameter,name:diameter+' mm',number:i+1,diameter,...geometry,shaftDiameter:diameter}));
 const sources=[{id:'base',name:'Synthetic recipe source',operations:plateStages.map((stage,index)=>({index,name:stage,strategy:stageStrategies[stage],parameters:['stockToLeave','verticalStockToLeave','maximumStepdown','maximumStepover']}))}];
 const template={id:'recipe',name:'BEAN plates',base:'base',usePlateRules:true,radialStock:.2,operations:plateStages.map((stage,i)=>({id:stage,source:i,tool:'',stage,overrides:{}})).reverse()};
 const config={revision:0,tools,materials:tools.flatMap(t=>['6061','7075','polycarbonate'].map(material=>({id:t.id+material,tool:t.id,material,...cutting,coolant:'disabled',finishing:{...cutting,feed:300}}))),templates:[template]};
-const clean=validateProfiles(config,sources);const alloy=resolveProfile(clean,'recipe','6061 aluminum',sources),pc=resolveProfile(clean,'recipe','Polycarbonate',sources);
+const clean=validateProfiles(config,sources);const alloy=resolveMaximum(clean,'recipe','6061 aluminum',sources),pc=resolveMaximum(clean,'recipe','Polycarbonate',sources);
 assert.deepEqual(alloy.operations.map(o=>o.stage),currentPlateStages);assert.deepEqual(alloy.operations[0].candidates.map(c=>c.tool.diameter),[4]);assert.deepEqual(alloy.operations[1].candidates.map(c=>c.tool.diameter),[6,5]);assert.equal(recipeExecutionIssue(alloy),null);assert.equal(alloy.featureFit,'fusion-planar-offset-v1');assert.equal(alloy.geometrySelection,'plate-brep-v1');assert.equal(alloy.boreMaxDiameter,7.5);assert.equal(alloy.operations[1].overrides.verticalStockToLeave,0);assert.equal(recipeExecutionIssue(pc),null);assert(pc.operations.every(o=>o.candidates.length===1&&o.tool.diameter===4));assert.equal(alloy.operations[1].overrides.stockToLeave,.2);assert.equal(alloy.operations[2].overrides.stockToLeave,0);assert.equal(alloy.operations[2].profile.feed,300);assert.equal(alloy.operations[1].profile.feed,500);assert.equal(alloy.recipe.workholding.extraClampClearance,0);assert.equal(alloy.recipe.workholding.tabs,false);
-const draft=structuredClone(config);draft.templates[0].base='';draft.templates[0].radialStock=null;draft.templates[0].operations.forEach(o=>o.source=-1);assert.equal(validateProfiles(draft,[]).templates[0].radialStock,null);assert.throws(()=>resolveProfile(draft,'recipe','6061',[]),/base Fusion template/);
-const unfinished=structuredClone(config);delete unfinished.materials.find(p=>p.tool==='tool6'&&p.material==='6061').finishing;assert.throws(()=>resolveProfile(unfinished,'recipe','6061',sources),/finishing/);
-const unset=structuredClone(config);unset.templates[0].radialStock=null;assert.throws(()=>resolveProfile(unset,'recipe','6061',sources),/radial stock/);
+// New jobs default to one 4 mm tool; maximum diameter is an explicit choice.
+const singleTool=resolveProfile(clean,'recipe','6061 aluminum',sources);
+assert.equal(singleTool.cutterStrategy,'minimise-tool-changes');
+assert(singleTool.operations.every(o=>o.candidates.length===1&&o.tool.diameter===4));
+assert.equal(alloy.cutterStrategy,'maximum-diameter');
+assert.throws(()=>resolveProfile(clean,'recipe','6061',sources,'unknown'),/cutter strategy/);
+const minClearance=profileClearance({material:'6061',operations:[]},clean,'recipe');
+assert(minClearance.operations.every(o=>o.diameter===4));
+const maxClearance=profileClearance({material:'6061',cutterStrategy:'maximum-diameter',operations:[]},clean,'recipe');
+assert(maxClearance.operations.some(o=>o.diameter===6));
+assert(singleTool.operations.every(o=>o.tool.diameter===4),'Changing strategy does not mutate prior resolved jobs');
+const onlyFour=structuredClone(clean);onlyFour.tools=onlyFour.tools.filter(t=>t.diameter===4);onlyFour.materials=onlyFour.materials.filter(p=>p.tool==='tool4');
+assert(resolveProfile(onlyFour,'recipe','6061',sources).operations.every(o=>o.tool.diameter===4));
+assert.throws(()=>resolveMaximum(onlyFour,'recipe','6061',sources),/required 4, 5 and 6/);
+const draft=structuredClone(config);draft.templates[0].base='';draft.templates[0].radialStock=null;draft.templates[0].operations.forEach(o=>o.source=-1);assert.equal(validateProfiles(draft,[]).templates[0].radialStock,null);assert.throws(()=>resolveMaximum(draft,'recipe','6061',[]),/base Fusion template/);
+const unfinished=structuredClone(config);delete unfinished.materials.find(p=>p.tool==='tool6'&&p.material==='6061').finishing;assert.throws(()=>resolveMaximum(unfinished,'recipe','6061',sources),/finishing/);
+const unset=structuredClone(config);unset.templates[0].radialStock=null;assert.throws(()=>resolveMaximum(unset,'recipe','6061',sources),/radial stock/);
 // Finishing is enabled for older templates; disabling it preserves mappings but
 // removes pocket/cutout finishing from frozen jobs and leaves no radial stock.
 assert.equal(clean.templates[0].pocketFinishing,true);
@@ -23,7 +38,7 @@ noFinish.materials.forEach(p=>delete p.finishing);
 const noFinishClean=validateProfiles(noFinish,sources);
 assert.equal(noFinishClean.templates[0].pocketFinishing,false);
 assert.equal(noFinishClean.templates[0].operations.length,5,'Preserve disabled stage mappings');
-const roughOnly=resolveProfile(noFinishClean,'recipe','6061',sources);
+const roughOnly=resolveMaximum(noFinishClean,'recipe','6061',sources);
 assert.equal(roughOnly.pocketFinishing,false);
 assert.deepEqual(roughOnly.operations.map(o=>o.stage),['bores','pocket-roughing','outside-contours']);
 assert.equal(roughOnly.operations.find(o=>o.stage==='pocket-roughing').overrides.stockToLeave,0);
@@ -36,13 +51,13 @@ const badToggle=structuredClone(config);badToggle.templates[0].pocketFinishing='
 assert.throws(()=>validateProfiles(badToggle,sources),/finishing must/);
 noFinishClean.templates[0].pocketFinishing=true;
 assert.equal(roughOnly.operations.length,3,'Queued profile stays frozen after a toggle edit');
-assert.throws(()=>resolveProfile(noFinishClean,'recipe','6061',sources),/radial stock|matching base|finishing/);
-const duplicateStage=structuredClone(config);duplicateStage.templates[0].operations.push({...duplicateStage.templates[0].operations.find(o=>o.stage==='pocket-roughing'),id:'duplicate-stage'});assert.throws(()=>resolveProfile(duplicateStage,'recipe','6061',sources),/one source operation/);
+assert.throws(()=>resolveMaximum(noFinishClean,'recipe','6061',sources),/radial stock|matching base|finishing/);
+const duplicateStage=structuredClone(config);duplicateStage.templates[0].operations.push({...duplicateStage.templates[0].operations.find(o=>o.stage==='pocket-roughing'),id:'duplicate-stage'});assert.throws(()=>resolveMaximum(duplicateStage,'recipe','6061',sources),/one source operation/);
 const missingStage=structuredClone(config);missingStage.templates[0].operations=missingStage.templates[0].operations.filter(o=>o.stage!=='pocket-finishing');
-assert.throws(()=>resolveProfile(missingStage,'recipe','6061',sources),/Add a pocket finishing stage/);
+assert.throws(()=>resolveMaximum(missingStage,'recipe','6061',sources),/Add a pocket finishing stage/);
 const optionalStock=structuredClone(config);optionalStock.templates[0].pocketFinishing=false;optionalStock.templates[0].radialStock=2;
 optionalStock.templates[0].operations.find(o=>o.stage==='pocket-roughing').overrides.stockToLeave=3;
-assert.equal(resolveProfile(optionalStock,'recipe','Polycarbonate',sources).operations.find(o=>o.stage==='pocket-roughing').overrides.stockToLeave,0);
+assert.equal(resolveMaximum(optionalStock,'recipe','Polycarbonate',sources).operations.find(o=>o.stage==='pocket-roughing').overrides.stockToLeave,0);
 assert.equal(optionalStock.templates[0].radialStock,2,'Retain saved allowance for re-enabling finishing');
 const wrong=structuredClone(sources);wrong[0].operations[1].strategy='pocket_new';assert.throws(()=>validateProfiles(config,wrong),/strategy/);
 const clearance=profileClearance({material:'Polycarbonate',operations:[]},config,'recipe');assert(clearance.operations.every(o=>o.diameter===4));
@@ -53,3 +68,32 @@ assert.throws(()=>validateArtifacts(snapshot,files.slice(0,-1)),/instructions/);
 for(const alter of [r=>r.groups[0].installScrewsAfter=false,r=>r.groups[1].operations=['not-in-job'],r=>r.groups[1].tool=1,r=>r.groups.reverse()]){const copy=structuredClone(run);alter(copy);const tampered=files.map(f=>f.name.endsWith('.json')?{...f,bytes:Buffer.from(JSON.stringify(copy)).toString('base64')}:f);assert.throws(()=>validateArtifacts(snapshot,tampered))}
 assert.throws(()=>validateArtifacts(snapshot,[{name:'sheet-1.f3d'},{name:'sheet-1.nc'}]),/instructions/);
 console.log('PASS: BEAN material/tool rules, stage order, Bore/Adaptive/Contour mapping, optional finishing on/off, zero-stock roughing without finishing, saved mappings, separate finishing, radial allowance, unset draft persistence, no 2D Pocket, clamp settings, split output completeness/order/tool coverage and screw stop.');
+const pocketDepth=structuredClone(noFinishClean);pocketDepth.templates[0].pocketFinishing=false;pocketDepth.templates[0].operations.find(o=>o.stage==='pocket-roughing').overrides.maximumStepdown=2.032;
+const depthJob=resolveProfile(validateProfiles(pocketDepth,sources),'recipe','6061',sources);
+assert.equal(depthJob.operations.find(o=>o.stage==='pocket-roughing').overrides.maximumStepdown,2.032);
+assert.equal(depthJob.operations.find(o=>o.stage==='pocket-roughing').strategy,'adaptive2d');
+assert.equal(depthJob.operations.find(o=>o.stage==='pocket-roughing').overrides.stockToLeave,0);
+assert.equal(depthJob.operations.find(o=>o.stage==='pocket-roughing').overrides.verticalStockToLeave,0);
+assert.equal(depthJob.operations.find(o=>o.stage==='bores').overrides.maximumStepdown,undefined);
+assert.equal(depthJob.operations.find(o=>o.stage==='outside-contours').overrides.maximumStepdown,undefined);
+assert.equal(roughOnly.operations.find(o=>o.stage==='pocket-roughing').overrides.maximumStepdown,undefined,'Existing resolved jobs remain unchanged');
+console.log('PASS: 0.08 inch pocket-only maximum stepdown, Adaptive strategy, zero stock and immutable older resolution.');
+const perMaterial=structuredClone(pocketDepth);const pocketOp=perMaterial.templates[0].operations.find(o=>o.stage==='pocket-roughing');pocketOp.materialStepdowns={polycarbonate:7.62};
+const perMaterialClean=validateProfiles(perMaterial,sources);
+assert.equal(perMaterialClean.templates[0].operations.find(o=>o.stage==='pocket-roughing').materialStepdowns.polycarbonate,7.62);
+for(const [material,expected] of [['Polycarbonate',7.62],['6061',2.032],['7075',2.032]]){
+ const r=resolveProfile(perMaterialClean,'recipe',material,sources);
+ assert.equal(r.operations.find(o=>o.stage==='pocket-roughing').overrides.maximumStepdown,expected);
+ assert.equal(r.operations.find(o=>o.stage==='bores').overrides.maximumStepdown,undefined);
+ assert.equal(r.operations.find(o=>o.stage==='outside-contours').overrides.maximumStepdown,undefined);
+ assert.equal(r.operations.find(o=>o.stage==='pocket-roughing').overrides.stockToLeave,0);
+}
+assert.equal(depthJob.operations.find(o=>o.stage==='pocket-roughing').overrides.maximumStepdown,2.032);
+for(const bad of [{polycarbonate:0},{polycarbonate:-1},{polycarbonate:null},{wood:7.62}]){const c=structuredClone(perMaterial);c.templates[0].operations.find(o=>o.stage==='pocket-roughing').materialStepdowns=bad;assert.throws(()=>validateProfiles(c,sources));}
+console.log('PASS: polycarbonate-only 0.30 inch pocket depth, aluminum fallback, retained overrides, validation and immutable jobs.');
+const onePath=resolveProfile(perMaterialClean,'recipe','6061',sources,'minimise-tool-changes',true);
+assert.equal(onePath.output.combined,'same-tool-pauses-v1');
+assert.equal(resolveProfile(perMaterialClean,'recipe','Polycarbonate',sources,'maximum-diameter',true).output.combined,'same-tool-pauses-v1');
+assert.throws(()=>resolveProfile(perMaterialClean,'recipe','6061',sources,'maximum-diameter',true),/one cutter/);
+assert.equal(depthJob.output.combined,undefined);
+console.log('PASS: optional one-path default off, single-tool eligibility and mixed-tool rejection.');

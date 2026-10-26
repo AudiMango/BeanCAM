@@ -1,7 +1,7 @@
-"""First recognition stage: complete, Z-aligned cylindrical through holes.
+"""Recognize complete Z-aligned cylindrical holes; Bore defaults to through stock.
 
-Uses Design BRep geometry only; no Manufacturing Extension is required. Blind,
-stepped and tilted bores need review in this first implementation.
+Uses Design BRep geometry only; no Manufacturing Extension is required. Through depth is the user-selected policy, independent of a cylinder segment's
+Z span. Tilted bores remain outside this implementation.
 """
 import math
 import adsk.core
@@ -34,7 +34,7 @@ def recognize_bores(bodies,stock):
             if face_key in seen:continue
             seen.add(face_key)
             if not math.isfinite(face.area) or face.area<=0:raise RuntimeError('Invalid cylindrical face area')
-            group=groups.setdefault(key,dict(faces=[],radius=radius,lo=lo,hi=hi,area=0))
+            group=groups.setdefault(key,dict(faces=[],radius=radius,lo=lo,hi=hi,area=0,body=body,body_index=body_index,center=center))
             group['faces'].append(face);group['area']+=face.area
     faces=[];holes=[]
     for group in groups.values():
@@ -47,9 +47,11 @@ def recognize_bores(bodies,stock):
             larger.append(diameter);continue
         if diameter<=4.0+1e-6:
             review.append('Hole %.3f mm is too small for the 4 mm Bore cutter'%diameter);continue
-        if abs(lo)>.005 or abs(hi-stock['t']/10)>.005:
-            review.append('Blind or stepped bore %.3f mm needs depth/access review'%diameter);continue
-        faces.extend(group['faces']);holes.append(dict(diameter=diameter,depth=(hi-lo)*10))
+        bounds=group['body'].boundingBox
+        if abs(bounds.minPoint.z)>.005 or abs(bounds.maxPoint.z-stock['t']/10)>.005:
+            review.append('Bore body does not span the reviewed stock thickness');continue
+        faces.extend(group['faces'])
+        holes.append(dict(diameter=diameter,depth=stock['t'],cylinderZ=[lo*10,hi*10]))
     if review:raise RuntimeError('Bore recognition needs review: '+'; '.join(review))
     return dict(faces=faces,holes=holes,larger=larger)
 
@@ -76,4 +78,12 @@ def assign_bores(operation,bodies,stock):
     target.value=recognition['faces']
     if len(target.value)!=len(recognition['faces']):
         raise RuntimeError('Fusion did not retain all recognized Bore faces')
+    # Explicit through depth: do not inherit the selected face's shorter extent.
+    for name,expression in (('topHeight_mode',"'from stock top'"),
+                            ('topHeight_offset','0 mm'),
+                            ('bottomHeight_mode',"'from stock top'"),
+                            ('bottomHeight_offset',str(-stock['t'])+' mm')):
+        parameter=operation.parameters.itemByName(name)
+        if not parameter:raise RuntimeError('Bore source lacks through-depth parameter: '+name)
+        parameter.expression=expression
     return recognition

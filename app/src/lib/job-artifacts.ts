@@ -1,3 +1,4 @@
+import {validateCombined} from './combined-output';
 import {plateStages,type PlateStage} from './plate-recipe';
 export function validateArtifacts(snapshot:any,files:any[]){
  const sheets=[...new Set<number>(snapshot.placed.map((p:any)=>p.sheet))];
@@ -54,6 +55,7 @@ export function validateArtifacts(snapshot:any,files:any[]){
    const lastBore=boreGroups.length&&g===boreGroups[boreGroups.length-1];
    if(snapshot.camProfile.recipe&&Boolean(g.installScrewsAfter)!==Boolean(lastBore))throw Error('Screw-installation stop is missing or misplaced');
   }
+  const combined=validateCombined(snapshot,run,files,sheet);if(combined)expected.add(combined);
   if(covered.size!==operations.length)throw Error('Not every planned operation was exported');
   if(snapshot.camProfile.recipe&&!boreGroups.length)throw Error('Bore stage required before screw workholding');
  }

@@ -26,7 +26,7 @@ def patch_template(path, frozen):
         if op.get('strategy') != spec['strategy'] or spec['strategy'] not in ('contour2d', 'bore', 'adaptive2d'):
             raise ValueError('Unsupported app operation strategy')
         tool, profile = spec['tool'], spec['profile']
-        op.set('description','BeanCAM:'+spec.get('id',str(index)))
+        op.set('description','BeanCAM_'+spec.get('id',str(index)).replace('~','_'))
         params = {p.get('name'): p for p in op.findall(q('parameter'))}
         def setparam(name, expression, required=False):
             if name not in params:

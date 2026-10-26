@@ -1,6 +1,9 @@
 """Pure planning for numbered operation/tool NC files and run instructions."""
 STAGES=('bores','pocket-roughing','pocket-finishing','internal-contours','outside-contours')
 
+def operation_name(spec):
+    return 'BeanCAM_'+spec['id'].replace('~','_')
+
 def stage_for(spec):
     return spec.get('stage') or ('bores' if spec['strategy']=='bore' else 'pocket-roughing' if spec['strategy']=='adaptive2d' else 'internal-contours')
 

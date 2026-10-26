@@ -1,53 +1,44 @@
 # BeanCAM
 
-Standalone STEP-to-CAM preparation app for FRC Team 1833. Uses Next.js, React,
-TypeScript and SQLite, with an Autodesk Fusion add-in as the CAM processing engine.
+BeanCAM prepares flat STEP plates for Team 1833's CNC router. A Next.js web app
+stores parts, arrangements and CAM jobs; a separate Autodesk Fusion desktop add-in
+generates editable F3D archives and posted NC files. The accepted CAM preview is
+2D only. BeanCAM currently runs independently of BeanParts.
 
-The interface, layout tools, queue and machining profiles are implemented. Live
-Fusion testing has reached toolpath generation, but automatic geometry selection
-and successful end-to-end output are still pending. See [PROJECT-STATUS.md](PROJECT-STATUS.md)
-for the current blockers and [PROJECT-CONTEXT.md](PROJECT-CONTEXT.md) for decisions.
+**Start here if you are the BeanParts integration agent:**
 
-## Run locally
+1. [Project decisions](PROJECT-CONTEXT.md) — scope and permissions to preserve.
+2. [Current status](PROJECT-STATUS.md) — verified behavior and remaining limits.
+3. [Architecture](docs/ARCHITECTURE.md) — code map, dependencies and data flow.
+4. [API and data contracts](docs/API-AND-DATA.md) — actual existing interfaces.
+5. [Integration handoff](docs/BEANPARTS-INTEGRATION.md) — boundaries, gaps and suggested sequence.
+6. [Development history](docs/DEVELOPMENT-HISTORY.md) — why the implementation works this way.
+7. [Operations and verification](docs/OPERATIONS.md) — startup, desktop maintenance and checks.
 
-Requires Node.js 24 or newer:
+The integration is assigned to a different agent. This documentation handoff does
+not implement BeanParts integration, shared login, hosting migration or writeback.
+
+## Quick start
+
+Requires Node.js 24+ and pnpm (lockfile v9 compatible); run from `app/`:
 
 ```sh
-cd app
-npm install
+pnpm install --frozen-lockfile
 npm run dev
 ```
 
-Open http://127.0.0.1:3002. See [app/README.md](app/README.md) for application details
-and [app/fusion/README.md](app/fusion/README.md) for the runner. For a runner on a
-second computer, the host must listen on its LAN interface and both machines must
-be able to reach the configured server URL. Keep connection credentials private.
+Open http://127.0.0.1:3002. This starts the web app, not Fusion. A fresh checkout has
+no user CAD, machine assets, saved profiles or credentials. See the
+[application guide](app/README.md) and [runner guide](app/fusion/README.md).
 
-## Verify
+## Repository boundaries
 
-```sh
-cd app
-npm test
-npm run build
-python3 scripts/test-fusion-placement.py
-python3 scripts/test-fusion-stock.py
-python3 scripts/test-fusion-profiles.py
-python3 scripts/test-fusion-output.py
-python3 scripts/test-feature-fit.py
-python3 scripts/test-feature-adapter.py
-python3 scripts/test-runner-connection.py
-```
+- `app/`: maintained application, Fusion add-in and tests.
+- `docs/`: current technical handoff; `docs/archive/` holds superseded notes.
+- `BEANPARTS-UI-REFERENCE.md`: dated visual reference, not a current API contract.
+- `reference-patches/`: earlier AutoCAM experiments and attribution; not runtime dependencies.
+- `Website/`, `Runner/`, `local-services/`, `tools/`: ignored reference/local directories,
+  if present. They are not the BeanCAM runtime.
 
-Automated fixtures and SDK-shaped tests do not verify live Fusion machining.
-
-## Repository contents
-
-- `app/`: standalone web app, Fusion runner, source fixtures and tests.
-- `PROJECT-STATUS.md`: current implementation and test checkpoint.
-- `PROJECT-CONTEXT.md`: historical decisions; later checkpoints supersede earlier ones.
-- `BEANPARTS-UI-REFERENCE.md`: shared visual design reference.
-- `reference-patches/`: local changes to the upstream AutoCAM reference checkouts.
-
-Local databases, uploaded CAD, private configuration and generated outputs are
-kept outside version control. Existing source fixture attribution is retained.
-Future integration remains Bean Tools → BeanParts → BeanCAM, with Fusion separate.
+STEP, F3D, NC, SQLite, credentials and generated bundles remain local and ignored.
+No Git checkout alone can restore a running host's saved parts and outputs.

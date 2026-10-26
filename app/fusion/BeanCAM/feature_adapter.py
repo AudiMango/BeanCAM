@@ -14,7 +14,8 @@ import adsk.fusion
 import adsk.cam
 from .feature_fit import select_candidate, GeometryReview
 from .profiles import patch_template
-from .pocket_recognition import recognize_pockets, stage_feature, set_pocket_depth
+from .output import operation_name
+from .pocket_recognition import recognize_pockets, recognize_outside, stage_feature, set_pocket_depth
 
 def items(collection):
     return [collection.item(i) for i in range(collection.count)]
@@ -22,6 +23,16 @@ def items(collection):
 def edge_key(edge):
     occurrence=edge.assemblyContext
     return (occurrence.fullPathName if occurrence else '',edge.body.name,edge.tempId)
+
+def same_edge_selection(expected,resolved):
+    source={edge_key(e) for e in expected};matched=set()
+    for edge in resolved:
+        key=edge_key(edge)
+        candidates=[s for s in source if s[1:]==key[1:] and
+                    (s[0]==key[0] or (s[0] and key[0].endswith('+'+s[0])))]
+        if len(candidates)!=1:return False
+        matched.add(candidates[0])
+    return matched==source
 
 class FusionKernel:
     def __init__(self):
@@ -64,16 +75,21 @@ class FusionKernel:
                 if not original:raise GeometryReview('Cannot measure source loop')
                 # Outer loops grow when a region grows; island holes shrink.
                 grow=(distance>0)==loop.isOuter
-                alternatives=[]
+                alternatives=[];failures=[]
                 for sign in (-1,1):
-                    shifted=wire.offsetPlanarWire(self.normal,sign*abs(distance)/10,adsk.fusion.OffsetCornerTypes.CircularOffsetCornerType)
+                    try:
+                        shifted=wire.offsetPlanarWire(self.normal,sign*abs(distance)/10,adsk.fusion.OffsetCornerTypes.CircularOffsetCornerType)
+                    except RuntimeError as error:
+                        failures.append(str(error));continue
                     if not shifted:continue
                     measured=self.manager.createFaceFromPlanarWires([shifted])
                     if not measured:continue
                     delta=measured.area-original.area
                     if (grow and delta>1e-10) or (not grow and delta < -1e-10):
                         alternatives.append((measured.area,shifted))
-                if not alternatives:return None
+                if not alternatives:
+                    if failures:raise GeometryReview('CAD offset could not establish cutter fit: '+'; '.join(failures))
+                    return None
                 # Offset direction depends on wire orientation. Compare exact
                 # enclosed areas instead of assuming the source edge winding.
                 alternatives.sort(key=lambda pair:pair[0],reverse=grow)
@@ -151,11 +167,31 @@ def extract_features(operation,stage,kernel):
     if not chains.count:raise GeometryReview('No explicit source geometry selection was provided')
     return features
 
+def pocket_sketch(edges,name):
+    doc=adsk.core.Application.get().activeDocument
+    design=adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
+    root=design.rootComponent
+    sketch=root.sketches.add(root.xYConstructionPlane)
+    sketch.name=name+'_boundary'
+    for edge in edges:
+        projected=sketch.project(edge)
+        if not projected or projected.count==0:raise GeometryReview('Cannot project exact pocket boundary')
+    if sketch.profiles.count!=1:raise GeometryReview('Pocket sketch must contain exactly one closed region')
+    sketch.isVisible=False
+    return sketch
+
 def apply_feature(operation,stage,feature):
     value=operation.parameters.itemByName('pockets' if stage=='pocket-roughing' else 'contours').value
     chains=value.getCurveSelections();chains.clear()
     kind,geometry=feature['selection']
-    selection=chains.createNewPocketSelection() if kind=='pocket' else chains.createNewFaceContourSelection() if kind=='face' else chains.createNewChainSelection()
+    if kind=='pocket-sketch':
+        geometry=[pocket_sketch(geometry,operation.name)]
+        selection=chains.createNewSketchSelection()
+        stock=operation.parameters.itemByName('useStockContours')
+        if not stock:raise GeometryReview('Adaptive source lacks stock-contour control')
+        stock.expression='false'
+    else:
+        selection=chains.createNewPocketSelection() if kind=='pocket' else chains.createNewFaceContourSelection() if kind=='face' else chains.createNewChainSelection()
     for key,item in feature['props'].items():
         if hasattr(selection,key):setattr(selection,key,item)
         elif feature.get('automatic'):raise GeometryReview('Fusion selection lacks required side control: '+key)
@@ -163,11 +199,18 @@ def apply_feature(operation,stage,feature):
     value.applyCurveSelections(chains)
     if selection.hasError:raise GeometryReview('Cannot apply explicit feature geometry: '+selection.error)
     if feature.get('automatic'):
+        if kind=='pocket-sketch':
+            retained=value.getCurveSelections()
+            if retained.count!=1 or retained.item(0).sideType!=adsk.cam.SideTypes.AlwaysInsideSideType:
+                raise GeometryReview('Fusion did not retain explicit inside-pocket selection')
         if getattr(selection,'isOpen',False):raise GeometryReview('Recognized pocket resolved as an open chain')
         if kind=='chain':
-            resolved=list(selection.value)
-            if {edge_key(e) for e in resolved}!={edge_key(e) for e in geometry}:
-                raise GeometryReview('Fusion pocket selection expanded or lost boundary edges')
+            retained=value.getCurveSelections()
+            if retained.count!=1:raise GeometryReview('Fusion did not retain exactly one pocket chain')
+            resolved=list(retained.item(0).value)
+            if not same_edge_selection(geometry,resolved):
+                raise GeometryReview('Fusion pocket selection expanded or lost boundary edges: input %s; retained %s'
+                                     %([edge_key(e) for e in geometry],[edge_key(e) for e in resolved]))
         set_pocket_depth(operation,feature['depth'])
 
 def create_from_source(setup,cam,folder,base_bytes,profile,spec):
@@ -180,7 +223,8 @@ def create_from_source(setup,cam,folder,base_bytes,profile,spec):
     setup.createFromCAMTemplate2(template)
     added=items(cam.allOperations)[before:]
     if len(added)!=1:raise GeometryReview('Each source stage must create exactly one milling operation')
-    operation=added[0];operation.name='BeanCAM:'+spec['id']
+    operation=added[0]
+    if operation.name!=operation_name(spec):operation.name=operation_name(spec)
     return operation
 
 def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda message:None,models=None):
@@ -203,6 +247,7 @@ def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda mess
             continue
         features=([stage_feature(f,spec['stage']) for f in pockets]
                   if automatic and spec['stage'] in ('pocket-roughing','pocket-finishing')
+                  else recognize_outside(models,stock,kernel) if automatic and spec['stage']=='outside-contours'
                   else extract_features(probe,spec['stage'],kernel))
         if not probe.deleteMe():raise GeometryReview('Cannot remove feature-selection probe')
         if not features:

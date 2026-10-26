@@ -1,0 +1,147 @@
+# BeanCAM architecture
+
+Code-checked October 25, 2026. Paths below are relative to the repository root.
+Read [decisions](../PROJECT-CONTEXT.md) and [status](../PROJECT-STATUS.md) first.
+
+## Runtime boundaries
+
+```mermaid
+flowchart LR
+  Browser[BeanCAM browser UI] -->|HTTP same origin| Web[Next.js Node server]
+  Browser --> Nest[Browser nesting worker]
+  Web --> CAD[Disposable Open Cascade worker]
+  Web --> DB[(Local SQLite files and metadata)]
+  Fusion[Fusion desktop add-in] -->|Authenticated polling / claims / results| Web
+  Fusion --> CAM[Fusion CAD and CAM APIs]
+```
+
+The browser does not call Fusion directly. The add-in initiates outbound HTTP;
+the server does not remotely launch Fusion. The web server requires Node's SQLite
+and worker-thread support, so it is not an Edge-runtime application. The server's
+working directory must be `app/`: CAD worker and local fixture paths depend on it.
+Fusion runs on a logged-in desktop with Autodesk's Python/API runtime, independently
+of the web app. No external queue broker, cloud storage, Redis, Python web server
+or BeanParts runtime is required for the standalone app.
+
+## Source map
+
+| Area | Source | Responsibility |
+|---|---|---|
+| Entry/layout | `app/src/app/page.tsx`, `layout.tsx` | Mount BeanCAM; global theme and CSS |
+| App coordinator | `app/src/components/BeanCAM.tsx` | Selection, stock, setup state, API fetches, polling, screens |
+| Arrangement | `ArrangementEditor.tsx`, `LayoutPreview.tsx` | Manual editor/history and static sheet layout |
+| Source viewing | `StepViewer.tsx`, `CadScene.tsx`, `lib/cad-thumbnail.ts` | Lazy Three.js viewer and non-WebGL thumbnails |
+| CAM viewing/removal | `CAMPreview.tsx`, `RemoveDialog.tsx`, `JobProgress.tsx` | 2D posted NC, confirmation and job progress |
+| Profile/settings UI | `ProfileEditor.tsx`, `ToolLibraryPanel.tsx` | Editable profiles and original-library references |
+| Geometry/layout | `lib/domain.ts`, `shapes.ts`, `layout.ts`, `nesting.ts` | Projected dimensions, validation, spacing, placements, heuristic search |
+| Nest worker bridge | `lib/nest-client.ts`, `workers/nesting.ts` | Background browser nesting/cancellation |
+| STEP parsing | `app/scripts/cad-worker.cjs` | `occt-import-js` parsing off server thread |
+| Persistence | `lib/store.ts`, `profile-store.ts`, `job-progress.ts` | SQLite, profiles, templates and progress metadata |
+| Machining contracts | `lib/cam-profiles.ts`, `plate-recipe.ts`, `job-artifacts.ts` | Resolve/freeze recipe, candidates, output validation |
+| UI preflight | `lib/cam-readiness.ts` | Actionable selection/stock/config checks |
+| NC parser | `lib/nc-preview.ts` | Normalize posted moves to 2D mm segments; reject unsupported modes |
+| HTTP handlers | `app/src/app/api/*/route.ts` | [API reference](API-AND-DATA.md) |
+| Fusion entry/event loop | `app/fusion/BeanCAM/BeanCAM.py` | Poll, claim, heartbeat, dispatch to Fusion thread, export/report |
+| Fusion helpers | `placement.py`, `profiles.py`, `output.py`, `feature_fit.py`, `feature_adapter.py`, `bore_recognition.py`, `pocket_recognition.py` in add-in folder | Placement, temporary XML patching, grouping, recognition and cutter fit |
+| Packaging/setup | `app/scripts/setup-runner.cjs`, `package-runner.py` | Private local credentials; credential-free bundle |
+
+Component filenames without a directory in this table are in `app/src/components/`;
+`lib/` paths are under `app/src/`. Keep these modules as the source of truth; the
+large coordinator is currently coupled to standalone endpoints and app chrome.
+It is not yet an exported BeanParts component or injected service client.
+
+## Dependencies
+
+Exact direct versions in `app/package.json`; transitive graph in `app/pnpm-lock.yaml`:
+
+| Dependency | Version / requirement | Use |
+|---|---|---|
+| Node.js | `>=24.0.0` | `node:sqlite`, worker threads, server runtime |
+| Next.js | 15.5.26 | App Router, Node API routes, build/start |
+| React / React DOM | 19.1.0 | UI |
+| TypeScript | 5.8.3 | Strict application typecheck |
+| `occt-import-js` | 0.0.23 | Local STEP parsing / WASM in worker |
+| `three` | 0.186.1 | Source STEP viewer; CAM preview itself uses Canvas2D |
+| `fflate` | 0.8.3 | ZIP tool-library decoding in `lib/tool-library.ts` |
+| Python 3 | Local test/packaging interpreter | Pure/SDK-shaped runner checks and ZIP tooling |
+| Autodesk Fusion | Installed desktop with Design/CAM APIs | Actual CAD, feature checks, toolpaths, post/export |
+| Fusion assets | Uploaded template, post and complete tool/material profiles | Required real CAM inputs, not shipped production presets |
+
+`@types/node` 24.10.0, `@types/react` 19.1.2, `@types/react-dom` 19.1.2,
+`@types/three` 0.186.0 are development dependencies. There is no pinned/tested
+Fusion build requirement recorded; verify installed API compatibility during changes.
+Runner code uses the existing `CAM.postProcess` API; preserve tested posting behavior
+and validate any Autodesk API migration separately.
+
+## Generation lifecycle
+
+1. Multipart STEP upload validates content/size/extension. A disposable worker
+   parses meshes. A batch is inserted atomically only after all files parse.
+2. Browser projects geometry using the two largest model bounding axes. Model
+   geometry is mm; units shown in stock inputs can be inches without changing
+   stored mm. No general plate orientation solver exists.
+3. Browser worker searches configured rotations and sheet placements. Closed
+   interior holes remain reserved. Raster/square-buffer clearance is conservative.
+4. Generate handler revalidates against server-side parts/assets/profiles. It
+   freezes layout, part names/geometry and resolved machining values into a job.
+   STEP bytes and selected base assets remain separate DB records referenced by ID.
+5. Runner polls every 5 seconds. Claims are transactional, FIFO among compatible
+   jobs. Each claim gets a job token and 60-second lease; heartbeats extend it.
+   Availability reflects a runner seen within 30 seconds, not proof its task handler runs.
+6. A retained, uniquely registered Fusion custom event enters the main API thread.
+   Unstarted dispatches retry and fail clearly after 60 seconds. Cancellation
+   releases unstarted BUSY state; executing handlers own cleanup until they unwind.
+7. For each occupied sheet, import one component/solid per STEP instance, compose
+   reviewed placement with the original import transform, and check exact bounds.
+   Create exact stock and validate WCS against lower-left / stock-top.
+8. Patch a temporary downloaded XML template with frozen tool/material values.
+   Supported BRep features receive explicit selections, depth and cutter-fit checks.
+   Through-pocket roughing uses a native sketch profile with explicit inside side.
+9. Generate toolpaths and validate operations. Export editable F3D, split NC groups
+   and run-order JSON. Backend checks coverage/order/tool evidence/exact file set
+   before inserting artifacts and publishing `complete` in one transaction.
+10. UI downloads published outputs; the 2D preview reads posted NC against frozen
+    layout geometry. User edits to profiles later do not change old job snapshots.
+
+Fusion Design geometry/placement conversions use cm internally; stored/browser
+geometry and tool values use mm. WCS matrix translation behavior required a
+separate tested treatment. Do not "simplify" those conversions without the
+placement/stock regression tests and actual readback.
+
+## Storage and deployment constraints
+
+SQLite stores BLOBs as well as metadata. It uses WAL and a 5-second busy timeout;
+connections open/close per request. This is a single-host store, not a distributed
+persistence adapter. `CREATE TABLE IF NOT EXISTS` is initialization, not a versioned
+migration framework. Profile revision checks prevent lost profile writes;
+arrangements/setups are separately saved snapshots.
+
+Uploads/artifacts are not public-directory files. HTTP download routes read BLOBs.
+Only complete jobs expose artifacts. All-or-nothing publication must survive any
+future object-storage extraction. Failed/cancelled jobs can have retained progress
+metadata; successful generation removal deletes its artifacts and progress entry.
+
+The current client uses absolute `/api/...`, root `/brand/...` and a worker URL.
+CSS has global document selectors; app layout owns `<html>`, theme initialization
+and navigation. An iframe, nested route, embedded module and remote API deployment
+are different integration choices, none already implemented. See the
+[integration checklist](BEANPARTS-INTEGRATION.md).
+
+## Attribution and reference code
+
+Earlier AutoCAM-FRC experiments are preserved in `reference-patches/README.md`
+with upstream/base commits. They are not required installs. The XML fixture used
+by profile tests retains `app/scripts/fixtures/AutoCAM-LICENSE` (MIT). Preserve
+license/attribution records when moving code or fixtures into BeanParts; do not
+replace them with assumptions about the host repository's license.
+
+## Optional combined post
+
+`app/fusion/BeanCAM/combined.py` plans the single-tool alternative and appends
+checked pause hooks to a temporary compatible grblHAL CPS. It groups by existing
+stage/tool group boundaries, not individual BRep features. It explicitly uses
+G53 machine zero, never the source post's default G28. Original assets are not
+modified. `lib/combined-output.ts` validates the manifest/posted policy, called
+from `job-artifacts.ts`. `machining.onePathManufacturing` is opt-in, frozen in
+new jobs and gated by runner capability `same-tool-pauses-v1`. Cutter-changing
+output must remain separate. See the API contract and current status for details.
