@@ -10,7 +10,7 @@ from types import SimpleNamespace as S
 base=runpy.run_path(str(Path(__file__).with_name('test-feature-adapter.py')))
 adapter=base['adapter'];recognizer=importlib.import_module('adapter_test.pocket_recognition')
 Collection,Face,Edge,Plane,Region,Kernel=(base[k] for k in ('Collection','Face','Edge','Plane','Region','Kernel'))
-adsk=base['adsk'];adsk.cam.SideTypes=S(AlwaysInsideSideType=1)
+adsk=base['adsk'];adsk.cam.SideTypes=S(AlwaysInsideSideType=1,AlwaysOutsideSideType=2)
 adsk.cam.LoopTypes=S(OnlyOutsideLoops=1)
 adapter.pocket_sketch=lambda edges,name:S(name=name,edges=edges)
 class Circle:
@@ -82,7 +82,9 @@ assert len(recognizer.recognize_pockets([body,body],{'t':6},Kernel()))==6
 assert not recognizer.recognize_pockets([fixture()],{'t':6},Kernel())
 outside=recognizer.recognize_outside([fixture()],{'t':6},Kernel())
 assert len(outside)==1 and outside[0]['outside'] and outside[0]['depth']==6
-assert outside[0]['props']['isOpen'] is False
+# The cutting side is explicit, never inferred from the stored edge direction.
+assert outside[0]['selection'][0]=='contour-sketch'
+assert outside[0]['props']=={'sideType':2,'loopType':1}
 # Underside conical opening is attached to a complete through Bore throat.
 transition_body=fixture()
 throat=S(geometry=Cylinder(),boundingBox=bounds(.3,.6))
@@ -140,6 +142,13 @@ for op in cam.operations:
         assert op.parameters.heights['bottomHeight_offset'].expression in ('-3.0 mm','-6.0 mm')
 assert cam.operations[4].value.chains.item(0).sideType==1
 for op in cam.operations:
+    stage=op.spec['stage'];chain=op.value.chains.item(0)
+    if stage=='outside-contours':
+        assert chain.sideType==2 and chain.loopType==1,'outside contour must be explicitly outside'
+    if stage=='pocket-finishing' and hasattr(chain.inputGeometry[0],'edges'):
+        assert chain.sideType==1 and chain.loopType==1,'through-cutout finishing must be explicitly inside'
+assert any(op.spec['stage']=='outside-contours' for op in cam.operations)
+for op in cam.operations:
     if op.spec['stage']=='pocket-roughing' and hasattr(op.value.chains.item(0).inputGeometry[0],'edges'):
         assert op.value.chains.item(0).sideType==1
         assert op.parameters.heights['useStockContours'].expression=='false'
@@ -157,4 +166,16 @@ assert all(op['tool']['diameter']==4 for op in plastic['operations'])
 try:recognizer.set_pocket_depth(S(parameters=S(itemByName=lambda name:None)),3)
 except adapter.GeometryReview:pass
 else:raise AssertionError('Source without depth controls accepted')
+# A Fusion readback that loses the explicit side must stop the job.
+flipped=apply_selections
+def lose_side(self,chains):
+    flipped(self,chains)
+    for selection in chains.values:
+        if getattr(selection,'sideType',0)==2:selection.sideType=0
+Value.applyCurveSelections=lose_side
+try:adapter.expand_recipe(None,S(operations=[]),'unused',b'',copy.deepcopy(profile),{'t':6},models=[body])
+except adapter.GeometryReview as error:assert 'explicit outside machining side' in str(error),error
+else:raise AssertionError('Outside contour without a retained outside side accepted')
+Value.applyCurveSelections=apply_selections
+print('PASS: explicit AlwaysOutside outside contours and AlwaysInside through-cutout finishing with readback; a lost side stops the job.')
 print('PASS: automatic blind/through/circular pockets, Bore cutoff, split arcs, repeated parts, geometry review, 6/5 and polycarbonate tools, matching finish boundaries, exact depths and finishing off. Real Fusion remains untested.')

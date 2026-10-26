@@ -6,6 +6,7 @@ No Manufacturing Extension is used. Real Fusion execution still needs testing.
 import math
 import adsk.core
 import adsk.fusion
+import adsk.cam
 from .feature_fit import GeometryReview
 
 def items(values):
@@ -139,16 +140,18 @@ def stage_feature(feature,stage):
     result={**feature,'props':{}}
     if feature['through']:
         if stage=='pocket-roughing':
-            import adsk.cam
             result.update(selection=('pocket-sketch',feature['edges']),props={
                 'sideType':adsk.cam.SideTypes.AlwaysInsideSideType,
                 'loopType':adsk.cam.LoopTypes.OnlyOutsideLoops})
         else:
-            result.update(selection=('chain',feature['edges']),props={'isReverted':True,'isOpen':False})
+            # Explicit side: a raw edge chain's direction (and so Fusion's
+            # left/right compensation side) depends on stored edge directions.
+            result.update(selection=('contour-sketch',feature['edges']),props={
+                'sideType':adsk.cam.SideTypes.AlwaysInsideSideType,
+                'loopType':adsk.cam.LoopTypes.OnlyOutsideLoops})
     elif stage=='pocket-roughing':
         result['selection']=('pocket',[feature['face']])
     else:
-        import adsk.cam
         result.update(selection=('face',[feature['face']]),
                       props={'sideType':adsk.cam.SideTypes.AlwaysInsideSideType})
     return result
@@ -168,7 +171,11 @@ def recognize_outside(bodies,stock,kernel):
         validate_walls(loop,0,stock['t']/10)
         region=kernel.region_from_loop(loop);kernel.check_plane(region)
         if kernel.area(region)<=0:raise GeometryReview('Outside contour has no enclosed area')
-        features.append(dict(region=region,selection=('chain',edges),props={'isReverted':False,'isOpen':False},
+        # Never rely on chain direction for the cutting side: edge directions
+        # vary between STEP files and reverse when a plate is turned feature-up.
+        features.append(dict(region=region,selection=('contour-sketch',edges),props={
+                                 'sideType':adsk.cam.SideTypes.AlwaysOutsideSideType,
+                                 'loopType':adsk.cam.LoopTypes.OnlyOutsideLoops},
                              key=str((index,'outside',tuple(sorted(edge_key(e) for e in edges)))),
                              automatic=True,outside=True,depth=stock['t']))
     return features

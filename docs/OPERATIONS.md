@@ -180,6 +180,7 @@ F3D reopening, physical cutting and general geometry coverage remain unverified.
 | Cancel then next job stalls | Confirm current cancellation/BUSY-release and stale-event source loaded; reload add-in after updates |
 | Import bounds/WCS mismatch | Source axes/import transform, mm↔cm conversion and exact stock origin; do not bypass with arbitrary offsets |
 | No machinable faces / empty selections | Verify mapped BEAN profile and correct source indices; imported template alone is insufficient |
+| Outside contour cuts into the part | Job fails at completion with the file/line; the viewer warns on older jobs. Check the runner loaded the explicit-side outside sketch selection (reload the add-in after updating); never bypass the check |
 | Pockets clear external stock | Check explicit inside sketch selection; old complete files may predate the correction; see history |
 | Profiles conflict | Reload saved profiles; revision conflict is intentional, avoid overwriting another window |
 | Removal forbidden | Local flag or separate admin credential; no shared role resolver exists; UI never bypasses server checks |

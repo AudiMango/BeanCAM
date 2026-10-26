@@ -1,4 +1,5 @@
 import {validateCombined} from './combined-output';
+import {outsideContourIssues,describeSideIssue} from './side-check';
 import {plateStages,type PlateStage} from './plate-recipe';
 export function validateArtifacts(snapshot:any,files:any[]){
  const sheets=[...new Set<number>(snapshot.placed.map((p:any)=>p.sheet))];
@@ -60,4 +61,7 @@ export function validateArtifacts(snapshot:any,files:any[]){
   if(snapshot.camProfile.recipe&&!boreGroups.length)throw Error('Bore stage required before screw workholding');
  }
  if(expected.size!==files.length||files.some(f=>!expected.has(f.name)))throw Error('Unexpected artifacts');
+ // Never publish an outside contour that cuts on the wrong side of the part.
+ const sideIssues=outsideContourIssues(snapshot,files.filter(f=>typeof f.name==='string'&&f.name.endsWith('.nc')&&typeof f.bytes==='string').map(f=>({name:f.name,text:Buffer.from(f.bytes,'base64').toString('utf8')})));
+ if(sideIssues.length)throw Error(describeSideIssue(sideIssues[0]));
 }

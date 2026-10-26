@@ -193,3 +193,21 @@ use a TypeScript port of the runner's placement math, checked against
 about 0.1 s and estimates about 22 minutes. The STEP viewer now shares the same
 Three.js setup; its hidden-dialog regression still passes.
 
+## 12. Outside contour on the wrong side
+
+Some jobs placed the outside-contour cutter inside the part outline, not every
+time. The runner selected the bottom outer loop as a raw edge chain with
+`isReverted: False`; with the template's left compensation the cutter goes to the
+left of the chain direction, and that direction follows how the STEP stores its
+edges (and reverses when a plate is turned feature-up). The October 25 Part 48
+one-path sample shows it: its outside loop runs counter-clockwise and its corner
+arcs are concentric with bores at 2.76 mm tool-centre radius, i.e. 4.76 mm corners
+cut from the inside. Same class of defect as the earlier external-clearing pockets.
+
+Fix: outside contours (`AlwaysOutsideSideType`) and through-cutout finishing
+(`AlwaysInsideSideType`) use the native-sketch selection with outer-loop type and
+side readback. Independently, the server rejects completion if any posted
+outside-contour cutting move puts the tool centre over a part silhouette, and the
+viewer warns on older jobs. Native Fusion verification of the new selection is
+required after reloading the add-in.
+
