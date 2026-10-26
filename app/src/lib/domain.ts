@@ -2,16 +2,21 @@ import {crossesMargin} from './layout';
 import {shapeConflict,effectiveGap} from './shapes';
 import {nest} from './nesting';
 import type {Part,Setup,Stock,Placement} from './model';
+import {plateOrientation} from './plate-orientation';
 export function geometry(p:Part){
  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
  for(const m of p.meshes)for(let i=0;i<m.positions.length;i++){const a=i%3,v=m.positions[i];if(!Number.isFinite(v))throw Error('Invalid geometry');min[a]=Math.min(min[a],v);max[a]=Math.max(max[a],v)}
  if(!min.every(Number.isFinite))throw Error('Empty geometry');
  const axes=[0,1,2].sort((a,b)=>(max[b]-min[b])-(max[a]-min[a]));
- // Right handed orientation: choose the normal as cross(u,v), not a reflection.
- const a=axes[0],b=axes[1],c=axes[2];const sign=((a===0&&b===1)||(a===1&&b===2)||(a===2&&b===0))?1:-1;
+ // Face recessed floors and countersink slopes upward. Swap the in-plane axes
+ // with the thickness sign so the transform stays a rotation, never a mirror.
+ const orientation=plateOrientation(p,axes[2],min,max);
+ const handedness=()=>((axes[0]===0&&axes[1]===1)||(axes[0]===1&&axes[1]===2)||(axes[0]===2&&axes[1]===0))?1:-1;
+ if(orientation.side&&orientation.side!==handedness())[axes[0],axes[1]]=[axes[1],axes[0]];
+ const a=axes[0],b=axes[1],c=axes[2],sign=handedness();
  let paths:string[]=[],triangles:number[][]=[];
  for(const m of p.meshes)for(let i=0;i<m.indices.length;i+=3){const pts=m.indices.slice(i,i+3).map(k=>[m.positions[k*3+a]-min[a],m.positions[k*3+b]-min[b]]);if(Math.abs((pts[1][0]-pts[0][0])*(pts[2][1]-pts[0][1])-(pts[2][0]-pts[0][0])*(pts[1][1]-pts[0][1]))>.00001){const area=(pts[1][0]-pts[0][0])*(pts[2][1]-pts[0][1])-(pts[2][0]-pts[0][0])*(pts[1][1]-pts[0][1]);const ordered=area<0?[pts[0],pts[2],pts[1]]:pts;paths.push('M'+ordered.map(v=>v.join(',')).join('L')+'Z');triangles.push(pts.flat())}}
- return {w:max[a]-min[a],h:max[b]-min[b],t:max[c]-min[c],path:paths.join(''),triangles,axes,sign,min,max};
+ return {w:max[a]-min[a],h:max[b]-min[b],t:max[c]-min[c],path:paths.join(''),triangles,axes,sign,min,max,orientation};
 }
 export function validSetup(value:unknown):asserts value is Setup{
  const s=value as Setup;if(!s||!s.stock||!s.qty||!Array.isArray(s.placed))throw Error('Invalid setup');
@@ -27,7 +32,7 @@ export function validSetup(value:unknown):asserts value is Setup{
  const ids=new Set();for(const p of s.placed){if(typeof p.id!=='string'||typeof p.part!=='string'||ids.has(p.id)||![p.x,p.y].every(Number.isFinite)||!Number.isFinite(p.rot)||p.rot<0||p.rot>=360||!Number.isInteger(p.sheet)||p.sheet<1||p.sheet>300)throw Error('Invalid placement');ids.add(p.id)}
 }
 export function problems(s:Setup,parts:Part[],prepared?:Record<string,ReturnType<typeof geometry>>){validSetup(s);const errors:string[]=[];const byId=Object.fromEntries(parts.map(p=>[p.id,p]));const geo=prepared||Object.fromEntries(parts.map(p=>[p.id,geometry(p)]));let count=0;
- for(const [id,n] of Object.entries(s.qty)){if(!n)continue;count+=n;const p=byId[id];if(!p){errors.push('A source part is missing.');continue}const g=geo[p.id];if(Math.abs(g.t-s.stock.t)>.15)errors.push(`${p.name}: thickness differs from stock.`);if(s.placed.filter(p=>p.part===id).length!==n)errors.push(`${p.name}: arrange every requested copy.`)}
+ for(const [id,n] of Object.entries(s.qty)){if(!n)continue;count+=n;const p=byId[id];if(!p){errors.push('A source part is missing.');continue}const g=geo[p.id];if(g.orientation?.issue)errors.push(`${p.name}: ${g.orientation.issue}`);if(Math.abs(g.t-s.stock.t)>.15)errors.push(`${p.name}: thickness differs from stock.`);if(s.placed.filter(p=>p.part===id).length!==n)errors.push(`${p.name}: arrange every requested copy.`)}
  if(s.stock.operations?.some(o=>o.external&&o.diameter<=0))errors.push('Enter a cutter diameter for every outside operation.');
  for(const p of s.placed)if(!(s.stock.rotations||[0,90,180,270]).some(r=>Math.abs(r-p.rot)<1e-6))errors.push('A part uses a rotation that is not permitted.');
  if(!count)errors.push('Select at least one part.');if(s.placed.length!==count)errors.push('Placement count differs from requested quantity.');

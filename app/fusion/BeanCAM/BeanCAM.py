@@ -94,6 +94,25 @@ def polling():
             trace('BeanCAM connection: '+str(e))
         STOP.wait(5)
 
+def import_plate(root,path,part_id,imported):
+    """Reuse a component within one sheet; retain its original STEP transform."""
+    if part_id in imported:
+        component,native_transform=imported[part_id]
+        transform=adsk.core.Matrix3D.create()
+        transform.setWithArray(native_transform)
+        occ=root.occurrences.addExistingComponent(component,transform)
+        if not occ:raise RuntimeError('STEP component copy failed')
+        return occ
+    before=root.occurrences.count
+    options=APP.importManager.createSTEPImportOptions(path)
+    if not APP.importManager.importToTarget(options,root):raise RuntimeError('STEP import failed')
+    added=[root.occurrences.item(i) for i in range(before,root.occurrences.count)]
+    if len(added)!=1:raise RuntimeError('Only one component per STEP is supported by this runner')
+    occ=added[0]
+    if occ.childOccurrences.count or occ.bRepBodies.count!=1:raise RuntimeError('Only a single solid plate per file is supported')
+    imported[part_id]=(occ.component,list(occ.transform2.asArray()))
+    return occ
+
 def param(setup,name,expression):
     p=setup.parameters.itemByName(name)
     if not p: raise RuntimeError('Fusion parameter unavailable: '+name)
@@ -141,16 +160,15 @@ def generate(job, documents):
             design.designType=adsk.fusion.DesignTypes.DirectDesignType
             root=design.rootComponent
             placements=[p for p in snapshot['placed'] if p['sheet']==sheet]
+            imported={}  # Components belong to this sheet's document only.
+            occurrences=[]
+            # Create all instances before moving any: Fusion can bake a sole
+            # occurrence's move into its shared component in direct-design mode.
             for part_index,p in enumerate(placements,1):
                 part_name=next(a['name'] for a in snapshot['parts'] if a['id']==p['part'])
                 update('Importing part '+str(part_index)+'/'+str(len(placements))+': '+part_name,'importing')
-                before=root.occurrences.count
-                options=APP.importManager.createSTEPImportOptions(paths[p['part']])
-                if not APP.importManager.importToTarget(options,root):raise RuntimeError('STEP import failed')
-                added=[root.occurrences.item(i) for i in range(before,root.occurrences.count)]
-                if len(added)!=1:raise RuntimeError('Only one component per STEP is supported by this runner')
-                occ=added[0]
-                if occ.childOccurrences.count or occ.bRepBodies.count!=1:raise RuntimeError('Only a single solid plate per file is supported')
+                occurrences.append(import_plate(root,paths[p['part']],p['part'],imported))
+            for p,occ in zip(placements,occurrences):
                 info=next(a for a in snapshot['parts'] if a['id']==p['part'])['geometry']
                 # Browser geometry is in STEP world coordinates. Preserve the
                 # import's native-to-world transform instead of replacing it.

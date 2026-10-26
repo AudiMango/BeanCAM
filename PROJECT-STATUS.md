@@ -1,5 +1,240 @@
 # BeanCAM status
 
+Updated October 26, 2026. This current checkpoint supersedes older host/status
+claims below; dated sections retain their original verification scope.
+
+## Source checkpoint — October 26, 2026, 19:35 EDT
+
+Checkpoint `beancam-2026-10-26-1935-edt-fusion-verified` packages the current
+feature-up orientation and native-verified unique-STEP runner changes, their
+regressions and this verification record. See VERSION-CHECKPOINT.md and run
+`python3 app/scripts/verify-source-checkpoint.py` to compare another workspace.
+TypeScript, all thirteen JavaScript scripts and all ten runner scripts passed
+again before publishing this checkpoint. Saved machining settings/assets and
+local outputs remain outside Git; source matching does not prove live loading.
+
+## Mixed unique STEP and blind-pocket test — October 26, 2026
+
+**Passed in local Fusion without further application/runner changes.** Imported the
+user-supplied `1833-26-P-4000 - 1833-26-P-4006(R).step` through the normal workspace
+upload endpoint (new part ID `c6da3026-4cd9-4059-a53b-12ab8292d7c7`). Its detected
+size is 120.5603 × 67.4908 × 6.35 mm; feature-side evidence faces its pockets up.
+Part 4004 is 5.588 mm thick, so the mixed test used the matching 6.35 mm Part 4005
+instead. No thickness validation was bypassed and no source CAD was modified.
+
+Job `961a26bc-b135-46fa-a483-9ad421a00f21`, **Mixed unique STEP - 4006 pockets +
+4005 x2 each - 2026-10-26**, completed on 610 × 610 × 6.35 mm 6061 stock with
+saved profile revision 11, 4 mm throughout, one-path off. Part 4005 copies:
+(20,20)/0°, (220,20)/180°; supplied Part 4006 copies: (20,330)/0°, (200,330)/90°.
+Temporary in-memory diagnostics counted exactly two native STEP imports and two
+addExistingComponent reuses; all four imported/placed bounds passed. The two part
+IDs have distinct components; each pair shares its own component, with distinct
+reviewed occurrence transforms.
+
+Reopened the exported F3D in Fusion and inspected native CAD and every operation:
+
+- Each supplied Part 4006 copy has **14 simple blind pockets**, each 5.334 mm
+  deep from the stock top, leaving its CAD floor at 1.016 mm above the bottom;
+  **one internal through cutout**, **10 selected through bores**, and one outside
+  contour. Each received 15 Adaptive operations and one outside-contour operation.
+- Each Part 4005 copy has 24 through Adaptive regions, 19 selected Bore faces,
+  and one outside contour. The corrected feature-up orientation is present in
+  the new frozen snapshot; this does not establish general countersink support.
+- Total: 58 Bore face selections, 78 Adaptive operations and four outside
+  contours (83 operations). Every operation has a valid toolpath, no error,
+  and remained editable after archive reopening (names changed and restored).
+  Native selections/bounds map each operation to its intended copy. No skipped
+  features. All **83 posted operation minimum Z values** match their frozen
+  CAD depth within 0.002 mm: blind pockets -5.334 mm; through features -6.35 mm.
+- Generated three stage NC files, editable F3D and schema-2 run-order JSON.
+  Reopened mixed F3D remains open in Fusion for review. Permanent artifacts
+  remain in SQLite; downloaded outputs, request, native import/bounds evidence,
+  F3D coverage/diameters readback and NC-depth audit are retained under
+  `app/data/verification-mixed-pockets-2026-10-26/`.
+
+Temporary in-memory wrappers were removed after the test. Runner source SHA-256
+is still `253ff0bf9f275b138e5fd811b9dba0632daf6126add5b85673c1d26b3642d064`;
+no implementation change was necessary. Original parts, saved setups, assets,
+jobs, artifacts and machining settings were compared against the online SQLite
+backup (`before.sqlite` in that local evidence folder) and remain unchanged;
+only the supplied source, test job, its outputs and normal runtime progress were
+added. No unsaved documents were closed. No CNC operation or speedup measurement.
+This expands native coverage to this supplied simple blind-pocket part and this
+mixed sheet; it does not establish all geometry/material/platform combinations.
+
+## Unique STEP import native verification — October 26, 2026
+
+**Passed after fixing a native repeated-instance placement defect.** This section
+supersedes older statements that exported F3D reopening is entirely unverified;
+coverage here is limited to the specified Part 4004 tests.
+
+- Fusion on this laptop loads
+  `/Users/adityameduri/Documents/ChatGPT/BeanCAM/app/fusion/BeanCAM/BeanCAM.py`,
+  confirmed in Scripts and Add-ins and the live Python module. It does not load
+  the separate desktop's `BeanCAM-Windows` path. Stop/run toggles alone did not
+  replace the in-memory source in this session. Reloaded the idle module through
+  a temporary script in Fusion's native `Python.RunScript` console command,
+  unregistering its event and joining its polling thread first. Fusion and all
+  manually opened documents stayed open; private config and manifest unchanged.
+- Started the existing production build with Node 24.22.1 on
+  `http://127.0.0.1:3002`; homepage/workspace/processing respond, completed output
+  cards appear, and Fusion reports ready. No startup scripts/settings changed.
+- The original implementation failed on copy 2: its imported bounds matched the
+  already placed first copy. Reproduced after explicitly reloading current source
+  (job `b3bc14ae-6d0e-42fb-94cc-79afa14388cc`; initial attempt
+  `7e42876f-4bd0-4c67-8e2b-4e89a0c82065` is also retained). Fusion direct-design
+  movement of a sole occurrence can alter shared component geometry. The sheet
+  loop now creates every occurrence before moving any of them; native STEP
+  transform caching and the one-import-per-part-per-sheet contract remain intact.
+- Successful job `8799bd14-a633-44e6-b9f1-ca3fd1fa5dc1`, named
+  **Unique STEP native verification - 4004 x3 - 0 180 90 - 2026-10-26**:
+  supported `1833-26-P-4004-R1.step`, 610 × 610 × 5.588 mm stock, 6061 aluminum,
+  saved profile revision 11, 4 mm throughout, one-path mode off. Placements in mm:
+  (30,30)/0°, (30,200)/180°, (400,30)/90°.
+- Successful job `2d703715-2769-4f81-b9b0-6937484fa9f8`, named
+  **Unique STEP native verification - 4004 x3 on 2 sheets - 2026-10-26**,
+  repeats that layout on two sheets. Temporary native diagnostics counted exactly
+  **2 STEP imports and 4 addExistingComponent reuses**, one import/two reuses on
+  each sheet, with separate components across sheet documents. All six imported
+  and placed BRep bounds passed the existing tolerance. Six distinct occurrence
+  transforms retain the reviewed positions/rotations and stock-top WCS.
+- Each sheet generated 36 through bores (12 selections per copy), three Adaptive
+  operations for the larger circular through features (one per copy), and three
+  outside contours (one per copy). Seven valid/error-free operations per sheet;
+  no skipped features. Reopened first test's sheet 1 and final test's sheet 2 F3D
+  inside Fusion. Readback confirms three occurrences sharing one component within
+  each archive, correct bounds/transforms, individual contour occurrence selections,
+  and 12 Bore face selections on each copy. All seven operation names were edited
+  and restored to verify editability in the reopened test documents. Pocket NC
+  section extents occupy the corresponding three separate part locations.
+- Single-sheet test produced five artifacts; two-sheet test produced ten:
+  three stage NC files, editable F3D and run-order JSON per sheet. Browser Completed
+  setups lists both successful jobs and all downloads. Exports and inspection
+  reports are retained locally under
+  `app/data/verification-unique-step-2026-10-26/`; permanent originals also remain
+  in the database. Test F3D documents remain open for user inspection.
+- Removed temporary runner diagnostics and explicitly loaded the clean fixed
+  source in Fusion (SHA-256
+  `253ff0bf9f275b138e5fd811b9dba0632daf6126add5b85673c1d26b3642d064`).
+  All ten runner test scripts pass. Added a regression executing the actual sheet
+  import/placement loops against the sole-instance geometry-bake failure mode;
+  verified that it fails against the original ordering and passes with the fix.
+- SQLite online backup and private-file backup retained at
+  `/tmp/beancam-unique-step-verification/` (temporary backup location). Compared
+  original database rows: all 3 source parts, 4 saved setups, 5 assets, 40 jobs and
+  93 artifacts remain unchanged; new tests add four jobs and 15 artifacts. Saved
+  machining/profile settings, `.env.local`, config and manifest were preserved.
+
+Limits: tested one supported part ID, three rotations, one/two sheets, current
+macOS Fusion and the saved 6061/4 mm recipe. This does not establish all parts,
+materials, cutters, Windows behavior, unsupported geometry or physical cutting.
+No comparable pre-optimization timing baseline was measured; no speedup claim.
+No CNC operation, cutting-setting change or unrelated feature change was made.
+
+## Current checkpoint
+
+- Local laptop app URL: http://127.0.0.1:3002. Fusion runner configuration uses
+  that URL and runner ID `bean-fusion-laptop`, with processing enabled.
+- Native Fusion generation has succeeded on this laptop, including stage NC,
+  editable F3D, run-order JSON and optional single-tool combined NC. Recent
+  completed jobs use profile revision 11. This does not prove physical cutting
+  or coverage of every CAD feature.
+- The feature-up orientation fix is implemented, fully checked and built, but
+  runtime restart/browser reload and a new native Fusion generation remain
+  pending. No listener on port 3002 was observed at this status check. Latest
+  completed Part 4005 jobs still contain the old axes [1,2,0], sign +1; they do
+  not demonstrate the corrected orientation and must be regenerated after update.
+- All thirteen JavaScript check scripts, TypeScript and production build passed
+  for the orientation fix. No Fusion runner source change was needed.
+- This laptop folder has no Git metadata. Local changes and DB configuration
+  are not evidence of a Git commit/push or deployment to the separate desktop.
+
+## Saved machining configuration — profile revision 11
+
+| 6061 tool | RPM | Cutting feed | Ramp feed | Stepover |
+| --- | ---: | ---: | ---: | ---: |
+| 4 mm / T1 | 20,000 | 540 mm/min | 300 mm/min | 1.25 mm / 31.25% |
+| 5 mm / T2 | 24,000 | 1,000 mm/min | 1,000 mm/min | 1.75 mm / 35% |
+| 6 mm / T3 | 17,000 | 1,200 mm/min | 1,200 mm/min | 2.10 mm / 35% |
+
+The user reports the 5/6 mm feed speeds have been checked. No physical cutting
+validation was performed by this session. The 4 mm profile was not changed by
+the later 35%/equal-feed instructions.
+
+- 6061 Adaptive pocket maximum stepdown: **0.127 in / 3.2258 mm** across cutter
+  candidates, through the material-specific pocket override. This overrides the
+  underlying per-tool depth fields (4 mm: 0.6 mm; 5/6 mm: 3 mm).
+- Pocket ramp angle stays **2 degrees**. Pocket finishing is disabled; resolved
+  roughing radial/axial stock is zero. Adaptive remains the pocket strategy.
+- Outside contours retain **2.117 mm (~0.08333 in)** maximum stepdown, even
+  depths and short 2 degree ramps: three depth levels through 1/4 in stock.
+- Polycarbonate remains 4 mm only, with **0.30 in / 7.62 mm** pocket maximum
+  stepdown. Its 14,000 RPM, 1,900 cutting/1,270 ramp mm/min and 1.2 mm stepover
+  are unchanged by the aluminum instructions.
+- 7075 5/6 mm profiles have the requested **35% stepovers only**. RPM, cutting,
+  ramp/plunge and depth fields remain unset drafts. No 7075 4 mm Bore/material
+  profile exists. 7075 generation is not ready; no 6061 presets were copied over.
+- Maximum-diameter aluminum strategy prefers 6 mm, then 5 mm by geometry fit;
+  Bore stays 4 mm. Minimize-tool-changes uses 4 mm throughout.
+
+## Recent measured outputs and next work
+
+Part 4005 outside-contour estimated time fell from **22:42** at 0.6 mm stepdown
+to **14:10** at 0.08 in, then **4:55** after three equal depths and short ramps.
+The native three-pass verification is recorded below.
+
+For the inspected 4 mm 6061 Adaptive output, 24 pockets/cutouts initially took an
+estimated **3:46:48**, with about 109 m of feed travel. Raising pocket stepdown
+from 0.08 to 0.127 in produced two main depths (-3.2258/-6.35 mm) and an estimated
+**2:00:47** in completed job `30cda037-0155-4789-8149-1fc14f6c3754`.
+These timing/geometry results predate the orientation fix and must not be used
+as proof that partial-depth features were correctly covered.
+
+Adaptive review found full retracts, lowest stay-down level, 0.1 in ramp
+clearance, 0.5 in retract height, 1.5 in total clearance, and no-engagement feed
+equal to cutting feed. No optimization of those linking/height settings was
+authorized or applied. Next: start the built app, refresh/re-nest, validate
+feature-up geometry and native coverage, then continue reviewing Adaptive
+linking/ramping if desired. Countersinks, stepped/island pockets and other
+unsupported geometry must still require review, not be silently skipped.
+
+## Feature-up orientation fix built — October 26, 2026
+
+Geometry now chooses the plate side from outward-facing interior floors/sloped
+surfaces, instead of bounding-box handedness alone. Flipping swaps in-plane axes
+with the normal so parts remain right-handed. Mesh evidence directs placement;
+it does not approve counterbore/countersink machining. Features on both sides
+block Create CAM and server generation for review. Symmetric through-only plates
+retain their previous orientation. Stored Part 4005 has recessed-feature evidence
+on negative STEP X and now resolves axes [2,1,0], sign -1; Parts 4001/4004 retain
+their original axes. Existing job snapshots/NC remain unchanged.
+
+Typecheck, all thirteen JS check scripts and production build passed, including
+36 feature-side/axis fixtures and 180 rotations without mirroring. Python runner
+source was unchanged. No new native Fusion generation was run for this fix.
+Restart of the existing loopback server (PID 33618 at verification) was blocked
+by the session's process permissions (`kill: operation not permitted`). The built
+fix needs a user restart of the local server before it is live; then reload the
+browser and regenerate the layout/job. Saved CAD, profiles and output files were
+preserved. Physical machining remains unverified.
+
+## Laptop three-pass contour settings — October 26, 2026
+
+Local recipe revision 6 uses retained template asset
+`BEAN-three-pass-contours.f3dhsm-template` with outside maximum stepdown
+2.117 mm, even depths and localized 2 degree ramps. Original template preserved;
+pocket/Bore profiles unchanged. The separate ramp-per-revolution limit is 100 mm
+to avoid artificially shallow ramps; actual depth levels remain bounded by the
+2.117 mm multiple-depth setting. Native Fusion job
+`1e0a96f9-ac41-47b8-941c-ab2505001e60` completed Part 4005 on 6.35 mm 6061 stock:
+three full outside laps at Z -2.117/-4.233/-6.35 mm plus short ramp segments,
+three stage NC files, F3D and run-order JSON. Posted outside length is about
+2466 mm and estimated time 4:55 (previous 0.08 in contour output: 14:10).
+Physical machining is not verified. This is laptop DB/template configuration;
+Git source defaults and other hosts are not updated. Other browser sessions
+must reload saved profiles and select the matching new base template and BEAN
+recipe before generating; existing jobs keep their frozen settings.
+
 Updated October 26, 2026. Real Part 48 Fusion generation now completes Bore,
 internal Adaptive, outside contour, NC and F3D export. The prior Bore-depth and
 external-stock-clearing blockers are resolved for this tested part. Same-tool

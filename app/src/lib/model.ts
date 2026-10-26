@@ -1,4 +1,4 @@
-export type Mesh={positions:number[],indices:number[]};
+export type Mesh={positions:number[],normals?:number[],indices:number[]};
 export type Part={id:string,name:string,meshes:Mesh[]};
 export type Placement={id:string,part:string,x:number,y:number,rot:number,sheet:number};
 export type CutterStrategy='minimise-tool-changes'|'maximum-diameter';

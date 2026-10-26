@@ -1,5 +1,44 @@
 # BeanCAM project decisions
 
+October 26 aluminum tool-profile updates: user set 35% stepover for 5/6 mm
+cutters in 6061 and 7075 (1.75/2.10 mm). The 7075 profiles remain incomplete
+drafts, with other cutting values unset. For 6061 the user reports checked
+feeds: 5 mm cutting/ramp 1000 mm/min, 6 mm cutting/ramp 1200 mm/min. Current
+saved RPM is 24000 for 5 mm and 17000 for 6 mm. The 4 mm settings are unchanged.
+Keep the pocket ramp angle at 2 degrees. No height/stay-down/linking change
+was authorized by the settings review.
+
+October 26 feature-up orientation requirement: face countersinks, counterbores,
+blind pockets and other partial-depth features upward in the single-sided setup.
+Use feature-side geometry rather than arbitrary bounding-box axis handedness;
+never mirror parts. Features on opposing sides require review/two-sided machining,
+not a guessed face. Orientation does not expand the runner's supported machining
+features. Existing generated jobs retain their original frozen geometry.
+
+October 26 Adaptive depth update: user set pocket roughing maximum stepdown
+for 6061 aluminum to 0.127 in (3.2258 mm), superseding its earlier 0.08 in
+pocket limit. Store this as a 6061 material-specific pocket override; retain
+the polycarbonate 0.30 in override and outside-contour 2.117 mm limit.
+No 50% stepover change was authorized; 4 mm keeps 1.25 mm optimal load, while
+the later 5/6 mm decision above uses 35%.
+
+October 26 three-pass contour update (supersedes the 0.08 in outside limit below):
+user authorized three depth passes through 0.25 in aluminum, with short 2 degree
+ramps between levels. Outside maximum stepdown is 2.117 mm (approximately
+0.08333 in), with even stepdowns. Pocket depth overrides and Bore stay unchanged.
+The local BEAN-three-pass-contours template disables alwaysMakeContourRamp and
+sets rampAngle=2 deg; maximumRampZStepdown=100 mm removes the separate full-lap
+ramp limiter while doMultipleDepths and maximumStepdown still bound each actual
+cutting level. Verified posted depths are -2.117, -4.233 and -6.35 mm for Part
+4005; the ramp segments between levels are about 60.6 mm long. The original
+template remains stored. This is local configuration, not a source-code default
+or deployment to another host; physical cutting remains unverified.
+
+October 26 contour clarification: the 0.08 in (2.032 mm) maximum stepdown
+also applies to outside contours, not only pocket roughing. Apply an
+outside-contours operation override; preserve Bore and shared tool/material
+profiles. The polycarbonate 0.30 in exception remains pocket-only.
+
 Optional one-path output decision, October 25: Create CAM may enable "One path
 manufacturing" only for a complete BEAN recipe using one cutter throughout.
 Default is off. Keep individual stage/tool files and add one alternative combined

@@ -8,6 +8,7 @@ export function camReadiness(setup:Setup,parts:Part[],assets:{id:string,kind:str
  if(!selected.length)issues.push({area:'parts',message:'Select at least one part and enter its quantity.'});
  const thicknesses:number[]=[];
  for(const [id] of selected){const part=parts.find(p=>p.id===id);if(!part){issues.push({area:'parts',message:'A selected STEP file is missing.'});continue}const g=prepared?.[id]||geometry(part);thicknesses.push(g.t);if(Math.abs(g.t-setup.stock.t)>.15)issues.push({area:'stock',message:`${part.name}: detected thickness ${g.t.toFixed(2)} mm differs from the ${setup.stock.t.toFixed(2)} mm stock. Choose matching stock or a separate setup.`})}
+ for(const [id] of selected){const part=parts.find(p=>p.id===id);if(part){const g=prepared?.[id]||geometry(part);if(g.orientation?.issue)issues.push({area:'parts',message:`${part.name}: ${g.orientation.issue}`})}}
  if(thicknesses.length&&Math.max(...thicknesses)-Math.min(...thicknesses)>.15)issues.push({area:'parts',message:'Selected parts have different thicknesses. Create a separate CAM setup for each thickness.'});
  if(!setup.stock.material.trim())issues.push({area:'stock',message:'Enter the stock material.'});
  if(setup.stock.margin*2>=Math.min(setup.stock.w,setup.stock.h))issues.push({area:'stock',message:'The edge margin leaves no usable stock. Increase stock size or reduce the margin.'});
