@@ -36,10 +36,25 @@ Pockets use Adaptive with optional wall finishing; current Part 48 initial test
 has finishing disabled and zero roughing radial stock. Outside contours run last.
 Do not invent missing feeds/speeds or enable an unconfigured finishing pass.
 
-Completed setups provide editable F3D, stage/tool NC and run-order JSON. The CAM
-viewer is an accepted **2D-only** posted-NC preview: file selection, travel toggle,
-pan/zoom and fit. It is not stock-removal/collision simulation. Source STEP has
-its own 3D viewer. Queue, Saved Files and Settings expose the remaining workflows.
+Completed setups provide editable F3D, stage/tool NC and run-order JSON. **View
+toolpaths** opens the 3D toolpath viewer (`ToolpathViewer.tsx`), read from the
+posted NC in a background worker (`lib/nc-toolpath.ts`):
+
+- Stock and the job's frozen part placements (same math as the runner's
+  `placement.py`; removed source parts fall back to an extruded outline).
+- Tool-centre paths coloured by stage; plunges highlighted, feeds above the stock
+  lighter, rapids dashed. Per-file toggles; one-path program or individual files.
+- Playback with speed control, step by NC line, click a path to jump there, stop
+  at program pauses (`M0`, screw stop between files), current line/tool/feed/XYZ.
+- Estimated run time. Rapid limits (default 200 ipm X/Y, 100 ipm Z) are edited
+  under Machine settings → Toolpath viewer timing; feeds are capped by the same
+  per-axis limits; acceleration is ignored; pauses are not timed.
+- `G53`/`G28` machine-coordinate moves cannot be placed in work coordinates and
+  are shown as gaps, not invented lines.
+
+It is not stock-removal or collision simulation. Source STEP has its own 3D viewer;
+both share `lib/three-stage.ts`. Queue, Saved Files and Settings expose the
+remaining workflows.
 
 Remove opens a modal requiring an unchecked checkbox and final explicit action.
 The local test app permits everyone to remove only when

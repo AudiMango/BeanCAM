@@ -28,7 +28,7 @@ contract. No credentials, shared storage or production deployment are supplied h
 | BeanParts | User identity/roles, project/BOM parts, part revisions, stock/inventory, manufacturing tracking and host navigation/history |
 | BeanCAM service | CAM validation, arrangements, frozen machining jobs, queue, Fusion runner protocol, output validation/storage and technical progress |
 | Fusion desktop | Actual CAD import, placement, recognition, cutter fit, toolpaths, postprocessing and editable F3D export |
-| Host CAM UI | Select BeanParts parts/quantities, stock, create/review, display status, existing 2D preview and downloads |
+| Host CAM UI | Select BeanParts parts/quantities, stock, create/review, display status, 3D toolpath viewer and downloads |
 
 Avoid rebuilding a second part/manufacturing tracker inside BeanCAM. CAM completion
 means files generated; it does not mean parts physically manufactured or inventory
@@ -95,7 +95,7 @@ These are unresolved, not instructions to invent a final product contract:
    quantities to the local generation and output set. A new CAD revision must not
    silently change old layouts, queued jobs, previews or archived results.
 5. **Connect the UI and history.** Reuse selection → stock → layout → generation →
-   status/2D preview/downloads. Add authorized status retrieval and stable output
+   status/toolpath viewer/downloads. Add authorized status retrieval and stable output
    references. Any writeback needs idempotency and retry/reconciliation behavior.
 6. **Migrate storage/auth behind adapters.** Back up first, validate record/file
    counts and hashes, run isolated rehearsals and retain a rollback plan. Keep
@@ -129,7 +129,7 @@ many-to-many relationship explicitly; do not assume one NC file belongs to one p
 - 4 mm defaults, optional finishing, explicit pocket-inside side, origin/units,
   workholding sequence and frozen post/tool settings remain unchanged.
 - Embedded routing, asset/worker URLs, CSS, dialogs and host light/dark mode work.
-- 2D CAM preview remains the accepted preview scope; no router control is added.
+- The 3D toolpath viewer (posted NC, no simulation) is the accepted preview scope; no router control is added.
 
 See [operations](OPERATIONS.md) for regression commands and live-test limits.
 

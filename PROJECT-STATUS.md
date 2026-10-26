@@ -6,6 +6,27 @@ external-stock-clearing blockers are resolved for this tested part. Same-tool
 combined output is also verified through native posting; physical machine testing
 and reopening exported F3D remain pending.
 
+## User-reported generation status — October 26, 2026
+
+The user reports that BeanCAM now generates CAM consistently through the desktop
+Fusion runner. A supplied completed-job output, `sheet-1-one-path-t2.nc` (T2,
+4 mm, three groups: bores → pocket roughing → outside contours with two M0
+pauses), reads correctly in the new 3D toolpath viewer. This report does not by
+itself verify F3D reopening, physical machining, or geometry beyond tested parts.
+
+## 3D toolpath viewer — October 26, 2026
+
+Replaces the 2D NC preview (user decision; see PROJECT-CONTEXT.md). Completed
+jobs open **View toolpaths**: stock, frozen part placements, NC tool-centre paths
+coloured by stage, playback with pause stops, line stepping, click-to-jump, a
+G-code/tool/feed/XYZ readout and an estimated run time. Rapid limits default to
+200 ipm X/Y and 100 ipm Z (Machine settings → Toolpath viewer timing). G53/G28
+moves are gaps. Built in a cloud workspace and checked with automated tests plus
+a headless-browser run (light/dark, phone width) on the supplied
+`sheet-1-one-path-t2.nc` (34,194 segments, 4 sections, 2 pauses, about 22 min
+estimated, no console errors). Not yet checked on the desktop host or against
+the router's actual run time; not a collision or material-removal simulation.
+
 ## Optional one-path manufacturing — October 25, 2026
 
 Implemented and deployed checkbox, default off, only eligible for complete single-
@@ -92,7 +113,7 @@ process IDs, addresses and settings before maintenance.
 - Fusion authenticated queue pickup, progress, cancellation/lease loss handling,
   exact placement/stock/WCS validation, supported BRep recognition, toolpaths,
   split posted files, run instructions and F3D export.
-- Completed-job 2D NC preview with file switching, travel toggle, zoom, pan, fit.
+- Completed-job 3D toolpath viewer: stock/parts/paths, playback, pause stops, readout, time estimate.
 - Checkbox-confirmed removal; active/dependent source protection. Only local-test
   deletion is enabled for all users; no shared login/admin roles yet.
 
@@ -102,7 +123,8 @@ Eleven JavaScript check scripts, ten Python runner check scripts, TypeScript and
 local/desktop production builds passed for the latest implementation. See
 [verification commands](docs/OPERATIONS.md#verification).
 Live browser checks covered nesting, units/cutters/materials, saving/searching,
-settings, both themes, source viewing, 2D NC preview and confirmed removal.
+settings, both themes, source viewing, 2D NC preview (since replaced by the 3D
+toolpath viewer, checked headlessly) and confirmed removal.
 
 Historical references: `5f15994e-76bc-4ba6-a1f4-186b1e671f9e` (4 mm default),
 `3c06fcb9-33c7-486e-8b54-386c0515ae21` (inside-pocket correction), plus the

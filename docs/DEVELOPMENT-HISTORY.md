@@ -180,3 +180,16 @@ Native Part 48 job 2e014449-3fe7-46c5-8c76-3692b2565d7e produced six outputs.
 Its combined NC had two pauses; all 115,801 cutting XY segments matched the
 individual programs. Physical air testing and F3D reopening remain pending.
 Run the combined file or individual alternatives, never both for the same sheet.
+
+## 11. 3D toolpath viewer
+
+The user asked to replace the 2D NC preview with a full 3D viewer, read from the
+posted NC only, with playback, and only for completed jobs. Rapid limits for time
+estimates were set by the user at 200 ipm X/Y and 100 ipm Z (editable). The NC
+reader keeps Z, line numbers, feeds, BeanCAM section comments and `M0` pauses;
+G19 lead-in arcs and helical bores draw in true 3D; `G53` moves are gaps. Parts
+use a TypeScript port of the runner's placement math, checked against
+`placement.py`. A real Part 48 one-path output (CRLF, 34,194 segments) read in
+about 0.1 s and estimates about 22 minutes. The STEP viewer now shares the same
+Three.js setup; its hidden-dialog regression still passes.
+

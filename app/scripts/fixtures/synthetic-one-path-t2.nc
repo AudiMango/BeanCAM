@@ -1,0 +1,71 @@
+(sheet-1-one-path-t2)
+(Synthetic test program in the BeanCAM grblHAL one-path format; not team CAD.)
+(T2  D=4 CR=0 - ZMIN=-6.35 - flat end mill)
+G90 G94
+G17
+G21
+G90 G53 G0 Z0
+
+(BeanCAM_bores)
+T2 M6
+S20000 M3
+G4 P2
+G54
+G0 X20.5 Y20
+Z15
+Z2
+G1 Z0 F300
+G3 X20.5 Y20 Z-3.175 I-0.5 J0
+X20.5 Y20 Z-6.35 I-0.5 J0
+X20.5 Y20 I-0.5 J0
+G0 Z15
+(BEANCAM PAUSE AFTER bores)
+G90 G53 G0 Z0
+M5
+G90 G53 G0 X0 Y0
+(INSTALL SCREWS - resume when clear)
+M0
+G90 G21 G17 G94 G54
+G90 G53 G0 Z0
+G0 X20.5 Y20
+S20000 M3
+G4 P2
+
+(BeanCAM_pocket-roughing_f0001)
+G17
+G90 G0 X30 Y25
+Z15
+Z2
+G1 Z0.4 F540
+G19 G3 Y25.4 Z0 J0.4 K0
+G1 Z-2 F125
+X40 F540
+Y30
+X30
+Y25.4
+G0 Z15
+(BEANCAM PAUSE AFTER pocket-roughing)
+G90 G53 G0 Z0
+M5
+(CHECK OPERATION - resume when clear)
+M0
+G90 G21 G17 G94 G54
+G90 G53 G0 Z0
+G0 X30 Y25.4
+S20000 M3
+G4 P2
+
+(BeanCAM_outside-contours_f0001)
+G17
+G90 G0 X8 Y8
+Z15
+Z1
+G1 Z-6.35 F125
+X52 F540
+Y42
+X8
+Y8
+G0 Z15
+G90 G53 G0 Z0
+M5
+M30

@@ -58,7 +58,7 @@ manufacturing-completion tracking and direct CNC/router control.
 1. Select/upload STEP parts and quantities.
 2. Enter stock dimensions/material and cutter strategy.
 3. Create CAM automatically nests and submits a validated frozen arrangement.
-4. Follow processing, preview posted NC in 2D, download F3D/NC/run instructions.
+4. Follow processing, review posted NC in the 3D toolpath viewer, download F3D/NC/run instructions.
 
 Manual arrangement editing is optional. Machine/template/post/tool configuration
 is reusable, not a required manual step for every job. Nest actual projected
@@ -66,9 +66,16 @@ silhouettes, reserve enclosed holes, allow configured rotations and extra sheets
 Nesting is heuristic, not guaranteed optimal.
 
 Light mode is required; dark mode follows the BeanParts reference. Keep the UI
-compact and nontechnical. **CAM path preview stays 2D only**: file selection,
-travel toggle, pan, zoom and fit. No requested playback, stock removal or collision
-simulation. The separate source STEP viewer may remain 3D.
+compact and nontechnical.
+
+**Toolpath viewer (user decision, October 26, 2026; supersedes the earlier
+"CAM path preview stays 2D only" decision):** completed jobs open a 3D viewer
+built from the posted NC files only (no runner changes, no local NC upload).
+It shows stock, the frozen part placements and tool-centre paths coloured by
+stage, with playback, per-file toggles, pause markers and a G-code readout.
+Time estimates assume user-provided rapid limits of 200 ipm X/Y and 100 ipm Z,
+editable in Machine settings; acceleration is ignored. One window for now; a
+full page may be tried later. Still no stock-removal or collision simulation.
 
 ## Machining decisions to preserve
 

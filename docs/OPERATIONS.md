@@ -150,7 +150,8 @@ npm run build
 
 | Check | Coverage / prerequisites |
 |---|---|
-| `npm test` | Eleven JS test scripts; layouts, API/queue, readiness, library/profiles, recipe/output evidence, runner link, NC preview, removal; temporary stores for route tests |
+| `npm test` | Twelve JS test scripts; layouts, API/queue, readiness, library/profiles, recipe/output evidence, runner link, NC toolpath reader, toolpath viewer data/placement parity, removal; temporary stores for route tests |
+| `BEANCAM_SAMPLE_NC=<file> node scripts/test-nc-toolpath.cjs` | Optional: also reads a real local NC output (never commit real outputs; only synthetic fixtures in `scripts/fixtures/` are tracked) |
 | `npm run test:runner` | Ten Python scripts; placement, stock/WCS, XML profiles, output grouping, feature fit/adapter, Bore, pockets, event/cancellation/document cleanup; no live Autodesk kernel |
 | `node scripts/test-upload.cjs` | Optional real STEP atomic upload test; ignored `data/test-parts/1833-26-P-4001.step` required; isolated temp DB |
 | `node scripts/test-real-layout.cjs` | Optional three copies per saved source; reads local `data/beancam.sqlite` |
