@@ -2,8 +2,9 @@
 
 BeanCAM prepares flat STEP plates for Team 1833's CNC router. A Next.js web app
 stores parts, arrangements and CAM jobs; a separate Autodesk Fusion desktop add-in
-generates editable F3D archives and posted NC files. The accepted CAM preview is
-2D only. BeanCAM currently runs independently of BeanParts.
+generates editable F3D archives and posted NC files. Completed jobs open in a 3D
+toolpath viewer with playback, read from the posted NC. BeanCAM currently runs
+independently of BeanParts.
 
 **Start here if you are the BeanParts integration agent:**
 

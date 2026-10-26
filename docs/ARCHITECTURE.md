@@ -31,7 +31,8 @@ or BeanParts runtime is required for the standalone app.
 | App coordinator | `app/src/components/BeanCAM.tsx` | Selection, stock, setup state, API fetches, polling, screens |
 | Arrangement | `ArrangementEditor.tsx`, `LayoutPreview.tsx` | Manual editor/history and static sheet layout |
 | Source viewing | `StepViewer.tsx`, `CadScene.tsx`, `lib/cad-thumbnail.ts` | Lazy Three.js viewer and non-WebGL thumbnails |
-| CAM viewing/removal | `CAMPreview.tsx`, `RemoveDialog.tsx`, `JobProgress.tsx` | 2D posted NC, confirmation and job progress |
+| Shared 3D setup | `lib/three-stage.ts` | Renderer, lights, Z-up camera, orbit controls, fit/zoom/views, disposal for both viewers |
+| CAM viewing/removal | `ToolpathViewer.tsx`, `RemoveDialog.tsx`, `JobProgress.tsx` | 3D posted-NC toolpath viewer with playback, confirmation and job progress |
 | Profile/settings UI | `ProfileEditor.tsx`, `ToolLibraryPanel.tsx` | Editable profiles and original-library references |
 | Geometry/layout | `lib/domain.ts`, `shapes.ts`, `layout.ts`, `nesting.ts` | Projected dimensions, validation, spacing, placements, heuristic search |
 | Nest worker bridge | `lib/nest-client.ts`, `workers/nesting.ts` | Background browser nesting/cancellation |
@@ -39,7 +40,8 @@ or BeanParts runtime is required for the standalone app.
 | Persistence | `lib/store.ts`, `profile-store.ts`, `job-progress.ts` | SQLite, profiles, templates and progress metadata |
 | Machining contracts | `lib/cam-profiles.ts`, `plate-recipe.ts`, `job-artifacts.ts` | Resolve/freeze recipe, candidates, output validation |
 | UI preflight | `lib/cam-readiness.ts` | Actionable selection/stock/config checks |
-| NC parser | `lib/nc-preview.ts` | Normalize posted moves to 2D mm segments; reject unsupported modes |
+| NC reader | `lib/nc-toolpath.ts`, `workers/nc-toolpath.ts`, `lib/toolpath-client.ts` | Posted moves → 3D mm segments with kinds, lines, sections, pauses and time estimates; rejects unsupported modes; runs in a worker |
+| Toolpath viewer logic | `lib/toolpath-timeline.ts`, `lib/toolpath-scene.ts`, `lib/placement.ts`, `lib/rapid-rates.ts` | Sheet/program grouping, timeline, Three.js scene, runner-matching placement, rapid-limit setting |
 | HTTP handlers | `app/src/app/api/*/route.ts` | [API reference](API-AND-DATA.md) |
 | Fusion entry/event loop | `app/fusion/BeanCAM/BeanCAM.py` | Poll, claim, heartbeat, dispatch to Fusion thread, export/report |
 | Fusion helpers | `placement.py`, `profiles.py`, `output.py`, `feature_fit.py`, `feature_adapter.py`, `bore_recognition.py`, `pocket_recognition.py` in add-in folder | Placement, temporary XML patching, grouping, recognition and cutter fit |
@@ -61,7 +63,7 @@ Exact direct versions in `app/package.json`; transitive graph in `app/pnpm-lock.
 | React / React DOM | 19.1.0 | UI |
 | TypeScript | 5.8.3 | Strict application typecheck |
 | `occt-import-js` | 0.0.23 | Local STEP parsing / WASM in worker |
-| `three` | 0.186.1 | Source STEP viewer; CAM preview itself uses Canvas2D |
+| `three` | 0.186.1 | Source STEP viewer and 3D toolpath viewer |
 | `fflate` | 0.8.3 | ZIP tool-library decoding in `lib/tool-library.ts` |
 | Python 3 | Local test/packaging interpreter | Pure/SDK-shaped runner checks and ZIP tooling |
 | Autodesk Fusion | Installed desktop with Design/CAM APIs | Actual CAD, feature checks, toolpaths, post/export |
@@ -100,8 +102,8 @@ and validate any Autodesk API migration separately.
 9. Generate toolpaths and validate operations. Export editable F3D, split NC groups
    and run-order JSON. Backend checks coverage/order/tool evidence/exact file set
    before inserting artifacts and publishing `complete` in one transaction.
-10. UI downloads published outputs; the 2D preview reads posted NC against frozen
-    layout geometry. User edits to profiles later do not change old job snapshots.
+10. UI downloads published outputs; the 3D toolpath viewer reads posted NC against
+    frozen layout geometry and placements. User edits to profiles later do not change old job snapshots.
 
 Fusion Design geometry/placement conversions use cm internally; stored/browser
 geometry and tool values use mm. WCS matrix translation behavior required a

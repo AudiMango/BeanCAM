@@ -1,7 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { createStage } from '../lib/three-stage';
 import {
   formatMeasurement,
   type CadMesh,
@@ -35,20 +35,7 @@ export default function CadScene({
   useEffect(() => {
     if (!host.current) return;
     const container = host.current;
-    let renderer: THREE.WebGLRenderer;
-    try {
-      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
-    } catch {
-      setError('3D graphics are unavailable in this browser. Download the STEP to view it in CAD.');
-      return;
-    }
-    renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-    renderer.setClearColor(0x111718, 0);
-    renderer.domElement.setAttribute('aria-label', 'Interactive 3D CAD model');
-    renderer.domElement.setAttribute('role', 'img');
-    container.appendChild(renderer.domElement);
-    const scene = new THREE.Scene(),
-      model = new THREE.Group();
+    const model = new THREE.Group();
     const surfaces: THREE.Mesh[] = [],
       edges: THREE.LineSegments[] = [];
     type Pick = {
@@ -58,7 +45,6 @@ export default function CadScene({
     };
     let selected: Pick | undefined, hovered: Pick | undefined;
     setSelection(undefined);
-    scene.add(model);
     for (const item of meshes) {
       const geometry = new THREE.BufferGeometry();
       geometry.setAttribute('position', new THREE.Float32BufferAttribute(item.positions, 3));
@@ -104,26 +90,22 @@ export default function CadScene({
       center = box.getCenter(new THREE.Vector3()),
       radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 0.001);
     model.position.sub(center);
-    scene.add(new THREE.HemisphereLight(0xe6ffff, 0x314143, 2.8));
-    const light = new THREE.DirectionalLight(0xffffff, 3);
-    light.position.set(2, 3, 5);
-    scene.add(light);
-    const fill = new THREE.DirectionalLight(0x74cbc4, 1.4);
-    fill.position.set(-3, -1, 1);
-    scene.add(fill);
-    const camera = perspective
-      ? new THREE.PerspectiveCamera(35, 1, radius / 1000, radius * 100)
-      : new THREE.OrthographicCamera(-radius, radius, radius, -radius, radius / 1000, radius * 100);
-    camera.up.set(0, 0, 1);
-    const controls = new OrbitControls(camera, renderer.domElement);
-    controls.enableDamping = false;
-    controls.minDistance = radius * 0.05;
-    controls.maxDistance = radius * 30;
-    controls.minZoom = 0.1;
-    controls.maxZoom = 30;
-    controls.screenSpacePanning = true;
-    const render = () => renderer.render(scene, camera);
-    // Highlight only the selected B-rep face/edge, never a display triangle.
+    const stage = createStage(container, {
+      radius,
+      perspective,
+      view: top ? 'top' : 'iso',
+      label: 'Interactive 3D CAD model',
+      onLost: () =>
+        setError('3D graphics were interrupted. Close and reopen the preview, or download the STEP.'),
+    });
+    if (!stage) {
+      setError('3D graphics are unavailable in this browser. Download the STEP to view it in CAD.');
+      return;
+    }
+    const { renderer, render } = stage,
+      camera = stage.camera();
+    stage.scene.add(model);
+    render();
     const highlights = new THREE.Group();
     model.add(highlights);
     const paint = () => {
@@ -175,19 +157,10 @@ export default function CadScene({
     const ray = new THREE.Raycaster();
     const pickAt = (event: PointerEvent): Pick | undefined => {
       const rect = renderer.domElement.getBoundingClientRect();
-      const pointer = new THREE.Vector2(
-        ((event.clientX - rect.left) / rect.width) * 2 - 1,
-        (-(event.clientY - rect.top) / rect.height) * 2 + 1,
-      );
+      const pointer = stage.pointer(event);
       ray.setFromCamera(pointer, camera);
       const surface = ray.intersectObjects(surfaces, false)[0];
-      const perPixel =
-        camera instanceof THREE.OrthographicCamera
-          ? (camera.top - camera.bottom) / camera.zoom / rect.height
-          : (2 *
-              camera.position.distanceTo(controls.target) *
-              Math.tan(THREE.MathUtils.degToRad(camera.fov / 2))) /
-            rect.height;
+      const perPixel = stage.perPixel();
       const tolerance = event.pointerType === 'touch' ? 12 : 8;
       ray.params.Line.threshold = perPixel * tolerance;
       const screenDistance = (point: THREE.Vector3) => {
@@ -284,92 +257,14 @@ export default function CadScene({
       renderer.domElement.style.cursor = '';
       paint();
     };
-    renderer.domElement.addEventListener('pointerdown', pointerDown);
-    renderer.domElement.addEventListener('pointermove', pointerMove);
-    renderer.domElement.addEventListener('pointerup', pointerUp);
-    renderer.domElement.addEventListener('pointercancel', pointerCancel);
-    renderer.domElement.addEventListener('pointerleave', pointerLeave);
-    let fitted = false;
-    const resize = () => {
-      const width = container.clientWidth,
-        height = container.clientHeight,
-        aspect = width / Math.max(height, 1);
-      if (width <= 0 || height <= 0) return;
-      renderer.setSize(width, height);
-      if (camera instanceof THREE.PerspectiveCamera) camera.aspect = aspect;
-      else {
-        camera.left = -radius * 1.2 * Math.max(aspect, 1);
-        camera.right = -camera.left;
-        camera.top = radius * 1.2 * Math.max(1 / aspect, 1);
-        camera.bottom = -camera.top;
-      }
-      camera.updateProjectionMatrix();
-      if (!fitted) fit();
-      render();
-    };
-    const fit = () => {
-      if (container.clientWidth <= 0 || container.clientHeight <= 0) return;
-      fitted = true;
-      const aspect = container.clientWidth / container.clientHeight;
-      const distance = (radius * 4.2) / Math.min(aspect, 1);
-      camera.position.copy(
-        new THREE.Vector3(...((top ? [0, -0.00001, 1] : [1, -1, 0.85]) as [number, number, number]))
-          .normalize()
-          .multiplyScalar(distance),
-      );
-      camera.zoom = 1;
-      controls.target.set(0, 0, 0);
-      camera.lookAt(0, 0, 0);
-      camera.updateProjectionMatrix();
-      controls.update();
-      render();
-    };
-    actions.current = {
-      fit,
-      clear,
-      zoom: (factor) => {
-        if (camera instanceof THREE.OrthographicCamera) {
-          camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, 0.1, 30);
-          camera.updateProjectionMatrix();
-        } else {
-          const delta = camera.position.clone().sub(controls.target);
-          delta.multiplyScalar(1 / factor);
-          delta.clampLength(radius * 0.05, radius * 30);
-          camera.position.copy(controls.target).add(delta);
-        }
-        controls.update();
-        render();
-      },
-    };
-    controls.addEventListener('change', render);
-    const observer = new ResizeObserver(resize);
-    observer.observe(container);
-    resize();
-    fit();
-    const lost = (event: Event) => {
-      event.preventDefault();
-      setError('3D graphics were interrupted. Close and reopen the preview, or download the STEP.');
-    };
-    renderer.domElement.addEventListener('webglcontextlost', lost);
+    stage.listen('pointerdown', pointerDown);
+    stage.listen('pointermove', pointerMove);
+    stage.listen('pointerup', pointerUp);
+    stage.listen('pointercancel', pointerCancel);
+    stage.listen('pointerleave', pointerLeave);
+    actions.current = { fit: stage.fit, clear, zoom: stage.zoom };
     return () => {
-      observer.disconnect();
-      controls.dispose();
-      model.traverse((object) => {
-        if (object instanceof THREE.Mesh || object instanceof THREE.LineSegments) {
-          object.geometry.dispose();
-          const materials = Array.isArray(object.material) ? object.material : [object.material];
-          materials.forEach((m) => m.dispose());
-        }
-      });
-      renderer.dispose();
-      renderer.forceContextLoss();
-      renderer.domElement.removeEventListener('webglcontextlost', lost);
-      renderer.domElement.removeEventListener('pointerdown', pointerDown);
-      renderer.domElement.removeEventListener('pointermove', pointerMove);
-      renderer.domElement.removeEventListener('pointerup', pointerUp);
-      renderer.domElement.removeEventListener('pointercancel', pointerCancel);
-      renderer.domElement.removeEventListener('pointerleave', pointerLeave);
-      renderer.domElement.remove();
+      stage.dispose();
       actions.current = undefined;
     };
   }, [meshes, perspective, top]);

@@ -16,6 +16,8 @@ local-services/data/
 *.f3d
 *.f3z
 *.nc
+# Synthetic NC test fixtures only; real outputs stay local.
+!app/scripts/fixtures/*.nc
 *.zip
 # Separate upstream reference checkouts; local changes are saved as patches.
 /Website/

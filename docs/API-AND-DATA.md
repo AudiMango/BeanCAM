@@ -29,17 +29,18 @@ Consumers must check status and read the error body; do not assume uniform REST 
 | `POST /api/workspace` multipart | Repeated `files` fields, 1–30 STEP files | Parse then atomically save source records; `{ok:true}` |
 | Same, JSON | `{action:"save",name,setup}` | New saved setup UUID, included names/quantities frozen; `{ok:true}` (ID not returned) |
 | Same, JSON | `{action:"samples"}` | Load missing named local `data/test-parts/*.step` fixtures; dev convenience |
-| `GET /api/processing` | None | Jobs, complete-job artifact metadata, runner availability, settings, profiles, template sources, tool libraries/overrides and default post |
+| `GET /api/processing` | None | Jobs, complete-job artifact metadata, runner availability, settings, profiles, template sources, tool libraries/overrides, default post and `rapidRates` |
 | Same | `?download=<artifact-id>` | Complete-job artifact bytes and attachment filename |
 | Same | `?part=<part-id>` | Original STEP bytes and attachment filename |
 | `POST /api/processing` multipart | `kind=post|template|tools`, `file` | Save versioned original asset; `{ok:true}` |
 | Same, JSON | `{action:"settings",stock,machining}` | Reusable machining selection and clearance subset; `{ok:true}` |
 | Same, JSON | `{action:"tool-numbers",library,numbers}` | Unique integer number overrides for imported 4/5/6 mm references |
+| Same, JSON | `{action:"rapid-rates",rapid:{xy,z}}` | Viewer-only rapid limits, mm/min, 60–100000; settings key `rapid-rates`; default `{xy:5080,z:2540}` (200/100 ipm); never changes posted NC |
 | Same, JSON | `{action:"generate",name,setup}` | Validate/freeze/enqueue; `{id:<job UUID>}` |
 | Same, JSON | `{action:"cancel",id}` | Queued/running → cancelled, invalidate claim token |
 | `GET /api/profiles` | None | `{profiles,sources}` |
 | `POST /api/profiles` | Full profiles object incl. current `revision` | Validate, revision-CAS save; `{profiles}` with incremented revision |
-| `GET /api/preview` | `?job=<complete-job-id>` | `{name,stock:{w,h,t},placed,parts:[{id,name,w,h,path}],files:[{id,name}]}`; NC metadata only |
+| `GET /api/preview` | `?job=<complete-job-id>` | `{name,stock:{w,h,t,material},placed,placements:[{id,part,sheet,matrix}],parts:[{id,name,w,h,t,path,available,triangles?}],tools:[{number,name,diameter,fluteLength,overallLength,shaftDiameter}],rapidRates,files:[{id,name,kind}]}`; `matrix` is row-major STEP-world mm → NC work mm (lower-left stock top); `triangles` only for parts no longer in the library; files are NC and run-order JSON only |
 | `POST /api/remove` | `{kind:"job"|"setup"|"part",id,confirmed:true}` | Transactional explicit removal; `{ok:true}` |
 | `POST /api/runner` | Runner protocol below | Claim/heartbeat/progress/fail/complete |
 
@@ -158,8 +159,9 @@ keep working after source removal. No configuration-asset deletion API exists.
 Limits: source file ≤20 MB, 30 files/batch; CAD worker timeout 30 seconds and 500,000
 triangles. Configuration assets ≤5 MB; profile POST ≤1 MB text; result file base64
 text ≤100 MiB, manifest base64 ≤8 MiB. These are implementation checks, not total
-HTTP/body memory limits or a production upload strategy. NC preview caps 2 million
-segments and 200,000 segments per arc, and stops on unsupported modes/expressions.
+HTTP/body memory limits or a production upload strategy. The toolpath viewer caps
+3 million segments per file and 200,000 segments per arc, and stops on unsupported
+modes/expressions.
 
 ### October 25 unit/depth update
 
@@ -198,5 +200,6 @@ machineHome:{x:0,y:0,z:0}}`. Backend rejects unexpected/missing combined files,
 mixed tools, mismatched plans, stops/homes/order or missing restart/return evidence.
 Combined source is generated through one native Fusion post over ordered operations,
 not by concatenating NC programs. Never run both the combined and individual
-alternatives for the same sheet. The 2D viewer lists both; machine-coordinate
-parking moves remain hidden with its existing warning.
+alternatives for the same sheet. The toolpath viewer shows one set at a time
+(one-path by default, switchable to individual files); machine-coordinate parking
+moves are gaps with a warning.
