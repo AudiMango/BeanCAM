@@ -270,7 +270,7 @@ export default function CadScene({
   }, [meshes, perspective, top]);
   return (
     <>
-      <div className="cad-canvas" ref={host} />
+      <div className="cad-canvas" ref={host} title="Drag to rotate · Right-drag to pan · Scroll to zoom" />
       <div className="cad-view-controls">
         <button onClick={() => actions.current?.fit()}>Fit</button>
         <button onClick={() => setTop(!top)}>{top ? 'Isometric' : 'Top'}</button>
@@ -290,10 +290,6 @@ export default function CadScene({
           <span>Y ↖ &nbsp; X ↗</span>
         </div>
       )}
-      <div className={`cad-help ${measuring ? 'cad-measuring-help' : ''}`}>
-        Drag to rotate · Right-drag to pan · Scroll to zoom
-        <span>Touch: drag to rotate · Two fingers to pan / zoom</span>
-      </div>
       {measuring && (
         <div
           className="cad-measurement"

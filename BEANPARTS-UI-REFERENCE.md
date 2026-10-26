@@ -6,6 +6,8 @@ Reviewed October 23, 2026 from the running BEANParts 0.13.1-alpha.1 app at http:
 
 BeanCAM should feel like another BEAN tool: compact, practical, and focused on the current task. Reuse BeanParts' visual hierarchy, controls, spacing, and interaction patterns while keeping BeanCAM independently testable.
 
+**No slogans, filler text or subtitles (user rule, October 26, 2026).** Let the UX speak for itself. On-screen text is limited to labels, headings, values, status, actionable errors, short empty states and what a destructive action removes. No taglines, eyebrow captions, page subtitles, explanatory paragraphs, disclaimers or on-screen mouse/keyboard hints; put optional explanations in tooltips (`title`) and keep keyboard instructions available to screen readers only. This rule overrides any helper-text or explanation suggestions below.
+
 **Light mode is required for BeanCAM.** The inspected BeanParts screen was dark. The light palette below is a proposed adaptation, not a claim about an inspected BeanParts light theme. Do not make dark mode the only usable appearance. A theme toggle and persistence of the chosen appearance are recommended if both themes are offered.
 
 ## Observed page structure
@@ -67,7 +69,7 @@ Validate contrast, hover, focus, disabled and selected states when implementing.
 - Status badges: small tinted rectangles with a dot and readable status text. The inspected table shows blue Ready to make, green Fulfilled and amber Needs review badges. BeanCAM should use generation/geometry states instead of manufacturing completion states.
 - Part rows: checkbox at left, square 3D thumbnail, bold identifier, supporting material text, status, quantities and actions at right. Optional subsystem metadata appears in a small outlined pill.
 - Quantities: a prominent number with a muted denominator and slim progress bar. Adapt the visual pattern to generation progress only when actual progress is available; do not invent percentages.
-- Forms: visible labels above bordered inputs, appropriate numeric controls, short helper text, and section grouping.
+- Forms: visible labels above bordered inputs, appropriate numeric controls, and section grouping. No helper text beyond validation errors.
 - Tabs: compact horizontal labels, counts where helpful, and a clear selected state. Detail dialogs use an understated active underline.
 - Selection: row checkboxes, header checkbox and Select all support batch operations. BeanCAM can reuse this for selecting inputs or saved jobs without inheriting unrelated lifecycle controls.
 
@@ -111,7 +113,7 @@ Keep a single main creation page. At desktop widths, use a broad parts section w
 | Primary action | Create CAM. Show why it is unavailable when required inputs are missing, parsing has not finished, or validation fails. Prevent duplicate submission while the request is being accepted. |
 | Secondary action | Save setup, with clear saved/saving/unsaved/error feedback. Keep draft input intact if a save or submission fails. |
 
-When the runner is offline, explain that submitted requests wait for a processing computer. An offline runner is different from invalid input or missing configuration. Do not imply the user's own computer must run Fusion; Fusion runs on the processing computer.
+When the runner is offline, show it in the runner status badge; submitted requests wait in the queue. An offline runner is different from invalid input or missing configuration. Do not imply the user's own computer must run Fusion; Fusion runs on the processing computer.
 
 ### Generation detail and results
 
@@ -119,7 +121,7 @@ Use a compact summary header with setup name, status, stock and input count. Bel
 
 | Situation | UI response |
 | --- | --- |
-| Waiting for runner | Queued badge plus a plain-language explanation; preserve the saved request. |
+| Waiting for runner | Queued badge and queue position; preserve the saved request. |
 | Active processing | Current stage and last meaningful update; use an indeterminate indicator unless measurable progress is available. |
 | Layout cannot fit | Explain the affected inputs and stock; offer return to setup to adjust quantities/stock/settings. Do not silently drop parts. |
 | Geometry unsupported | Identify the file and reason when known; preserve valid files and allow replacement of the affected input. |
