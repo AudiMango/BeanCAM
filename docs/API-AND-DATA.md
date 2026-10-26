@@ -40,9 +40,14 @@ Consumers must check status and read the error body; do not assume uniform REST 
 | Same, JSON | `{action:"cancel",id}` | Queued/running → cancelled, invalidate claim token |
 | `GET /api/profiles` | None | `{profiles,sources}` |
 | `POST /api/profiles` | Full profiles object incl. current `revision` | Validate, revision-CAS save; `{profiles}` with incremented revision |
-| `GET /api/preview` | `?job=<complete-job-id>` | `{name,stock:{w,h,t,material},placed,placements:[{id,part,sheet,matrix}],parts:[{id,name,w,h,t,path,available,triangles?}],tools:[{number,name,diameter,fluteLength,overallLength,shaftDiameter}],rapidRates,files:[{id,name,kind}]}`; `matrix` is row-major STEP-world mm → NC work mm (lower-left stock top); `triangles` only for parts no longer in the library; files are NC and run-order JSON only |
+| `GET /api/preview` | `?job=<complete-job-id>` | `checks:[string]` lists outside contours whose tool centre runs over a part (older jobs); `{name,stock:{w,h,t,material},placed,placements:[{id,part,sheet,matrix}],parts:[{id,name,w,h,t,path,available,triangles?}],tools:[{number,name,diameter,fluteLength,overallLength,shaftDiameter}],rapidRates,files:[{id,name,kind}]}`; `matrix` is row-major STEP-world mm → NC work mm (lower-left stock top); `triangles` only for parts no longer in the library; files are NC and run-order JSON only |
 | `POST /api/remove` | `{kind:"job"|"setup"|"part",id,confirmed:true}` | Transactional explicit removal; `{ok:true}` |
 | `POST /api/runner` | Runner protocol below | Claim/heartbeat/progress/fail/complete |
+
+Runner `complete` is also rejected when any posted outside-contour program (stage
+file or one-path outside section) moves the tool centre over a part's frozen
+silhouette below the stock top: the contour is on the wrong side. See
+`lib/side-check.ts`.
 
 Processing GET expires overdue running claims even if no runner is connected.
 Jobs include stage/status/error, creation time, included parts/quantities, progress

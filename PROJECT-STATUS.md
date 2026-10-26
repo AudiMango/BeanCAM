@@ -3,6 +3,28 @@
 Updated October 26, 2026. This current checkpoint supersedes older host/status
 claims below; dated sections retain their original verification scope.
 
+## Outside contour side fix — October 26, 2026 (needs native verification)
+
+Root cause of outside contours sometimes cutting inside the part: the runner
+selected the outer loop as a raw edge chain and left the side to the chain
+direction (template compensation is `left`), which depends on stored STEP edge
+directions and reverses for feature-up flipped plates. The October 25 Part 48
+one-path sample (`sheet-1-one-path-t2.nc`) is affected: do not run it.
+
+Changes (cloud workspace; Python/SDK-shaped and JS tests pass, build passes):
+outside contours and through-cutout finishing now use native-sketch selections
+with explicit `AlwaysOutsideSideType` / `AlwaysInsideSideType`, outer-loop type
+and readback. Completion is rejected when a posted outside contour puts the tool
+centre over a part (`lib/side-check.ts`); the toolpath viewer shows
+"Do not run this output" for older affected jobs.
+
+Not yet done: reload the updated add-in in Fusion and generate a part that
+previously failed, plus a feature-up flipped part, confirming the outside side and
+the server check natively. `AlwaysOutsideSideType` is assumed from the existing
+`AlwaysInsideSideType` usage. This changes checkpoint-listed files, so
+`verify-source-checkpoint.py` now reports mismatches against the 19:35 checkpoint
+until a new verified checkpoint is recorded.
+
 ## Source checkpoint — October 26, 2026, 19:35 EDT
 
 Checkpoint `beancam-2026-10-26-1935-edt-fusion-verified` packages the current

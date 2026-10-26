@@ -176,7 +176,7 @@ def pocket_sketch(edges,name):
     for edge in edges:
         projected=sketch.project(edge)
         if not projected or projected.count==0:raise GeometryReview('Cannot project exact pocket boundary')
-    if sketch.profiles.count!=1:raise GeometryReview('Pocket sketch must contain exactly one closed region')
+    if sketch.profiles.count!=1:raise GeometryReview('Boundary sketch must contain exactly one closed region')
     sketch.isVisible=False
     return sketch
 
@@ -184,12 +184,15 @@ def apply_feature(operation,stage,feature):
     value=operation.parameters.itemByName('pockets' if stage=='pocket-roughing' else 'contours').value
     chains=value.getCurveSelections();chains.clear()
     kind,geometry=feature['selection']
-    if kind=='pocket-sketch':
+    if kind in ('pocket-sketch','contour-sketch'):
+        # A projected sketch accepts an explicit inside/outside side, unlike a
+        # raw edge chain whose side follows its (arbitrary) direction.
         geometry=[pocket_sketch(geometry,operation.name)]
         selection=chains.createNewSketchSelection()
-        stock=operation.parameters.itemByName('useStockContours')
-        if not stock:raise GeometryReview('Adaptive source lacks stock-contour control')
-        stock.expression='false'
+        if kind=='pocket-sketch':
+            stock=operation.parameters.itemByName('useStockContours')
+            if not stock:raise GeometryReview('Adaptive source lacks stock-contour control')
+            stock.expression='false'
     else:
         selection=chains.createNewPocketSelection() if kind=='pocket' else chains.createNewFaceContourSelection() if kind=='face' else chains.createNewChainSelection()
     for key,item in feature['props'].items():
@@ -199,10 +202,15 @@ def apply_feature(operation,stage,feature):
     value.applyCurveSelections(chains)
     if selection.hasError:raise GeometryReview('Cannot apply explicit feature geometry: '+selection.error)
     if feature.get('automatic'):
-        if kind=='pocket-sketch':
+        if kind in ('pocket-sketch','contour-sketch'):
             retained=value.getCurveSelections()
-            if retained.count!=1 or retained.item(0).sideType!=adsk.cam.SideTypes.AlwaysInsideSideType:
-                raise GeometryReview('Fusion did not retain explicit inside-pocket selection')
+            expected=feature['props']['sideType']
+            side='outside' if expected==adsk.cam.SideTypes.AlwaysOutsideSideType else 'inside'
+            if retained.count!=1 or retained.item(0).sideType!=expected:
+                raise GeometryReview('Fusion did not retain the explicit %s machining side for %s'%(side,operation.name))
+            loop=feature['props'].get('loopType')
+            if loop is not None and getattr(retained.item(0),'loopType',loop)!=loop:
+                raise GeometryReview('Fusion did not retain the outer-loop selection for '+operation.name)
         if getattr(selection,'isOpen',False):raise GeometryReview('Recognized pocket resolved as an open chain')
         if kind=='chain':
             retained=value.getCurveSelections()

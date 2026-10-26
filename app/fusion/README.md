@@ -46,7 +46,12 @@ Mapped BEAN jobs explicitly recognize supported Bore/pocket/outside geometry.
 Template-only jobs do not automatically gain this behavior.
 
 Supported through-pocket roughing uses explicit closed native-sketch inside
-selection; never regress to ambiguous boss/outside selection. Cutter fit and
+selection; never regress to ambiguous boss/outside selection. Outside contours
+and through-cutout finishing contours likewise use a closed native sketch with an
+explicit `AlwaysOutsideSideType` / `AlwaysInsideSideType` and outer-loop type, read
+back after applying. Never select them as raw edge chains: a chain's side follows
+its stored edge direction (with left compensation), which varies between STEP
+files and reverses when a plate is turned feature-up. Cutter fit and
 reach are validated, unsupported geometry needs review. Bore defaults through
 stock subject to alignment/reach, with no added countersink operation.
 See [decisions](../../PROJECT-CONTEXT.md) for exact defaults and geometry limits.

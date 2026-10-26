@@ -1,6 +1,7 @@
 import {db} from '../../../lib/store';
 import {workMatrix} from '../../../lib/placement';
 import {readRapidRates} from '../../../lib/rapid-rates';
+import {outsideContourIssues,describeSideIssue} from '../../../lib/side-check';
 export const runtime='nodejs';export const dynamic='force-dynamic';
 type Tool={number:number,name:string,diameter:number,fluteLength:number|null,overallLength:number|null,shaftDiameter:number|null};
 /** Frozen layout, placements and output metadata for a completed job's toolpath viewer. */
@@ -18,5 +19,7 @@ export async function GET(req:Request){const d=db();try{
   parts:(s.parts||[]).map((p:any)=>({id:p.id,name:p.name,w:p.geometry.w,h:p.geometry.h,t:p.geometry.t,path:p.geometry.path,available:library.has(p.id),
    ...(library.has(p.id)?{}:{triangles:p.geometry.triangles||[]})})),
   tools:[...tools.values()].sort((a,b)=>a.number-b.number),rapidRates:readRapidRates(d),
-  files:d.prepare("SELECT id,name,kind FROM artifacts WHERE job=? AND kind IN ('nc','instructions') ORDER BY name").all(id)});
+  files:d.prepare("SELECT id,name,kind FROM artifacts WHERE job=? AND kind IN ('nc','instructions') ORDER BY name").all(id),
+  // Older completed jobs predate the publish-time side check.
+  checks:outsideContourIssues(s,(d.prepare("SELECT name,bytes FROM artifacts WHERE job=? AND kind='nc'").all(id) as {name:string,bytes:Uint8Array}[]).map(f=>({name:f.name,text:Buffer.from(f.bytes).toString('utf8')}))).map(describeSideIssue)});
  }finally{d.close()}}

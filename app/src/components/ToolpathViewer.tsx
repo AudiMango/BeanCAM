@@ -11,7 +11,7 @@ import type {StageView} from '../lib/three-stage';
 
 type Tool={number:number,name:string,diameter:number,fluteLength:number|null,overallLength:number|null,shaftDiameter:number|null};
 type Data={name:string,stock:{w:number,h:number,t:number,material:string},placed:Placement[],placements:{id:string,part:string,sheet:number,matrix:number[]}[],
- parts:{id:string,name:string,w:number,h:number,t:number,available:boolean,triangles?:number[][]}[],tools:Tool[],rapidRates:RapidRates,files:OutputFile[]};
+ parts:{id:string,name:string,w:number,h:number,t:number,available:boolean,triangles?:number[][]}[],tools:Tool[],rapidRates:RapidRates,files:OutputFile[],checks?:string[]};
 type Loaded={key:string,entries:{file:ProgramFile,path:Toolpath}[],failures:string[]};
 const speeds=[1,2,5,10,20,50,100,200];
 const stageName=(stage:string)=>stageLabels[stage as PlateStage]||'Other operations';
@@ -131,6 +131,7 @@ export default function ToolpathViewer({job,library,units,close}:{job:string,lib
     </section>
    </div>
    <div className="toolpath-side" role="complementary" aria-label="Toolpath details">
+    {!!data?.checks?.length&&<section className="toolpath-alert" role="alert"><h3>Do not run this output</h3>{data.checks.map(c=><p key={c}>{c}</p>)}</section>}
     <section><h3>Estimated time</h3><p className="toolpath-total">{formatDuration(total)}</p>
      <p>Cutting {formatDuration(totals.cut)} · Rapids {formatDuration(totals.rapid)} · Dwells {formatDuration(totals.dwell)}{totals.pauses?` · ${totals.pauses} pause${totals.pauses>1?'s':''} not timed`:''}</p>
      </section>
