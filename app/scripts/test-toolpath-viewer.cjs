@@ -41,6 +41,13 @@ assert.deepEqual(t.markers.filter(m=>m.kind==='section').map(m=>m.stage),['bores
 assert.equal(formatDuration(1318),'21:58');assert.equal(formatDuration(3725),'1:02:05');
 console.log('PASS: timeline offsets, cross-file screw pause, one-path pauses/sections, locate and pause stops.');
 
+// Viewer framing: machined area (parts + cutting moves), never far rapids or the whole sheet.
+{const {machinedBounds}=require('../src/lib/toolpath-scene.ts');
+ const cut=parseToolpath('G0 X300 Y300 Z50\nG0 X30 Y30 Z5\nG1 Z-6.35 F100\nX60');
+ const b=machinedBounds({parts:[{meshes:box.meshes,matrices:[workMatrix({x:10,y:20,rot:0},g,6.35)]}],extrusions:[{triangles:[[0,0,5,0,0,5]],t:6.35,matrices:[[1,0,0,100,0,1,0,100,0,0,1,-6.35,0,0,0,1]]}],programs:[{file:file('cut'),path:cut,offset:0}]});
+ near(b.min.x,10);near(b.min.y,20);near(b.max.x,105);near(b.max.y,105);near(b.min.z,-6.35,1e-6);assert(b.max.z<=5+1e-6,'rapid retracts are excluded');
+ console.log('PASS: viewer framing covers placed parts, removed-part outlines and cutting moves; rapids and empty stock are excluded.');}
+
 // 4. Preview API and rapid-rate settings.
 (async()=>{const {db}=require('../src/lib/store.ts'),preview=require('../src/app/api/preview/route.ts'),processing=require('../src/app/api/processing/route.ts');
  const d=db(),gone={id:'gone',name:'removed.step',meshes:box.meshes},gGone=geometry(gone);

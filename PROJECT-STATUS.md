@@ -14,6 +14,13 @@ Fusion runner. A supplied completed-job output, `sheet-1-one-path-t2.nc` (T2,
 pauses), reads correctly in the new 3D toolpath viewer. This report does not by
 itself verify F3D reopening, physical machining, or geometry beyond tested parts.
 
+## Toolpath viewer framing — October 26, 2026
+
+The viewer now opens framed on the machined area (placed parts and cutting moves;
+rapid retracts excluded), not the full sheet. **Sheet** frames the whole stock,
+**Fit** returns to the parts, and scroll zoom moves toward the cursor (also in the
+STEP viewer). Checked headlessly on a 48 × 24 in sheet with the Part 48 sample.
+
 ## UI text cleanup — October 26, 2026
 
 Applied the user's rule across the whole UI: removed slogans, eyebrow and numbered

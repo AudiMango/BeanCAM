@@ -99,7 +99,7 @@ export default function ToolpathViewer({job,library,units,close}:{job:string,lib
   <div className="toolpath-body">
    <div className="toolpath-main">
     <div className="toolpath-stage"><div className="toolpath-canvas" ref={host} title="Drag to rotate · Right-drag to pan · Scroll to zoom · Click a path to jump there"/>
-     <div className="cad-view-controls"><button onClick={()=>scene.current?.fit()}>Fit</button><button onClick={()=>setView('top')}>Top</button><button onClick={()=>setView('iso')}>Isometric</button><button onClick={()=>setView('front')}>Front</button><button aria-label="Zoom in" onClick={()=>scene.current?.zoom(1.25)}>+</button><button aria-label="Zoom out" onClick={()=>scene.current?.zoom(0.8)}>−</button></div>
+     <div className="cad-view-controls"><button onClick={()=>scene.current?.fit()} title="Frame the parts being machined">Fit</button><button onClick={()=>scene.current?.fitSheet()} title="Frame the whole stock sheet">Sheet</button><button onClick={()=>setView('top')}>Top</button><button onClick={()=>setView('iso')}>Isometric</button><button onClick={()=>setView('front')}>Front</button><button aria-label="Zoom in" onClick={()=>scene.current?.zoom(1.25)}>+</button><button aria-label="Zoom out" onClick={()=>scene.current?.zoom(0.8)}>−</button></div>
      
      {(status||error||sceneError)&&<p className={`toolpath-status ${error||sceneError?'toolpath-error':''}`} role={error||sceneError?'alert':'status'}>{error||sceneError||status}</p>}
      {notice&&<div className="toolpath-notice" role="status"><strong>Program pause</strong><span>{notice}</span><button onClick={()=>{Notice('');Playing(true)}}>Resume</button></div>}

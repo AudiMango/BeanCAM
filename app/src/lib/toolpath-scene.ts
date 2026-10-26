@@ -13,7 +13,7 @@ export type ToolShape={diameter:number,fluteLength:number,shankDiameter:number,l
 export type ToolpathScene={
  setTime:(t:number)=>void;setVisible:(program:number,visible:boolean)=>void;
  setOptions:(o:{rapids?:boolean,remaining?:boolean,parts?:boolean,stock?:boolean})=>void;
- setTool:(shape:ToolShape|null)=>void;setView:(view:StageView)=>void;fit:()=>void;zoom:(f:number)=>void;dispose:()=>void;
+ setTool:(shape:ToolShape|null)=>void;setView:(view:StageView)=>void;fit:()=>void;fitSheet:()=>void;zoom:(f:number)=>void;dispose:()=>void;
 };
 
 function lineGeometry(attrs:Record<string,THREE.BufferAttribute>){const g=new THREE.BufferGeometry();for(const [k,v] of Object.entries(attrs))g.setAttribute(k,v);return g}
@@ -33,17 +33,29 @@ function extrusion(triangles:number[][],t:number){
  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.computeVertexNormals();return g;
 }
 
+/** Work-coordinate box around placed parts and all non-rapid NC moves. */
+export function machinedBounds(input:{parts:SceneParts,extrusions:SceneExtrusions,programs:Program[]}){
+ const box=new THREE.Box3(),point=new THREE.Vector3(),matrix=new THREE.Matrix4();
+ const corners=(min:number[],max:number[],matrices:number[][])=>{for(const m of matrices){matrix.set(...(m as [number,number,number,number,number,number,number,number,number,number,number,number,number,number,number,number]));for(let i=0;i<8;i++)box.expandByPoint(point.set(i&1?max[0]:min[0],i&2?max[1]:min[1],i&4?max[2]:min[2]).applyMatrix4(matrix))}};
+ for(const part of input.parts)for(const mesh of part.meshes){const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];for(let i=0;i<mesh.positions.length;i++){const k=i%3;min[k]=Math.min(min[k],mesh.positions[i]);max[k]=Math.max(max[k],mesh.positions[i])}if(min.every(Number.isFinite))corners(min,max,part.matrices)}
+ for(const part of input.extrusions){const min=[Infinity,Infinity,0],max=[-Infinity,-Infinity,part.t];for(const t of part.triangles)for(let i=0;i<6;i+=2){min[0]=Math.min(min[0],t[i]);max[0]=Math.max(max[0],t[i]);min[1]=Math.min(min[1],t[i+1]);max[1]=Math.max(max[1],t[i+1])}if(Number.isFinite(min[0]))corners(min,max,part.matrices)}
+ for(const {path} of input.programs)for(let i=0;i<path.segmentCount;i++)if(path.kinds[i]!==MOVE_RAPID)for(const o of [0,3])box.expandByPoint(point.set(path.positions[i*6+o],path.positions[i*6+o+1],path.positions[i*6+o+2]));
+ return box;
+}
+
 /** Imperative Three.js view; returns null when WebGL is unavailable. */
 export function createToolpathScene(container:HTMLElement,input:{stock:{w:number,h:number,t:number},parts:SceneParts,extrusions:SceneExtrusions,programs:Program[],onPick:(time:number)=>void,onLost:()=>void}):ToolpathScene|null{
  const {stock,programs}=input,content=new THREE.Group();
- const bounds=new THREE.Box3(new THREE.Vector3(0,0,-stock.t),new THREE.Vector3(stock.w,stock.h,0));
- for(const p of programs){const b=p.path.bounds;if(b)for(const point of [b.min,b.max])bounds.expandByPoint(new THREE.Vector3(...point))}
- // Tall rapid retracts should not shrink the view of the sheet itself.
- bounds.max.z=Math.min(bounds.max.z,Math.max(stock.w,stock.h)*0.1);
- // Fit the sheet footprint; a full 3D diagonal leaves the plate small on screen.
- const center=bounds.getCenter(new THREE.Vector3()),size=bounds.getSize(new THREE.Vector3()),radius=Math.max(Math.hypot(size.x,size.y)*0.32,Math.max(size.x,size.y)*0.45,size.z*0.6,1);
+ // Frame what is machined (parts and cutting moves), not the whole sheet: the
+ // sheet can be far larger than the parts. "Sheet" in the viewer frames the stock.
+ const sheet=new THREE.Box3(new THREE.Vector3(0,0,-stock.t),new THREE.Vector3(stock.w,stock.h,0));
+ const focus=machinedBounds(input);if(focus.isEmpty())focus.copy(sheet);
+ focus.min.z=Math.max(focus.min.z,-stock.t-1);focus.max.z=Math.min(Math.max(focus.max.z,0),10);
+ const center=focus.getCenter(new THREE.Vector3()),size=focus.getSize(new THREE.Vector3()),radius=Math.max(Math.hypot(size.x,size.y)*0.32,Math.max(size.x,size.y)*0.45*1.08,size.z*0.6,5);
+ const sheetSize=sheet.getSize(new THREE.Vector3()),sheetCenter=sheet.getCenter(new THREE.Vector3()).sub(center);
  content.position.sub(center);
- const stage=createStage(container,{radius,view:'iso',label:'3D toolpath view of posted NC',onLost:input.onLost});
+ const stage=createStage(container,{radius,view:'iso',label:'3D toolpath view of posted NC',onLost:input.onLost,
+  outer:{center:[sheetCenter.x,sheetCenter.y,sheetCenter.z],radius:Math.max(Math.hypot(sheetSize.x,sheetSize.y)*0.32,Math.max(sheetSize.x,sheetSize.y)*0.45,1)}});
  if(!stage)return null;
  stage.scene.add(content);
  // Stock and work origin.
@@ -107,7 +119,7 @@ export function createToolpathScene(container:HTMLElement,input:{stock:{w:number
    if(shape&&shape.diameter>0){const flute=new THREE.CylinderGeometry(shape.diameter/2,shape.diameter/2,shape.fluteLength,32);flute.rotateX(Math.PI/2);flute.translate(0,0,shape.fluteLength/2);tool.add(new THREE.Mesh(flute,toolMaterial));
     const shankLength=Math.max(shape.length-shape.fluteLength,shape.diameter*2),shank=new THREE.CylinderGeometry(shape.shankDiameter/2,shape.shankDiameter/2,shankLength,32);shank.rotateX(Math.PI/2);shank.translate(0,0,shape.fluteLength+shankLength/2);tool.add(new THREE.Mesh(shank,shankMaterial))}
    apply()},
-  setView:view=>stage.setView(view),fit:()=>stage.fit(),zoom:f=>stage.zoom(f),
+  setView:view=>stage.setView(view),fit:()=>stage.fit(),fitSheet:()=>stage.fitOuter(),zoom:f=>stage.zoom(f),
   dispose:()=>{for(const c of tool.children)(c as THREE.Mesh).geometry.dispose();toolMaterial.dispose();shankMaterial.dispose();stage.dispose()},
  };
 }
