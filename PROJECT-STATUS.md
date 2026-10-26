@@ -1,10 +1,35 @@
 # BeanCAM status
 
-Updated October 25, 2026. Real Part 48 Fusion generation now completes Bore,
+Updated October 26, 2026. Real Part 48 Fusion generation now completes Bore,
 internal Adaptive, outside contour, NC and F3D export. The prior Bore-depth and
 external-stock-clearing blockers are resolved for this tested part. Same-tool
 combined output is also verified through native posting; physical machine testing
 and reopening exported F3D remain pending.
+
+## Desktop deployment verified — October 26, 2026
+
+The desktop at http://10.0.0.222:3002 was updated to GitHub revision
+`dafe691ccc3c82e1c40fb06060d7a8b18051b945` (3D viewer and UI text cleanup).
+All 132 tracked source files matched that revision locally; deployed archive
+readback reported no mismatches. The runtime startup manifest was intentionally
+preserved instead of replaced by the repository default.
+
+Local and desktop runs of all twelve JavaScript checks, TypeScript and production
+builds passed. Desktop homepage and processing API returned successfully; Fusion
+reported online. Browser verification opened the retained Part 48 one-path output,
+loaded paths, operation groups, both pause markers and readout, and confirmed
+playback advances and pauses. This older test program estimated 1:04:04; the
+separate approximately 22-minute sample below is a different output.
+
+Source was backed up before deployment. Saved CAD, jobs, artifacts, profiles,
+private environment/configuration and the installed Fusion add-in were preserved.
+No jobs were queued/running at the start; no new Fusion generation or physical
+machine test was performed for this web update.
+
+GitHub subsequently advanced to `7344388869bce6d8f880d267256dc9d417be8cba`,
+including the viewer-framing update below. That newer source has not been
+deployed or verified on the desktop in this checkpoint; do not confuse current
+GitHub main with the deployed `dafe691` revision.
 
 ## User-reported generation status — October 26, 2026
 
@@ -40,8 +65,8 @@ G-code/tool/feed/XYZ readout and an estimated run time. Rapid limits default to
 moves are gaps. Built in a cloud workspace and checked with automated tests plus
 a headless-browser run (light/dark, phone width) on the supplied
 `sheet-1-one-path-t2.nc` (34,194 segments, 4 sections, 2 pauses, about 22 min
-estimated, no console errors). Not yet checked on the desktop host or against
-the router's actual run time; not a collision or material-removal simulation.
+estimated, no console errors). Desktop loading and playback are now checked as recorded above; comparison against
+the router's actual run time remains pending. Not a collision or material-removal simulation.
 
 ## Optional one-path manufacturing — October 25, 2026
 
@@ -135,8 +160,9 @@ process IDs, addresses and settings before maintenance.
 
 ## Verification evidence
 
-Eleven JavaScript check scripts, ten Python runner check scripts, TypeScript and
-local/desktop production builds passed for the latest implementation. See
+Current desktop web verification covers twelve JavaScript scripts, TypeScript and
+local/desktop builds. Ten Python runner checks passed at the preceding runner
+checkpoint; the installed runner was unchanged by this web deployment. See
 [verification commands](docs/OPERATIONS.md#verification).
 Live browser checks covered nesting, units/cutters/materials, saving/searching,
 settings, both themes, source viewing, 2D NC preview (since replaced by the 3D
