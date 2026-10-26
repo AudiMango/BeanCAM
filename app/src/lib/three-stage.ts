@@ -10,6 +10,8 @@ export type Stage = {
   controls: () => OrbitControls;
   render: () => void;
   fit: () => void;
+  /** Frame the optional outer extent (e.g. the whole sheet). */
+  fitOuter: () => void;
   setView: (view: StageView) => void;
   zoom: (factor: number) => void;
   /** World units per CSS pixel at the orbit target; used for pick tolerances. */
@@ -26,6 +28,8 @@ type Options = {
   radius: number;
   perspective?: boolean;
   view?: StageView;
+  /** Larger extent the user can frame or zoom out to (stage coordinates). */
+  outer?: { center: [number, number, number]; radius: number };
   label: string;
   onLost?: () => void;
 };
@@ -44,6 +48,11 @@ export function createStage(container: HTMLElement, options: Options): Stage | n
     return null;
   }
   const radius = Math.max(options.radius, 0.001);
+  const outer = options.outer,
+    reach = Math.max(
+      radius,
+      outer ? Math.hypot(...outer.center) + outer.radius : 0,
+    );
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setClearColor(0x111718, 0);
   renderer.domElement.setAttribute('aria-label', options.label);
@@ -58,14 +67,16 @@ export function createStage(container: HTMLElement, options: Options): Stage | n
   fill.position.set(-3, -1, 1);
   scene.add(fill);
   const camera = options.perspective
-    ? new THREE.PerspectiveCamera(35, 1, radius / 1000, radius * 100)
-    : new THREE.OrthographicCamera(-radius, radius, radius, -radius, radius / 1000, radius * 100);
+    ? new THREE.PerspectiveCamera(35, 1, radius / 1000, reach * 100)
+    : new THREE.OrthographicCamera(-radius, radius, radius, -radius, radius / 1000, reach * 100);
   camera.up.set(0, 0, 1);
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = false;
   controls.minDistance = radius * 0.05;
-  controls.maxDistance = radius * 30;
-  controls.minZoom = 0.1;
+  controls.maxDistance = reach * 30;
+  controls.minZoom = Math.min(0.1, (radius / reach) * 0.3);
+  // Scroll zoom moves toward the cursor so any area can be inspected closely.
+  controls.zoomToCursor = true;
   controls.maxZoom = 60;
   controls.screenSpacePanning = true;
   // Never render into a hidden (zero-size) host: camera fitting needs real size.
@@ -75,21 +86,29 @@ export function createStage(container: HTMLElement, options: Options): Stage | n
   const listeners: [string, EventListener][] = [];
   let fitted = false,
     view: StageView = options.view || 'iso';
-  const fit = () => {
+  let framed: { center: THREE.Vector3; r: number } = { center: new THREE.Vector3(), r: radius };
+  const frame = (center: THREE.Vector3, r: number) => {
+    framed = { center, r };
     if (container.clientWidth <= 0 || container.clientHeight <= 0) return;
     fitted = true;
     const aspect = container.clientWidth / container.clientHeight;
-    const distance = (radius * 4.2) / Math.min(aspect, 1);
+    // Orthographic framing uses zoom; keep the camera outside everything it can show.
+    const distance =
+      ((camera instanceof THREE.PerspectiveCamera ? r : Math.max(r, reach)) * 4.2) /
+      Math.min(aspect, 1);
     camera.position.copy(
-      new THREE.Vector3(...directions[view]).normalize().multiplyScalar(distance),
+      new THREE.Vector3(...directions[view]).normalize().multiplyScalar(distance).add(center),
     );
-    camera.zoom = 1;
-    controls.target.set(0, 0, 0);
-    camera.lookAt(0, 0, 0);
+    camera.zoom = camera instanceof THREE.OrthographicCamera ? radius / r : 1;
+    controls.target.copy(center);
+    camera.lookAt(center);
     camera.updateProjectionMatrix();
     controls.update();
     render();
   };
+  const fit = () => frame(new THREE.Vector3(), radius);
+  const fitOuter = () =>
+    outer ? frame(new THREE.Vector3(...outer.center), Math.max(outer.radius, 0.001)) : fit();
   const resize = () => {
     const width = container.clientWidth,
       height = container.clientHeight,
@@ -104,7 +123,7 @@ export function createStage(container: HTMLElement, options: Options): Stage | n
       camera.bottom = -camera.top;
     }
     camera.updateProjectionMatrix();
-    if (!fitted) fit();
+    if (!fitted) frame(framed.center, framed.r);
     render();
   };
   const listen = ((type: string, handler: EventListener) => {
@@ -127,18 +146,19 @@ export function createStage(container: HTMLElement, options: Options): Stage | n
     controls: () => controls,
     render,
     fit,
+    fitOuter,
     setView: (next) => {
       view = next;
-      fit();
+      frame(framed.center, framed.r);
     },
     zoom: (factor) => {
       if (camera instanceof THREE.OrthographicCamera) {
-        camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, 0.1, 60);
+        camera.zoom = THREE.MathUtils.clamp(camera.zoom * factor, controls.minZoom, 60);
         camera.updateProjectionMatrix();
       } else {
         const delta = camera.position.clone().sub(controls.target);
         delta.multiplyScalar(1 / factor);
-        delta.clampLength(radius * 0.05, radius * 30);
+        delta.clampLength(radius * 0.05, reach * 30);
         camera.position.copy(controls.target).add(delta);
       }
       controls.update();

@@ -40,6 +40,8 @@ Completed setups provide editable F3D, stage/tool NC and run-order JSON. **View
 toolpaths** opens the 3D toolpath viewer (`ToolpathViewer.tsx`), read from the
 posted NC in a background worker (`lib/nc-toolpath.ts`):
 
+- Opens framed on the parts being machined (**Fit**); **Sheet** frames the whole
+  stock. Scroll zoom moves toward the cursor in both 3D viewers.
 - Stock and the job's frozen part placements (same math as the runner's
   `placement.py`; removed source parts fall back to an extruded outline).
 - Tool-centre paths coloured by stage; plunges highlighted, feeds above the stock
