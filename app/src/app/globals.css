@@ -13,3 +13,4 @@ fieldset{border:0;margin:0;padding:0;min-width:0}.editor-toolbar{display:flex;ga
 
 .remove-dialog{width:min(540px,calc(100vw - 32px));max-height:85vh;overflow:auto;border:1px solid var(--line,#bac9c4);border-radius:12px;padding:24px;background:var(--panel,#fff);color:var(--text,#192b26)}
 .remove-dialog::backdrop{background:#0008}.remove-dialog p,.remove-dialog li{overflow-wrap:anywhere}.remove-check{display:flex;align-items:center;gap:10px;margin:20px 0}.remove-check input{width:auto}.remove-actions{display:flex;justify-content:flex-end;gap:12px;margin-top:24px}.danger{background:#a52c32;color:white;border-color:#a52c32}.danger:disabled{opacity:.4}.remove-dialog [role=alert]{color:#bc3038}
+.visually-hidden{position:absolute!important;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}

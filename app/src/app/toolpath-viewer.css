@@ -10,7 +10,6 @@
 .toolpath-canvas canvas{display:block;touch-action:none}
 .toolpath-stage .cad-view-controls{display:flex;flex-wrap:wrap;gap:4px;right:16px}
 .toolpath-stage .cad-view-controls button{background:var(--panel);color:var(--text)}
-.toolpath-stage .cad-help{color:var(--muted)}
 .toolpath-status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;padding:14px 18px;max-width:80%;background:var(--viewer-status);border:1px solid var(--line);border-radius:6px;color:var(--text);text-align:center}
 .toolpath-error{border-color:#c2364b;color:#a1283b}
 html[data-theme=dark] .toolpath-error{color:#f19aa7}
@@ -60,11 +59,9 @@ html[data-theme=dark] .toolpath-notice{background:#3a2c14;color:#f3d8a4;border-c
 .toolpath-legend .legend-light{background:#cfe0dc;border:1px solid var(--line)}
 .toolpath-legend .legend-dashed{height:0;width:14px;border-radius:0;border-top:2px dashed}
 .toolpath-side .checkbox-label{display:flex;gap:6px;align-items:center;margin:4px 0}
-.toolpath-disclaimer{color:var(--muted);font-size:11px}
 @media (max-width:900px){
  .toolpath-viewer{height:auto;overflow:auto}
  .toolpath-body{display:block}
  .toolpath-main{border-right:0}
  .toolpath-stage{height:55vh;flex:none}
- .toolpath-stage .cad-help{display:none}
 }

@@ -68,6 +68,8 @@ Nesting is heuristic, not guaranteed optimal.
 Light mode is required; dark mode follows the BeanParts reference. Keep the UI
 compact and nontechnical.
 
+**No slogans, filler text or subtitles (user rule, October 26, 2026).** Let the UX speak for itself. On-screen text is limited to labels, headings, values, status, actionable errors, short empty states and what a destructive action removes. No taglines, eyebrow captions, page subtitles, explanatory paragraphs, disclaimers or on-screen mouse/keyboard hints; put optional explanations in tooltips (`title`) and keep keyboard instructions available to screen readers only.
+
 **Toolpath viewer (user decision, October 26, 2026; supersedes the earlier
 "CAM path preview stays 2D only" decision):** completed jobs open a 3D viewer
 built from the posted NC files only (no runner changes, no local NC upload).

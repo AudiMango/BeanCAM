@@ -14,6 +14,15 @@ Fusion runner. A supplied completed-job output, `sheet-1-one-path-t2.nc` (T2,
 pauses), reads correctly in the new 3D toolpath viewer. This report does not by
 itself verify F3D reopening, physical machining, or geometry beyond tested parts.
 
+## UI text cleanup — October 26, 2026
+
+Applied the user's rule across the whole UI: removed slogans, eyebrow and numbered
+captions, page subtitles, explanatory paragraphs, disclaimers, duplicate team
+branding, the context row and on-screen mouse/keyboard hints. Option and shortcut
+explanations moved to tooltips; keyboard instructions remain for screen readers.
+Success messages are shortened. Errors, validation banners, statuses, data and
+remove-confirmation consequences are kept. See PROJECT-CONTEXT.md for the rule.
+
 ## 3D toolpath viewer — October 26, 2026
 
 Replaces the 2D NC preview (user decision; see PROJECT-CONTEXT.md). Completed
