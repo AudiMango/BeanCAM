@@ -6,6 +6,18 @@ external-stock-clearing blockers are resolved for this tested part. Same-tool
 combined output is also verified through native posting; physical machine testing
 and reopening exported F3D remain pending.
 
+## User-reported generation status — October 26, 2026
+
+The user reports that BeanCAM now generates CAM consistently through the desktop
+Fusion runner. A supplied completed-job output, `sheet-1-one-path-t2.nc` (T2,
+4 mm, three groups: bores → pocket roughing → outside contours with two M0
+pauses), parses with the existing NC preview reader. This report does not by
+itself verify F3D reopening, physical machining, or geometry beyond tested parts.
+
+Next feature in progress: a 3D toolpath viewer with playback, built from posted
+NC for completed jobs. Agreed rapid-rate assumptions for time estimates: 200 ipm
+(5080 mm/min) X/Y and 100 ipm (2540 mm/min) Z, editable in machine settings.
+
 ## Optional one-path manufacturing — October 25, 2026
 
 Implemented and deployed checkbox, default off, only eligible for complete single-
