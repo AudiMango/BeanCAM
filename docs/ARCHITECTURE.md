@@ -72,7 +72,7 @@ Exact direct versions in `app/package.json`; transitive graph in `app/pnpm-lock.
 | Dependency | Version / requirement | Use |
 |---|---|---|
 | Node.js | `>=24.0.0` | `node:sqlite`, worker threads, server runtime |
-| Next.js | 15.5.26 | App Router, Node API routes, build/start |
+| Next.js | 15.5.28 | App Router, Node API routes, build/start |
 | React / React DOM | 19.1.0 | UI |
 | TypeScript | 5.8.3 | Strict application typecheck |
 | `occt-import-js` | 0.0.23 | Local STEP parsing / WASM in worker |
@@ -91,7 +91,8 @@ and validate any Autodesk API migration separately.
 ## Generation lifecycle
 
 1. Multipart STEP upload checks each file's extension, size and header; a
-   disposable worker parses meshes (at most two at a time). Good files are inserted
+   reader thread parses meshes (at most two at a time; a reader is reused for up to
+   20 files, kept 10 s when idle and discarded after any failure). Good files are inserted
    in one transaction, identical name+bytes duplicates are skipped, and failures are
    reported per file.
 2. Browser projects geometry using the two largest model bounding axes. Model

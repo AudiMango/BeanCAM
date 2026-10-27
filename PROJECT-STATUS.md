@@ -3,6 +3,24 @@
 Updated October 27, 2026. This current checkpoint supersedes older host/status
 claims below; dated sections retain their original verification scope.
 
+## Follow-up decisions and upload speed — October 27, 2026
+
+- Next.js 15.5.26 → 15.5.28 (latest 15.x patch; lockfile changes only the Next
+  packages). `pnpm audit --prod` still lists PostCSS advisories through Next's own
+  pinned PostCSS 8.4.31; they need attacker-controlled CSS or source maps at build
+  time, and BeanCAM only builds its own CSS.
+- STEP uploads: readers are reused (up to two at a time, 20 files each, 10 s idle,
+  discarded after any failure). Starting a reader per file made each file wait
+  ~1.8 s for the previous one to shut down; four files went from 5–9 s to 0.2–0.6 s.
+  Memory stays flat over 20 large files.
+- Owner decisions: no login (kept); clamp clearance is not needed. Bores need holes
+  larger than 4 mm: the runner already stops a job with "Hole … is too small for the
+  4 mm Bore cutter" for holes of 4 mm or less.
+
+Verified: typecheck, `npm test`, `npm run test:runner`, production build, frozen
+installs with pnpm 10 and 11, and browser checks on the upgraded build (bug
+replays, new behaviour and the end-to-end lifecycle; no console errors).
+
 ## Full review fixes — October 27, 2026
 
 Full review of the server, web UI, Fusion runner, CAM maths, security, docs and
