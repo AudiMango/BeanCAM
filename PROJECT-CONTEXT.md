@@ -62,10 +62,14 @@ October 25 pocket-settings update: user set maximum pocket roughing stepdown to
 0.08 in (2.032 mm), cutting feed 540 mm/min, zero radial/axial stock and no pocket
 finishing. Applied to the active BEAN initial-test recipe via pocket-only
 maximumStepdown override, preserving shared Bore/outside profiles. Adaptive remains
-the required strategy. Stock and CAM-profile length inputs default to inches;
-explicit unit preference is remembered per browser. Feeds remain mm/min and stored
-geometry/NC contracts remain metric. Other explicitly labeled metric reference,
-layout and clearance displays are unchanged.
+the required strategy. Length inputs default to inches; explicit unit preference
+is remembered per browser. In inch mode lengths show in inches except tool sizes
+(tool geometry in the profile editor and the Settings clearance cutter diameter),
+which stay mm. Feeds remain mm/min in profiles; profile stepdown, stepover and
+stock to leave show in inches to 5 decimals; rapid speeds show in in/min (the
+user's ipm). Stored geometry/NC contracts remain metric. Fresh installs default to
+round inches: 24 × 24 × 0.25 in stock, 5/16 in spacing, 1/2 in margin, 1/16 in
+snap (spacing and margin saved in Settings still win).
 
 Current specification, consolidated October 25, 2026. This defines intended
 behavior; [PROJECT-STATUS.md](PROJECT-STATUS.md) records verification. The original

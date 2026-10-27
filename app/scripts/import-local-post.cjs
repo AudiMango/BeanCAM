@@ -12,7 +12,7 @@ async function run(){
  d.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('default-post',asset.id);
  const row=d.prepare("SELECT value FROM settings WHERE key='machine'").get();
  if(row){const machine=JSON.parse(row.value);machine.machining={...machine.machining,post:asset.id};d.prepare("UPDATE settings SET value=? WHERE key='machine'").run(JSON.stringify(machine))}
- d.exec('COMMIT');const result=await (await processing.GET(new Request('http://localhost/api/processing'))).json();if(result.defaultPost!==asset.id||!result.assets.some(a=>a.id===asset.id))throw Error('Default post verification failed');
+ d.exec('COMMIT');const result=await (await processing.GET(new Request('http://localhost/api/processing?config=1'))).json();if(result.defaultPost!==asset.id||!result.assets.some(a=>a.id===asset.id))throw Error('Default post verification failed');
  console.log(JSON.stringify({name:asset.name,id:asset.id,bytes:bytes.length,sha256:hash,defaultVerified:true}));
  }finally{d.close()}
 }

@@ -5,7 +5,7 @@ let text=fs.existsSync(env)?fs.readFileSync(env,'utf8'):'';
 const match=text.match(/^BEANCAM_RUNNER_KEY=(.+)$/m),saved=match&&match[1].trim().replace(/^["']|["']$/g,''),key=saved||randomBytes(32).toString('hex');
 // Check everything before writing anything: a conflict leaves both files untouched.
 const hasConfig=fs.existsSync(config);
-if(hasConfig&&JSON.parse(fs.readFileSync(config,'utf8').replace(/^﻿/,''))?.key!==key){throw Error('Existing runner credential differs from .env.local; existing files preserved.');}
+if(hasConfig&&JSON.parse(fs.readFileSync(config,'utf8').replace(/^\uFEFF/,''))?.key!==key){throw Error('Existing runner credential differs from .env.local; existing files preserved.');}
 // The mode option only applies to new files; chmod also tightens an existing .env.local (unsupported on Windows).
 const write=(file,data)=>{fs.writeFileSync(file,data,{mode:0o600});try{fs.chmodSync(file,0o600)}catch{}};
 if(!saved){text=text.replace(/^BEANCAM_RUNNER_KEY=.*\n?/m,'');write(env,text+'\nBEANCAM_RUNNER_KEY='+key+'\n');}

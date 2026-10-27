@@ -4,7 +4,7 @@ The maintained standalone app lives here. Start with the [repository guide](../R
 and [current status](../PROJECT-STATUS.md); [architecture](../docs/ARCHITECTURE.md)
 and [API/data](../docs/API-AND-DATA.md) describe the actual implementation.
 
-Requires Node.js 24+. From this directory:
+Requires Node.js 24+ and pnpm. From this directory:
 
 ```sh
 pnpm install --frozen-lockfile
@@ -18,17 +18,26 @@ npm run build
 npm run start:lan
 ```
 
-`npm start` builds via `prestart` and starts loopback production. All commands,
-private configuration, desktop deployment and regression tests are documented in
-[Operations](../docs/OPERATIONS.md).
+`start:lan` does not build; `npm start` builds via `prestart` and starts loopback
+production. Open the app by this computer's hostname or IP; any other name (DNS
+alias, reverse proxy, port-forward) must be listed in `BEANCAM_ALLOWED_HOSTS` or
+the API answers 403. All commands, private configuration, upgrading, desktop
+deployment and regression tests are documented in [Operations](../docs/OPERATIONS.md).
 
 ## Current workflow
 
 Upload/select STEP files and quantities, enter stock/material, then Create CAM.
+Uploads report each file: added, already in the library, or why it failed.
 BeanCAM nests actual projected silhouettes, validates the result and queues an
-immutable job for Fusion. Manual layout review/editing remains optional. Machine
-assets/settings are reusable. A fresh checkout intentionally contains no real
-CAD, credentials or production machine presets.
+immutable job for Fusion. Manual layout review/editing remains optional: Create CAM
+queues a valid hand-edited layout as is, re-nests an automatic one made for other
+quantities or settings, and shows the setup issues when a hand-edited layout has
+problems. Quantity changes keep the other parts' placements (undoable). Machine
+assets/settings are reusable; **Save settings** also saves unsaved CAM profile
+edits. A fresh checkout intentionally contains no real CAD, credentials or
+production machine presets. Fresh installs start in round inches (24 × 24 × 0.25 in
+stock, 5/16 in spacing, 1/2 in margin); lengths follow the chosen unit except tool
+sizes (mm) and profile feeds (mm/min).
 
 Default cutter: 4 mm throughout. Optional maximum-diameter mode uses 6→5 mm for
 supported aluminum non-bore features; Bore and polycarbonate remain 4 mm.
@@ -36,9 +45,12 @@ Pockets use Adaptive with optional wall finishing; current Part 48 initial test
 has finishing disabled and zero roughing radial stock. Outside contours run last.
 Do not invent missing feeds/speeds or enable an unconfigured finishing pass.
 
-Completed setups provide editable F3D, stage/tool NC and run-order JSON. **View
-toolpaths** opens the 3D toolpath viewer (`ToolpathViewer.tsx`), read from the
-posted NC in a background worker (`lib/nc-toolpath.ts`):
+Completed setups provide editable F3D, stage/tool NC and run-order JSON. Posted NC
+is checked for gouges before a job completes; a completed job whose NC fails the
+check (older jobs are checked once, "Checking files…") shows **Do not run** and
+hides its NC downloads. **View toolpaths** opens the 3D toolpath viewer
+(`ToolpathViewer.tsx`), read from the posted NC in a background worker
+(`lib/nc-toolpath.ts`), and still shows flagged files with the problem:
 
 - Opens framed on the parts being machined (**Fit**); **Sheet** frames the whole
   stock. Scroll zoom moves toward the cursor in both 3D viewers.
@@ -58,20 +70,25 @@ It is not stock-removal or collision simulation. Source STEP has its own 3D view
 both share `lib/three-stage.ts`. Queue, Saved Files and Settings expose the
 remaining workflows.
 
-Remove opens a modal requiring an unchecked checkbox and final explicit action.
-The local test app permits everyone to remove only when
-`BEANCAM_LOCAL_DELETE=true`. Without it the API requires a separate admin key;
-the current UI has no key-entry control. Shared BeanParts permissions remain future
-work. No automatic cleanup or expiry. Protect permanent data and private config.
+Remove buttons appear only when the server has `BEANCAM_LOCAL_DELETE=true`, which
+lets everyone using the local test app remove. Remove opens a modal requiring an
+unchecked checkbox and final explicit action. Without that flag the API requires a
+separate admin key (`BEANCAM_ADMIN_KEY`); the UI has no key-entry control. Shared
+BeanParts permissions remain future work. No automatic cleanup or expiry. Protect
+permanent data and private config.
 
 ## Source and tests
 
-- `src/app/api/`: actual server handlers; Node SQLite/worker runtime.
+- `src/app/api/`: actual server handlers; Node SQLite/worker runtime. Host
+  allow-list and request limits: `src/lib/host-check.ts`, `request-limit.ts`;
+  security headers: `next.config.ts`.
 - `src/components/`: standalone UI and reusable geometry/viewing pieces.
 - `src/lib/`, `src/workers/`: domain, recipe, layout, parsing and persistence.
 - `fusion/BeanCAM/`: maintained desktop add-in source; see [runner setup](fusion/README.md).
-- `scripts/`: test checks, credential setup, fixture parsing and packaging.
-- `data/`, `.env.local`, `fusion/BeanCAM/config.json`: ignored local data/secrets.
+- `scripts/`: test checks, credential setup, fixture parsing, packaging and
+  `run-python.cjs` (finds Python 3.9+ for runner tests; `PYTHON` overrides).
+- `data/`, `.env.local`, `fusion/BeanCAM/config.json`: ignored local data/secrets
+  (`.env.example` lists the server variables).
 
 ```sh
 npm run typecheck
@@ -81,8 +98,10 @@ npm run build
 ```
 
 Optional real-CAD tests require ignored local data; see the operations test matrix.
-Standard checks plus actual Part 48 generation/preview/downloads passed October 25.
-Native exported F3D reopen/editability and physical machining remain unverified.
+Standard checks plus actual Part 48 generation/preview/downloads passed October 25;
+October 26 native tests reopened exported F3D for the tested parts. Physical
+machining remains unverified, and code newer than checkpoint 1366fe7 is not yet
+Fusion-verified ([checkpoint notes](../VERSION-CHECKPOINT.md)).
 Do not use old archived "pending" checkpoints as current setup instructions.
 
 The [integration handoff](../docs/BEANPARTS-INTEGRATION.md) describes work for the

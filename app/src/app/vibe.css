@@ -65,6 +65,7 @@
 :root :is(input,select,textarea):is(.invalid,[aria-invalid=true]){border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
 /* Buttons and file links side by side keep an 8 px gap, also when they wrap. */
 :root :is(article,.current-generation,.settings-panel,.profile-editor fieldset)>:is(button,a.download),:root td:last-child>:is(button,a.download){margin:4px 8px 4px 0}
+:root .stock-panel section>.primary+button{margin-top:8px}
 :root summary{cursor:pointer}
 :root :is(article,.current-generation)>details{margin:6px 0}
 :root .job-files>a.download{display:block;width:fit-content;padding:4px 0 4px 18px}
@@ -144,8 +145,8 @@
 @media(max-width:600px){:root .app-header nav{display:grid;grid-template-columns:1fr 1fr;overflow:visible}:root .app-header nav button{justify-content:center;padding:9px 10px}:root .fusion-status{font-size:10px}}
 /* Long names wrap; on small screens low-value columns (saved copies/date/parts, part size) give way so actions stay on screen. */
 :root .part-preview-name,:root td>strong{overflow-wrap:anywhere}
-:root td:last-child>a.download{white-space:nowrap}:root td:last-child>:is(button,a.download):last-child{margin-right:0}
-@media(max-width:760px){:root .app-main>section>.table-scroll>table:has(th:nth-child(6)) :is(th,td):is(:nth-child(4),:nth-child(5)){display:none}}
+:root .app-main>section>.table-scroll>table:has(th:nth-child(6)) th:first-child{width:30%}:root td:last-child>a.download{white-space:nowrap}:root td:last-child>:is(button,a.download):last-child{margin-right:0}
+@media(max-width:900px){:root .app-main>section>.table-scroll>table:has(th:nth-child(6)) :is(th,td):is(:nth-child(4),:nth-child(5)){display:none}}
 @media(max-width:600px){:root .part-cell{min-width:0}:root .app-main>section>.table-scroll>table :is(th,td){padding-inline:8px}:root .app-main>section>.table-scroll>table:has(th:nth-child(6)) :is(th,td):nth-child(3){display:none}}
 @media(max-width:480px){:root .parts-table :is(th,td):nth-child(3){display:none}}
 :root .cad-heading strong{font-family:var(--sans)}
