@@ -46,7 +46,7 @@ function showError(message:string){SetMessage(message);MessageError(true)}
 const [toolLibraries,ToolLibraries]=useState<ToolCatalog[]>([]),[toolNumberOverrides,ToolNumberOverrides]=useState<Record<string,Record<string,number>>>({});
 const [profiles,Profiles]=useState<CamProfiles>(emptyProfiles),[templateSources,Sources]=useState<TemplateSource[]>([]);
 const [machining,MC]=useState<{template:string,post:string,origin:string,profile?:string,onePathManufacturing?:boolean}>({template:'',post:'',origin:'lower-left-top'}),[processing,PS]=useState<{online:boolean,connectionOnly?:boolean,assets:{id:string,name:string,kind:string}[],jobs:{id:string,name:string,status:string,stage:string,error:string|null,created:string,progress?:Progress|null,heartbeatAt?:number|null,parts:IncludedPart[],attempts?:{at:string,reason:string,error:string}[],maxAttempts?:number,retryOf?:string|null}[],artifacts:{id:string,job:string,name:string}[]}>({online:false,assets:[],jobs:[],artifacts:[]});
-const [history,dispatch]=useReducer(layoutReducer,{stock:{w:610,h:610,t:6.35,gap:8,margin:12,material:'6061 aluminum'} as Stock,placed:[],sheetCount:1},initialHistory);
+const [history,dispatch]=useReducer(layoutReducer,{stock:{w:24*25.4,h:24*25.4,t:.25*25.4,gap:.3125*25.4,margin:.5*25.4,material:'6061 aluminum'} as Stock,placed:[],sheetCount:1},initialHistory);
 const {stock,placed,sheetCount}=history.present;
 useEffect(()=>{if(!machining.profile)return;const next=profileClearance(stock,profiles,machining.profile);if(JSON.stringify(next.operations)!==JSON.stringify(stock.operations))dispatch({type:'stock',value:next})},[machining.profile,profiles,stock,history.present]);
 const setup={qty,placed,stock,sheetCount,machining};
