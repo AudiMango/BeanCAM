@@ -8,8 +8,26 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 export const runtime='nodejs'; export const dynamic='force-dynamic';
 // At most two STEP files are parsed at a time, however many uploads arrive together.
-let parsing=0;const waiting:(()=>void)[]=[];
-async function parse(name:string,bytes:Buffer){if(parsing<2)parsing++;else await new Promise<void>(go=>waiting.push(go));let w:Worker|undefined,t:ReturnType<typeof setTimeout>|undefined;try{return await new Promise<any>((resolve,reject)=>{w=new Worker(path.join(process.cwd(),'scripts/cad-worker.cjs'),{workerData:bytes});t=setTimeout(()=>reject(Error(`${name} took too long to read. Export a simpler STEP model and try again.`)),30000);w.once('message',m=>m.error?reject(Error(`${name} ${m.error}`)):resolve(m.meshes));w.once('error',()=>reject(Error(`${name} could not be read. Export a solid STEP model and try again.`)));});}finally{clearTimeout(t);await w?.terminate();const next=waiting.shift();if(next)next();else parsing--}} // the slot frees once the worker has exited
+// Readers are reused: starting one costs ~0.4 s, and while one shuts down (~1.6 s) a new
+// one runs about 5× slower. A reader is discarded after any failure, after 20 files and
+// after 10 s idle, so a bad file never affects the next one and memory is returned.
+type Reader={worker:Worker,uses:number,timer?:ReturnType<typeof setTimeout>};
+const idle:Reader[]=[],waiting:(()=>void)[]=[];let parsing=0;
+function newReader():Reader{const r:Reader={worker:new Worker(path.join(process.cwd(),'scripts/cad-worker.cjs')),uses:0};r.worker.once('exit',()=>{const i=idle.indexOf(r);if(i>=0){idle.splice(i,1);clearTimeout(r.timer)}});return r}
+async function parse(name:string,bytes:Buffer){if(parsing<2)parsing++;else await new Promise<void>(go=>waiting.push(go));
+ let r:Reader|undefined,reuse=false,t:ReturnType<typeof setTimeout>|undefined;
+ try{r=idle.pop()||newReader();clearTimeout(r.timer);r.worker.ref();const {worker}=r;r.uses++;
+  return await new Promise<any>((resolve,reject)=>{
+   const stop=()=>{worker.off('message',message);worker.off('error',failed);worker.off('exit',failed)};
+   const message=(m:{meshes?:unknown,error?:string})=>{stop();if(m.error)reject(Error(`${name} ${m.error}`));else{reuse=true;resolve(m.meshes)}};
+   const failed=()=>{stop();reject(Error(`${name} could not be read. Export a solid STEP model and try again.`))};
+   t=setTimeout(()=>{stop();reject(Error(`${name} took too long to read. Export a simpler STEP model and try again.`))},30000);
+   worker.on('message',message);worker.on('error',failed);worker.on('exit',failed);worker.postMessage(bytes);
+  });
+ }finally{clearTimeout(t);
+  if(r&&reuse&&r.uses<20){const reader=r;reader.worker.unref();reader.timer=setTimeout(()=>{const i=idle.indexOf(reader);if(i>=0)idle.splice(i,1);reader.worker.terminate().catch(()=>{})},10000);reader.timer.unref();idle.push(reader)}
+  else r?.worker.terminate().catch(()=>{});
+  const next=waiting.shift();if(next)next();else parsing--}}
 async function prepared(name:string,bytes:Buffer){if(!bytes.toString('utf8',0,100).trimStart().startsWith('ISO-10303-21;'))throw Error(`${name} is not a STEP file.`);const meshes=await parse(name,bytes);return {id:crypto.randomUUID(),name,bytes,mesh:JSON.stringify(meshes)};}
 const stored=(d:DatabaseSync,name:string,bytes:Buffer)=>!!d.prepare('SELECT id FROM parts WHERE name=? AND bytes=?').get(name,bytes);
 /** Identical uploads may be parsed at the same time: check again inside the write transaction. */

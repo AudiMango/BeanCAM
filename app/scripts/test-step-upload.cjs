@@ -4,8 +4,8 @@ const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),ts=r
 require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
 const folder=fs.mkdtempSync(path.join(os.tmpdir(),'beancam-step-upload-'));process.env.BEANCAM_DATA_DIR=folder;
 const workspace=require('../src/app/api/workspace/route.ts'),{db}=require('../src/lib/store.ts');
-// Count concurrent STEP parse workers.
-let running=0,most=0;const Worker=threads.Worker;threads.Worker=class extends Worker{constructor(...a){super(...a);most=Math.max(most,++running);this.once('exit',()=>running--)}};
+// Count STEP files being read at once, and reader threads started.
+let running=0,most=0,started=0;const Worker=threads.Worker;threads.Worker=class extends Worker{constructor(...a){super(...a);started++;this.on('message',()=>running--)}postMessage(...a){most=Math.max(most,++running);return super.postMessage(...a)}};
 /** Minimal solid box (mm) as STEP text. */
 function boxStep(w,h,t){const out=[],e=s=>(out.push(`#${out.length+1}=${s};`),'#'+out.length),r=n=>Number.isInteger(n)?n+'.':String(n),pt=p=>e(`CARTESIAN_POINT('',(${p.map(r)}))`),dir=v=>e(`DIRECTION('',(${v.map(r)}))`);
  const c=[0,1,2,3,4,5,6,7].map(i=>[i&1?w:0,i&2?h:0,i&4?t:0]),v=c.map(p=>e(`VERTEX_POINT('',${pt(p)})`)),edges=new Map();
@@ -32,10 +32,12 @@ const count=()=>{const d=db();try{return d.prepare('SELECT COUNT(*) n FROM parts
  // Parallel uploads never parse more than two STEP files at a time.
  most=0;const parallel=await Promise.all([1,2,3].map(n=>result([new File([boxStep(10+n,10,3)],`p${n}.step`)])));
  assert.deepEqual(parallel.map(p=>p.added[0]),['p1.step','p2.step','p3.step']);assert.equal(most,2,`${most} STEP parses ran at once`);
+ // Readers are reused between files and uploads instead of starting one per file.
+ started=0;for(let n=0;n<3;n++)await result([new File([boxStep(5+n,5,3)],`r${n}.step`)]);assert.equal(started,0,'idle readers are reused');
  // Request-level problems are still refused as a whole.
  for(const files of [[],Array.from({length:31},(_,i)=>new File(['x'],`f${i}.step`))]){const r=await upload(files);assert.equal(r.status,400);assert.equal((await r.json()).error,'Choose 1 to 30 STEP files.')}
  let r=await upload([plate],{origin:'http://attacker.example'});assert.equal(r.status,400);assert.equal((await r.json()).error,'Invalid request origin');
  r=await upload([plate],{host:'attacker.example'});assert.equal(r.status,403);
- const data=await (await workspace.GET(new Request('http://localhost/api/workspace'))).json();assert.equal(data.parts.length,6);assert.equal(data.parts.find(p=>p.name==='plate.STEP').meshes[0].indices.length,36);
- console.log('PASS: STEP uploads report added/skipped/failed per file with plain named errors, keep good files, skip racing duplicates, refuse bad requests and parse at most two files at once.');
+ const data=await (await workspace.GET(new Request('http://localhost/api/workspace'))).json();assert.equal(data.parts.length,9);assert.equal(data.parts.find(p=>p.name==='plate.STEP').meshes[0].indices.length,36);
+ console.log('PASS: STEP uploads report added/skipped/failed per file with plain named errors, keep good files, skip racing duplicates, refuse bad requests, parse at most two files at once and reuse idle readers.');
 })().finally(()=>fs.rmSync(folder,{recursive:true,force:true})).catch(e=>{console.error(e);process.exitCode=1});
