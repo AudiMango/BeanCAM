@@ -45,7 +45,14 @@ assert.deepEqual(check(placed,loop(grow(pocket,2),2)),[],'moves above the stock 
 const map=heightmap([{meshes:plate.meshes,matrix:workMatrix(placed,g,6.35)}]);
 const unknown=findGouge(parseToolpath('G90 G21\nG0 X40 Y40 Z5\nG1 Z-3 F100\nX45'),map,()=>undefined);
 assert.equal(unknown.gouge,null);assert.equal(unknown.unchecked,2,'moves with no known tool diameter are counted, not guessed');
-console.log('PASS: sub-resolution overlaps and air moves are ignored; moves without a known tool diameter are reported as unchecked.');
+// Fail closed: unreadable files, the segment limit and cutting moves with no known tool block publishing.
+const deep=loop(grow(pocket,2),-3);
+for(const [name,issues,pattern] of [
+ ['unsupported offset command',check(placed,'G10 L20 P1 X0\n'+deep),/sheet-1-01-pocket-roughing-t2\.nc: could not be checked for gouges \(Line 4: NC uses an offset/],
+ ['segment limit',toolpathIssues(snapshotFor(placed),[{name:'sheet-1-01-pocket-roughing-t2.nc',text:nc(deep)}],{plate:plate.meshes},3),/could not be checked for gouges \(Toolpath exceeds the viewer limit of 3 segments\)/],
+ ['no tool change',toolpathIssues(snapshotFor(placed),[{name:'sheet-1-01-pocket-roughing-t2.nc',text:'G90 G21\n'+deep+'M30\n'}],{plate:plate.meshes}),/could not be checked for gouges \(5 cutting moves use a tool with no known diameter\)/],
+]){assert.equal(issues.length,1,name);assert.match(issues[0].message,pattern,name)}
+console.log('PASS: sub-resolution overlaps and air moves are ignored; unreadable files, the segment limit and moves without a known tool diameter are reported as unchecked.');
 
 // Whole-job behaviour: one-path sections, outline fallback, publish rejection, speed.
 const outline=workRect(placed,[0,0,60,40]);
@@ -61,6 +68,7 @@ const snapshot={...snapshotFor(placed),camProfile:{recipe:{},output:{split:'oper
 const files=pocketBody=>[{name:'sheet-1.f3d',bytes:'eA=='},...[nc(''),nc(pocketBody),nc(loop(grow(outline,2),-6.35))].map((text,i)=>({name:groups[i].file,bytes:Buffer.from(text).toString('base64')})),{name:'sheet-1-run-order.json',bytes:Buffer.from(JSON.stringify({schema:1,sheet:1,groups})).toString('base64')}];
 validateArtifacts(snapshot,files(loop(grow(pocket,-2),-3)),{plate:plate.meshes});
 assert.throws(()=>validateArtifacts(snapshot,files(loop(grow(pocket,2),-3)),{plate:plate.meshes}),/sheet-1-02-pocket-roughing-t2\.nc line 5: pocket roughing cuts into the part/);
+assert.throws(()=>validateArtifacts(snapshot,files('G10 L20 P1 X0\n'+loop(grow(pocket,2),-3)),{plate:plate.meshes}),/sheet-1-02-pocket-roughing-t2\.nc: could not be checked for gouges/);
 let big='';const [x0,y0,x1,y1]=grow(pocket,-2);for(let k=0;k<20000;k++){const y=y0+(k%200)*(y1-y0)/200;big+=`G1 X${(k%2?x1:x0).toFixed(3)} Y${y.toFixed(3)} Z-3 F540\n`}
 const started=Date.now();assert.deepEqual(check(placed,`G0 X${x0} Y${y0} Z5\n`+big),[]);const ms=Date.now()-started;assert(ms<5000,`check took ${ms} ms`);
 console.log(`PASS: one-path sections located; outline fallback without meshes; completion rejected for a gouging pocket; 20,000-move pocket checked in ${ms} ms.`);

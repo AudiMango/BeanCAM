@@ -23,6 +23,3 @@ export interface CadEdge {
   positions: number[];
   measurement: CadMeasurement;
 }
-export function formatMeasurement(value: CadMeasurement) {
-  return `${value.kind === 'diameter' ? 'Diameter:' : 'Length ='} ${(value.millimeters / 25.4).toFixed(3)} in`;
-}

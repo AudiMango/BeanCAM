@@ -12,7 +12,8 @@ adapter=base['adapter'];recognizer=importlib.import_module('adapter_test.pocket_
 Collection,Face,Edge,Plane,Region,Kernel=(base[k] for k in ('Collection','Face','Edge','Plane','Region','Kernel'))
 adsk=base['adsk'];adsk.cam.SideTypes=S(AlwaysInsideSideType=1,AlwaysOutsideSideType=2)
 adsk.cam.LoopTypes=S(OnlyOutsideLoops=1)
-adapter.pocket_sketch=lambda edges,name:S(name=name,edges=edges)
+sketch_roots=[]
+adapter.pocket_sketch=lambda edges,name,root:sketch_roots.append(root) or S(name=name,edges=edges)
 class Circle:
     def __init__(self,d,z):self.radius=d/20;self.center=S(x=2,y=2,z=z)
 class Arc(Circle):pass
@@ -131,8 +132,10 @@ Params.itemByName=parameter
 profile=copy.deepcopy(base['profile']);profile.update(geometrySelection='plate-brep-v1',boreMaxDiameter=7.5)
 profile['operations']=[o for o in profile['operations'] if o['stage']!='internal-contours']
 frozen=copy.deepcopy(profile);cam=S(operations=[])
-expanded,records,skipped=adapter.expand_recipe(None,cam,'unused',b'',profile,{'t':6},models=[body])
+job_root=S(name='job document root')
+expanded,records,skipped=adapter.expand_recipe(None,cam,'unused',b'',profile,{'t':6},models=[body],root=job_root)
 assert len(expanded['operations'])==8 and not skipped
+assert sketch_roots and all(r is job_root for r in sketch_roots),'boundary sketches belong to the job document, not the active one'
 assert [r['fit']['depth'] for r in records[1:4]]==[3,6,6]
 assert [r['geometryDigest'] for r in records[1:4]]==[r['geometryDigest'] for r in records[4:7]]
 assert sorted(o['tool']['number'] for o in expanded['operations'] if o['stage']=='pocket-roughing')==[2,3,3]

@@ -63,7 +63,7 @@ console.log('PASS: timeline offsets, cross-file screw pause, one-path pauses/sec
  assert.deepEqual(data.placements.find(p=>p.id==='p1').matrix,workMatrix(placed[0],g,6.35));
  assert.equal(data.parts.find(p=>p.id==='box').available,true);assert.equal(data.parts.find(p=>p.id==='box').triangles,undefined);
  assert.equal(data.parts.find(p=>p.id==='gone').available,false);assert(data.parts.find(p=>p.id==='gone').triangles.length>0,'removed parts keep their outline for extrusion');
- assert.deepEqual(data.checks,[],'unreadable or non-outside files raise no side warning');assert.deepEqual(data.tools,[{number:2,name:'4 mm flat',diameter:4,fluteLength:12,overallLength:50,shaftDiameter:4}]);assert.deepEqual(data.rapidRates,{xy:5080,z:2540});
+ assert.deepEqual(data.checks,['sheet-1-one-path-t2.nc: could not be checked for gouges (Line 1: NC contains unreadable instructions; viewer stopped).'],'unreadable files are reported as unchecked');assert.deepEqual(data.tools,[{number:2,name:'4 mm flat',diameter:4,fluteLength:12,overallLength:50,shaftDiameter:4}]);assert.deepEqual(data.rapidRates,{xy:5080,z:2540});
  const post=body=>processing.POST(new Request('http://localhost/api/processing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
  for(const rapid of [{xy:0,z:2540},{xy:5080},{xy:'fast',z:1},{xy:5080,z:1e9}])assert.equal((await post({action:'rapid-rates',rapid})).status,400);
  assert.equal((await post({action:'rapid-rates',rapid:{xy:6000,z:3000,extra:1}})).status,200);

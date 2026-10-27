@@ -63,65 +63,6 @@
   flex-wrap: wrap;
   right: 64px;
 }
-.cad-measure-toggle {
-  position: absolute;
-  top: 14px;
-  right: 16px;
-  width: 34px;
-  height: 34px;
-  padding: 6px;
-  background: #131c1de6;
-}
-.cad-measure-toggle[aria-pressed='true'] {
-  color: #62f5ca;
-  border-color: #62f5ca;
-  background: #16352e;
-}
-.cad-measure-toggle .spinner {
-  width: 16px;
-  height: 16px;
-}
-.cad-review-loading {
-  position: absolute;
-  top: 56px;
-  right: 16px;
-  padding: 8px 12px;
-  border-radius: 5px;
-  background: #131c1dee;
-  font-size: 11px;
-}
-.cad-measurement {
-  position: absolute;
-  right: 16px;
-  bottom: 16px;
-  max-width: calc(100% - 32px);
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid #365750;
-  border-radius: 6px;
-  background: #101a19ee;
-}
-.cad-measurement small {
-  display: block;
-  color: var(--muted);
-  font-size: 10px;
-  margin-bottom: 4px;
-}
-.cad-measurement strong {
-  display: block;
-  font: 13px var(--mono);
-  color: #bff9e6;
-}
-.cad-measurement button {
-  padding: 3px;
-  border: 0;
-  background: transparent;
-}
-.cad-measuring-help {
-  bottom: 82px;
-}
 .cad-view-controls button {
   background: #131c1de6;
   font-size: 11px;

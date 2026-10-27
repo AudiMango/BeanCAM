@@ -60,11 +60,22 @@ def dispatch_request(action,**data):
 runner.request=dispatch_request
 runner.APP=types.SimpleNamespace(fireCustomEvent=lambda event,job:events.append(job) or False)
 runner.STOP=TimedStop();runner.TASK_ENTERED.clear();runner.polling()
-assert len(events)>1 and set(events)=={'dispatch-test'}
-assert any(a=='fail' and '60 seconds' in d['error'] and d.get('retryable') is True for a,d in actions),'a busy Fusion is a temporary failure'
-assert not runner.BUSY.is_set() and runner.CURRENT is None
+job_events=[e for e in events if e]
+assert len(job_events)>1 and set(job_events)=={'dispatch-test'} and events[-1]==''
+fails=[i for i,(a,d) in enumerate(actions) if a=='fail']
+assert len(fails)==1 and '60 seconds' in actions[fails[0]][1]['error'] and actions[fails[0]][1].get('retryable') is True,'a busy Fusion is a temporary failure'
+assert not runner.BUSY.is_set() and runner.CURRENT is None and runner.STALLED.is_set()
+after=[a for a,d in actions[fails[0]+1:]]
+assert after and set(after)=={'heartbeat'},'a blocked Fusion must not claim (and burn attempts of) further jobs'
+# Fusion runs handlers again: even an ignored stale/probe event ends the stall.
+runner.Handler().notify(types.SimpleNamespace(additionalInfo=''))
+assert not runner.STALLED.is_set()
+actions.clear();dispatch_clock[0]=0;runner.STOP=TimedStop()
+runner.request=lambda action,**data:actions.append((action,data)) or {'job':None}
+dispatch_clock[0]=74;runner.polling()
+assert [a for a,d in actions]==['claim'],actions
 runner.time=real_time
-print('PASS: unstarted dispatch retries and times out without blocking later claims.')
+print('PASS: unstarted dispatch retries, fails once as temporary, then stops claiming until Fusion runs a handler again.')
 
 # Exercise the actual event handler: only explicitly tracked task documents close,
 # including when reporting the failure or closing another document fails.

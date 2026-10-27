@@ -7,13 +7,17 @@ export type History={past:Layout[],present:Layout,future:Layout[]};
 export type LayoutAction=
  |{type:'commit'|'reset'|'preview',value:Layout}
  |{type:'finish',before:Layout}
+ |{type:'stock',value:Stock}
  |{type:'undo'}|{type:'redo'};
 export const initialHistory=(value:Layout):History=>({past:[],present:value,future:[]});
+// Stock size and settings are not arrangement edits: they never become undo steps,
+// and undo/redo keep the current stock.
 export function layoutReducer(state:History,action:LayoutAction):History{
  if(action.type==='reset')return initialHistory(action.value);
+ if(action.type==='stock')return {...state,present:{...state.present,stock:action.value}};
  if(action.type==='preview')return {...state,present:action.value};
- if(action.type==='undo'){const previous=state.past.at(-1);return previous?{past:state.past.slice(0,-1),present:previous,future:[state.present,...state.future]}:state}
- if(action.type==='redo'){const next=state.future[0];return next?{past:[...state.past,state.present].slice(-100),present:next,future:state.future.slice(1)}:state}
+ if(action.type==='undo'){const previous=state.past.at(-1);return previous?{past:state.past.slice(0,-1),present:{...previous,stock:state.present.stock},future:[state.present,...state.future]}:state}
+ if(action.type==='redo'){const next=state.future[0];return next?{past:[...state.past,state.present].slice(-100),present:{...next,stock:state.present.stock},future:state.future.slice(1)}:state}
  const before=action.type==='finish'?action.before:state.present;
  const value=action.type==='finish'?state.present:action.value;
  if(JSON.stringify(before)===JSON.stringify(value))return state;

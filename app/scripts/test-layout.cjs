@@ -31,10 +31,11 @@ h=layoutReducer(h,{type:'preview',value:{...before,placed:before.placed.map((p,i
 h=layoutReducer(h,{type:'preview',value:{...h.present,placed:h.present.placed.map((p,i)=>i? p:{...p,x:p.x+1})}});
 h=layoutReducer(h,{type:'finish',before});assert.equal(h.past.length,1,'Drag is one undo step');const moved=h.present;
 h=layoutReducer(h,{type:'undo'});assert.deepEqual(h.present,before);h=layoutReducer(h,{type:'redo'});assert.deepEqual(h.present,moved);
-h=layoutReducer(h,{type:'undo'});h=layoutReducer(h,{type:'commit',value:{...h.present,sheetCount:2}});assert.equal(h.future.length,0,'Editing after undo clears redo');
+h=layoutReducer(h,{type:'undo'});h=layoutReducer(h,{type:'commit',value:{...h.present,sheetCount:2}});assert.equal(h.future.length,0,'Editing after undo clears redo');{const past=h.past.length,wider={...h.present.stock,w:h.present.stock.w+100};h=layoutReducer(h,{type:'stock',value:wider});assert.equal(h.past.length,past,'stock edits are not undo steps');h=layoutReducer(h,{type:'undo'});assert.equal(h.present.stock.w,wider.w,'undo keeps the current stock')}
 assert.equal(move({...a,rot:90},{w:20,h:10},stock,100,100,1).x,75,'Clamping must use rotated dimensions');
 const impossible=nest({parts:[{id:'large',shape:{w:100,h:100}}],qty:{large:1},stock});assert.equal(impossible.unplaced.length,1);
 const many=nest({parts:[{id:'box',shape:{w:50,h:50}}],qty:{box:3},stock});assert.equal(many.sheetCount,3);
+assert.equal(nest({parts:[{id:'plate',shape:{w:200,h:150}}],qty:{plate:60},stock:{w:2438,h:1219,t:6.35,gap:6,margin:10}}).sheetCount,1,'large sheets fill before another sheet opens');
 console.log('PASS: concave nesting, auto rotation, real-shape collision, operation clearance, cutout exclusion, angled bounds, drag undo/redo, rotated movement, oversized parts, multiple sheets. '+Math.round(performance.now()-t)+' ms');
 // Deterministic mixed-shape layouts exercise finer rotation and clearance rules.
 for(let seed=1;seed<=16;seed++){

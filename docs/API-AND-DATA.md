@@ -26,13 +26,12 @@ Consumers must check status and read the error body; do not assume uniform REST 
 | Route | Request | Response / mutation |
 |---|---|---|
 | `GET /api/workspace` | None | `{parts, setups}` with parsed meshes and saved setup JSON strings / included part summaries |
-| `POST /api/workspace` multipart | Repeated `files` fields, 1–30 STEP files | Parse then atomically save source records; `{ok:true}` |
+| `POST /api/workspace` multipart | Repeated `files` fields, 1–30 STEP files | Parse then atomically save source records; files with the same name and bytes as a stored part are skipped; `{ok:true,added:[names],skipped:[names]}` |
 | Same, JSON | `{action:"save",name,setup}` | New saved setup UUID, included names/quantities frozen; `{ok:true}` (ID not returned) |
-| Same, JSON | `{action:"samples"}` | Load missing named local `data/test-parts/*.step` fixtures; dev convenience |
 | `GET /api/processing` | None | Jobs, complete-job artifact metadata, runner availability, settings, profiles, template sources, tool libraries/overrides, default post and `rapidRates` |
 | Same | `?download=<artifact-id>` | Complete-job artifact bytes and attachment filename |
 | Same | `?part=<part-id>` | Original STEP bytes and attachment filename |
-| `POST /api/processing` multipart | `kind=post|template|tools`, `file` | Save versioned original asset; `{ok:true}` |
+| `POST /api/processing` multipart | `kind=post|template|tools`, `file` | Save versioned original asset; `{ok:true,asset:{id,kind,name}}` |
 | Same, JSON | `{action:"settings",stock,machining}` | Reusable machining selection and clearance subset; `{ok:true}` |
 | Same, JSON | `{action:"tool-numbers",library,numbers}` | Unique integer number overrides for imported 4/5/6 mm references |
 | Same, JSON | `{action:"rapid-rates",rapid:{xy,z}}` | Viewer-only rapid limits, mm/min, 60–100000; settings key `rapid-rates`; default `{xy:5080,z:2540}` (200/100 ipm); never changes posted NC |
@@ -130,7 +129,8 @@ inventory stock record. Profile/template IDs inside profile JSON are not asset I
 
 Every payload includes `action`, `runner`, `connectionOnly`, `capabilities`.
 Capabilities: `cam-profiles-v1`, `operation-tool-output-v1`, `feature-fit-v1`,
-`plate-recognition-v1`. Missing capabilities restrict eligible queued jobs.
+`plate-recognition-v1`, `same-tool-pauses-v1`. Missing capabilities restrict
+eligible queued jobs.
 
 - `claim`: `{job:null}` or `{job:{id,token,snapshot,files,assets}}`.
   `files:[{id,name,bytes:<base64 STEP>}]`, `assets:[{kind,name,bytes:<base64>}]`
@@ -139,8 +139,12 @@ Capabilities: `cam-profiles-v1`, `operation-tool-output-v1`, `feature-fit-v1`,
 - `progress`: `id,token,stage`, optional `progress` with phase, paired sheet/sheets
   or completed/total counts. Phases: preparing/importing/setup/recognition/toolpaths/
   validating/exporting/uploading. `startedAt` is retained; counts are validated.
-- `fail`: `id,token,error`, optional boolean `retryable`. Retryable failures (network,
-  server 5xx, add-in stopped, Fusion busy) requeue up to 3 attempts; others fail.
+- `fail`: `id,token,error`, optional boolean `retryable`. The runner marks as
+  retryable: network errors/timeouts on calls other than `complete`, server 5xx or
+  "database is locked" responses, the Fusion handler not starting within 60 seconds,
+  and the add-in stopping mid-job; these requeue up to 3 attempts. Geometry/validation
+  failures and the 30-minute toolpath limit are not retried. `error` is a short
+  summary whose last line is `TypeName: message`; the full traceback is in the runner log.
 - `complete`: `id,token,files:[{name,bytes:<base64>}]` → validate and atomically publish.
 
 Status: queued → running → complete/failed/cancelled; queued may be cancelled.
@@ -150,9 +154,14 @@ to 3 attempts in total, then fails. Each ended attempt is logged under settings
 and `retryOf` in `GET /api/processing` jobs (`lib/job-recovery.ts`).
 Cancelled, expired or completed tokens cannot upload later results. Claim uses
 `BEGIN IMMEDIATE`; eligible queue ordering is created time then rowid.
-The runner has a 30-second HTTP timeout, 5-second polling/heartbeats and 60-second
-unstarted-handler timeout. An interrupted job is retried by submitting a new job;
-there is no partial resume or idempotency key on generation submission.
+The runner has a 30-second HTTP timeout (600 seconds for `complete`, whose
+validation is synchronous), 5-second polling/heartbeats and a 60-second
+unstarted-handler timeout. A `complete` that times out or loses its connection is
+not reported as failed: the server's outcome stands, or lease expiry requeues the
+job. After an unstarted-handler timeout the runner claims no further jobs, sending
+only connection heartbeats, until Fusion runs its event handler again. An
+interrupted job is retried by submitting a new job; there is no partial resume or
+idempotency key on generation submission.
 
 ## Output contract and retention
 

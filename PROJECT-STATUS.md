@@ -3,6 +3,34 @@
 Updated October 26, 2026. This current checkpoint supersedes older host/status
 claims below; dated sections retain their original verification scope.
 
+## Full sweep fixes — October 27, 2026
+
+Code review of the server, web UI and Fusion runner, plus a browser walk-through
+of a blank install. Fixes only (feature freeze):
+
+- Safety: the completion-time gouge check now blocks NC files it cannot fully
+  check (unreadable lines, over the segment budget, or cutting moves with an
+  unknown tool diameter) instead of passing them as clean.
+- Create CAM keeps a valid manual arrangement instead of re-nesting over it;
+  stock edits are no longer arrangement undo steps; number fields can be cleared.
+- Uploaded Fusion templates and posts are selected automatically; identical
+  STEP re-uploads are skipped; empty setups cannot be saved; clearer upload and
+  status messages; failures show one plain line (no tracebacks).
+- Lengths follow the chosen units everywhere (parts, stock, layout, settings,
+  tool profiles); tool sizes stay in mm.
+- Runner: a blocked Fusion no longer burns every queued job's attempts; long
+  `complete` uploads get a 600 s timeout and are never re-queued on timeout;
+  concise error text; database-locked responses are retried; recipe sketches use
+  the job document; BOM-tolerant config; per-run stop event.
+- Server: progress renews the lease; complete re-checks token/status; nesting no
+  longer opens extra sheets on large stock; queue polling no longer parses full
+  job snapshots; stale progress/attempt rows are removed.
+- Removed dead code (STEP measuring path, unused viewer state, orphaned CSS).
+
+Verified: typecheck, `npm test`, `npm run test:runner`, production build, and a
+browser replay of every reported bug on a blank install (18/18 pass, no console
+errors). Runner changes still need a native Fusion run.
+
 ## UI simplification and feature freeze — October 27, 2026
 
 No new features (recorded in `PROJECT-CONTEXT.md`, with the beginner-first UX rule

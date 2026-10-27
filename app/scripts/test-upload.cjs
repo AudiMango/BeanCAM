@@ -12,7 +12,8 @@ const upload=files=>{const form=new FormData();for(const f of files)form.append(
  const valid=new File([fs.readFileSync(fixture)],'valid.STEP');
  assert.equal((await upload([valid,new File(['invalid'],'broken.step')])).status,400);
  assert.equal((await (await workspace.GET()).json()).parts.length,0,'Failed batch must not retain earlier files');
- assert.equal((await upload([valid])).status,200);
+ assert.deepEqual(await (await upload([valid])).json(),{ok:true,added:['valid.STEP'],skipped:[]});
+ assert.deepEqual(await (await upload([valid])).json(),{ok:true,added:[],skipped:['valid.STEP']},'identical files are not added twice');
  const data=await (await workspace.GET()).json();assert.equal(data.parts.length,1);assert(data.parts[0].meshes.length>0);
  console.log('PASS: real STEP parsing, empty/wrong-file rejection, atomic failed batches and successful retry in isolated storage.');
 })().finally(()=>fs.rmSync(folder,{recursive:true,force:true})).catch(e=>{console.error(e);process.exitCode=1});

@@ -39,9 +39,15 @@ export function expireLeases(d:DatabaseSync,now=Date.now()){
  return stale.length;
 }
 
+/** Python tracebacks name the runner computer's paths and user: keep the final exception line. */
+export function conciseError(error:string){
+ if(!error.includes('Traceback (most recent call last):'))return error;
+ return error.split(/\r?\n/).map(l=>l.trim()).filter(Boolean).at(-1)||'Fusion generation failed.';
+}
+
 /** Runner-reported failure: requeue only when the runner marks it temporary. */
 export function failAttempt(d:DatabaseSync,id:string,error:string,retryable:boolean,now=Date.now()){
- return endAttempt(d,id,{at:new Date(now).toISOString(),reason:retryable?'temporary-failure':'failed',error},retryable);
+ return endAttempt(d,id,{at:new Date(now).toISOString(),reason:retryable?'temporary-failure':'failed',error:conciseError(error)},retryable);
 }
 
 /** Manual retry: a new job with the same frozen snapshot; the failed one stays in history. */

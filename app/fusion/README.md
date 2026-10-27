@@ -32,11 +32,14 @@ Never copy real keys into docs, source control or the browser UI.
 ## Behavior to preserve
 
 The runner polls every five seconds and advertises profile, split-output,
-feature-fit and plate-recognition capabilities. Claims/heartbeats carry an expiring
+feature-fit, plate-recognition and `same-tool-pauses-v1` capabilities. Claims/heartbeats carry an expiring
 job token. Custom events marshal CAD/CAM work onto Fusion's main API thread.
 Heartbeat connectivity alone does not prove that handler has started. Unique
 retained events, job-ID checks, dispatch retries/timeout and cancellation ownership
 prevent stale tasks or unstarted cancelled tasks from blocking the next job.
+If the handler does not start within 60 seconds (open dialog or active command),
+that job fails once as temporary and the runner claims nothing more, sending only
+connection heartbeats, until Fusion runs its event handler again.
 
 Only one solid component per STEP is supported. Original import transforms are
 composed with reviewed placements, precise bounds are checked, exact stock is
@@ -74,15 +77,21 @@ key and current claim token. `tail -n 100` is usable over SSH without screen acc
 A source update needs add-in reload; preserve installed config and manifest startup
 preferences. Follow the desktop restart rules in Operations.
 
-From `app/`, run `npm run test:runner` for nine Python regression scripts. These
+From `app/`, run `npm run test:runner` for the Python regression scripts. These
 exercise pure logic and SDK-shaped fixtures, not the actual Autodesk kernel.
 Actual Part 48 single-plate exports/downloads and preview passed on the Mac;
 reopening exported F3D and physical machining remain unverified. General blind/
 stepped/island/sloped geometry, every material, Windows parity and multi-part
 coverage are not established by that one test. Synchronous network requests may
 block Fusion briefly; there is no independent pause UI. Failures are reported with
-`retryable` true only for temporary causes (network, server 5xx, add-in stopped,
-Fusion busy); the server then restarts the job from the beginning, up to 3 attempts.
+`retryable` true only for temporary causes: network errors/timeouts (except on
+`complete`), server 5xx or "database is locked" responses, the Fusion handler not
+starting within 60 seconds, or the add-in stopping mid-job. The server then restarts
+the job from the beginning, up to 3 attempts. Geometry/validation failures and the
+30-minute toolpath limit are not retried. A `complete` upload (600-second timeout)
+that times out or loses its connection is not reported as failed: the server's
+outcome stands, or lease expiry requeues it. The server receives a short error
+ending in `TypeName: message`; the full traceback stays in `BeanCAM-runner.log`.
 
 `python3 scripts/package-runner.py` builds an ignored credential-free bundle for
 macOS/Windows under `app/data/`. It includes source/manifest/example config and
@@ -92,6 +101,6 @@ bundled Python; a separate Python installation is for developer tests/packaging.
 Optional one-path jobs additionally require `same-tool-pauses-v1`. `combined.py`
 wraps a temporary compatible grblHAL post; deployed add-ins need that new module
 as well as updated BeanCAM.py. It never modifies the original stored CPS or
-concatenates posted NC. Ten runner test scripts now include modal-aware post-hook
+concatenates posted NC. The runner test scripts include modal-aware post-hook
 checks (that check uses local Node as well as Python). The native Part 48 post test
 passed; physical pause/park/resume remains to air-test.
