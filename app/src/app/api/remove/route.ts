@@ -1,12 +1,13 @@
 import {timingSafeEqual} from 'node:crypto';
 import {db,guard} from '../../../lib/store';
+import {limitedJson} from '../../../lib/request-limit';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export async function POST(req:Request){
  const d=db();let transaction=false;
  try{
   guard(req);
-  const b=await req.json();
+  const b=await limitedJson(req,64*1024);
   if(b.confirmed!==true)return Response.json({error:'Check the confirmation box before removing.'},{status:400});
   if(process.env.BEANCAM_LOCAL_DELETE!=='true'){
    const expected=process.env.BEANCAM_ADMIN_KEY, supplied=req.headers.get('x-beancam-admin-key')||'';

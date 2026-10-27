@@ -26,6 +26,9 @@ of a blank install. Fixes only (feature freeze):
   longer opens extra sheets on large stock; queue polling no longer parses full
   job snapshots; stale progress/attempt rows are removed.
 - Removed dead code (STEP measuring path, unused viewer state, orphaned CSS).
+- Upload size limits are enforced while the request is read: STEP files over
+  20 MB are refused (the browser skips them before sending and uploads the rest),
+  100 MB per upload request, 5 MB for other browser JSON requests.
 - Fresh installs start in round inches: 24 × 24 × 0.25 in stock, 5/16 in part
   spacing, 1/2 in edge margin, 1/16 in snap. Saved machine settings still win.
 
