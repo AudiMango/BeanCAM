@@ -8,7 +8,7 @@ from .output import group_outputs, stage_for, operation_name
 from .combined import combined_program, prepare_post, MODE as COMBINED_MODE
 from .feature_adapter import expand_recipe
 from .bore_recognition import assign_bores
-import base64, contextlib, json, os, shutil, threading, time, urllib.request, urllib.error, traceback, tempfile, math, uuid
+import base64, contextlib, http.client, json, os, shutil, socket, threading, time, urllib.request, urllib.error, traceback, tempfile, math, uuid
 APP = None
 EVENT = 'beanCAM_generation_v1'
 HANDLERS = []
@@ -24,6 +24,13 @@ STALLED = threading.Event()
 LOG_LOCK = threading.Lock()
 LOG_PATH = os.path.join(os.path.dirname(__file__),'BeanCAM-runner.log')
 
+def manifest_version():
+    try:
+        with open(os.path.join(os.path.dirname(__file__),'BeanCAM.manifest'),encoding='utf-8-sig') as f:return str(json.load(f)['version'])
+    except Exception:return 'unknown'
+# Read at import: Fusion keeps this module across Stop/Run, so the log names the code actually loaded.
+VERSION = manifest_version()
+
 class TransientError(RuntimeError):
     """A failure worth an automatic retry (server/network trouble, Fusion busy)."""
 
@@ -32,7 +39,9 @@ def transient(error):
     # connection problems, server errors and interruptions are retried.
     return isinstance(error,NETWORK_ERRORS+(TransientError,))
 
-NETWORK_ERRORS=(urllib.error.URLError,TimeoutError,ConnectionError)
+# socket.timeout is TimeoutError only from Python 3.10; HTTPException covers a dropped
+# response (IncompleteRead, RemoteDisconnected, BadStatusLine).
+NETWORK_ERRORS=(urllib.error.URLError,TimeoutError,ConnectionError,socket.timeout,http.client.HTTPException)
 REQUEST_TIMEOUT=30
 COMPLETE_TIMEOUT=600  # complete runs NC validation/gouge checks synchronously
 
@@ -41,12 +50,10 @@ def busy_database(message):
     return 'database is locked' in message or 'database is busy' in message or 'sqlite_busy' in message
 
 def error_summary(failure):
-    """Concise server-side error whose last line is 'TypeName: message'."""
-    frames=traceback.extract_tb(failure.__traceback__)
-    where=('at %s:%d in %s\n'%(os.path.basename(frames[-1].filename),frames[-1].lineno,frames[-1].name)) if frames else ''
+    """Concise server-side error 'TypeName: message'; file/line details stay in the local log."""
     detail=' '.join(str(failure).split())
     line=type(failure).__name__+(': '+detail if detail else '')
-    return where[:100]+(line if len(line)<=380 else line[:377]+'...')
+    return line if len(line)<=380 else line[:377]+'...'
 
 class LeaseLostError(RuntimeError):
     pass
@@ -74,26 +81,37 @@ def request(action, **data):
         error_type=LeaseLostError if str(message)=='Lease expired or job cancelled' else TransientError if error.code>=500 or busy_database(message) else RuntimeError
         raise error_type(str(message)[:500]) from None
 
-def report(action, **data):
-    if action!='heartbeat':trace('Job '+CURRENT['id']+' '+action+': '+str(data.get('stage') or data.get('error') or 'sending outputs'))
-    result=request(action,id=CURRENT['id'],token=CURRENT['token'],**data)
-    if action!='heartbeat':trace('Server acknowledged '+action+' for '+CURRENT['id'])
+def report(action, job, **data):
+    # Always the caller's own claim: a handler that outlives it must never report
+    # under a newer job's id/token.
+    if action!='heartbeat':trace('Job '+job['id']+' '+action+': '+str(data.get('stage') or data.get('error') or 'sending outputs'))
+    result=request(action,id=job['id'],token=job['token'],**data)
+    if action!='heartbeat':trace('Server acknowledged '+action+' for '+job['id'])
     return result
+
+def best_effort(action, job, **data):
+    """Progress/heartbeat from a running task: a failed or slow status POST must not
+    abort generation. Lease loss and other rejections still stop the job."""
+    try:return report(action,job,**data)
+    except NETWORK_ERRORS+(TransientError,) as error:
+        trace('Job '+job['id']+' '+action+' not delivered ('+type(error).__name__+': '+str(error)+'); continuing')
 
 def polling(stop=None):
     global CURRENT
     stop=STOP if stop is None else stop  # A restarted add-in gets its own event.
     last_wait_log=0
     last_probe=-math.inf
-    dispatched_at=None
+    # Stop/Run keeps module state: an inherited unstarted claim is re-dispatched on
+    # this run's event and times out like a new dispatch instead of blocking the queue.
+    dispatched_at=time.monotonic() if BUSY.is_set() and not TASK_ENTERED.is_set() else None
     trace('Polling started; connectionOnly='+str(bool(CONFIG.get('connectionOnly',False))))
     while not stop.is_set():
         try:
             if BUSY.is_set():
-                report('heartbeat')
+                report('heartbeat',CURRENT)
                 if not TASK_ENTERED.is_set() and dispatched_at is not None:
                     if time.monotonic()-dispatched_at>=60:
-                        try:report('fail',error='Fusion task handler did not start within 60 seconds. Check Fusion for an open dialog or active command.',retryable=True)
+                        try:report('fail',CURRENT,error='Fusion task handler did not start within 60 seconds. Check Fusion for an open dialog or active command.',retryable=True)
                         finally:
                             dispatched_at=None
                             if not TASK_ENTERED.is_set():
@@ -118,7 +136,7 @@ def polling(stop=None):
                 if result['job']:
                     CURRENT=result['job']; TASK_ENTERED.clear();BUSY.set()
                     dispatched_at=time.monotonic()
-                    report('progress',stage='Waiting for Fusion task handler',progress=dict(phase='preparing'))
+                    report('progress',CURRENT,stage='Waiting for Fusion task handler',progress=dict(phase='preparing'))
                     trace('Claimed job '+CURRENT['id']+'; dispatching Fusion custom event')
                     accepted=APP.fireCustomEvent(EVENT,CURRENT['id'])
                     trace('Fusion custom event accepted: '+str(accepted))
@@ -185,7 +203,7 @@ def temp_folder():
 
 def generate(job, documents):
     snapshot=job['snapshot']
-    report('progress',stage='Preparing files for Fusion',progress=dict(phase='preparing'))
+    best_effort('progress',job,stage='Preparing files for Fusion',progress=dict(phase='preparing'))
     with temp_folder() as folder:
         paths={}
         for f in job['files']:
@@ -199,8 +217,8 @@ def generate(job, documents):
         sheets=sorted(set(p['sheet'] for p in snapshot['placed']))
         for sheet_index,sheet in enumerate(sheets,1):
             def update(message,phase,**counts):
-                report('progress',stage='Sheet '+str(sheet_index)+'/'+str(len(sheets))+' · '+message,
-                       progress=dict(phase=phase,sheet=sheet_index,sheets=len(sheets),**counts))
+                best_effort('progress',job,stage='Sheet '+str(sheet_index)+'/'+str(len(sheets))+' · '+message,
+                            progress=dict(phase=phase,sheet=sheet_index,sheets=len(sheets),**counts))
             update('Opening sheet','importing')
             doc=APP.documents.add(adsk.core.DocumentTypes.FusionDesignDocumentType)
             documents.append(doc)
@@ -273,7 +291,7 @@ def generate(job, documents):
                 update('Recognizing bores up to 7.5 mm','recognition')
                 recognition=assign_bores(bores[0],models,stock)
                 APP.log('BeanCAM: selected '+str(len(recognition['holes']))+' through bores; '+str(len(recognition['larger']))+' larger circular features need Adaptive and finishing')
-            report('heartbeat')
+            best_effort('heartbeat',job)
             update('Starting toolpath generation','toolpaths')
             future=cam.generateAllToolpaths(False)
             wait_for_toolpaths(future,update)
@@ -338,19 +356,24 @@ def generate(job, documents):
                 if not cam.postProcessAll(post):raise RuntimeError('Post processing failed')
                 filenames=[f3d,os.path.join(folder,'sheet-'+str(sheet)+'.nc')]
             for filename in filenames:
-                with open(filename,'rb') as f:result.append(dict(name=os.path.basename(filename),bytes=base64.b64encode(f.read()).decode()))
+                try:
+                    with open(filename,'rb') as f:result.append(dict(name=os.path.basename(filename),bytes=base64.b64encode(f.read()).decode()))
+                except FileNotFoundError as error:
+                    # The post used another name/extension or split the program. No temp paths.
+                    if not filename.endswith('.nc'):raise
+                    raise RuntimeError('The post processor did not write '+os.path.basename(filename)+'. Check that the router post writes one .nc file per program.') from error
             doc.close(False)
             documents.remove(doc)
-        report('progress',stage='Uploading '+str(len(result))+' output files',progress=dict(phase='uploading'))
-        send_complete(result)
+        best_effort('progress',job,stage='Uploading '+str(len(result))+' output files',progress=dict(phase='uploading'))
+        send_complete(job,result)
 
-def send_complete(files):
-    try:report('complete',files=files)
+def send_complete(job,files):
+    try:report('complete',job,files=files)
     except NETWORK_ERRORS as error:
         # The server may already have accepted or rejected these outputs. A
         # retryable fail could requeue a finished job and hide the real reason;
         # leave the server's outcome (or lease expiry) to decide.
-        message='Upload result unknown for '+CURRENT['id']+' ('+type(error).__name__+': '+str(error)+'); not reporting a failure'
+        message='Upload result unknown for '+job['id']+' ('+type(error).__name__+': '+str(error)+'); not reporting a failure'
         trace(message);APP.log('BeanCAM: '+message)
 
 def validate_stock_coordinates(setup,stock,body):
@@ -385,7 +408,7 @@ class Handler(adsk.core.CustomEventHandler):
         try:generate(job,documents)
         except Exception as failure:
             error=traceback.format_exc();trace(error);APP.log(error)
-            try:report('fail',error=error_summary(failure),retryable=transient(failure))
+            try:report('fail',job,error=error_summary(failure),retryable=transient(failure))
             except Exception:pass
         finally:
             try:
@@ -410,7 +433,7 @@ def run(context):
     try:
         with open(os.path.join(os.path.dirname(__file__),'config.json'),encoding='utf-8-sig') as f:CONFIG=json.load(f)
         if not CONFIG.get('key'):raise RuntimeError('Set the runner key in config.json')
-        trace('Runner starting from '+os.path.dirname(__file__))
+        trace('Runner starting (version '+VERSION+') from '+os.path.dirname(__file__))
         EVENT='beanCAM_generation_'+uuid.uuid4().hex
         STOP=threading.Event();event=APP.registerCustomEvent(EVENT)
         if event is None:raise RuntimeError('Fusion did not register the BeanCAM task event')
@@ -425,7 +448,10 @@ def run(context):
 
 def stop(context):
     trace('Runner stopping')
-    STOP.set()
+    STOP.set()  # This run's own stop event: its polling thread exits at the next wait.
+    for event,handler in zip(EVENTS,HANDLERS):
+        try:event.remove(handler)  # Detach before unregistering, as in Autodesk's custom event sample.
+        except Exception:pass
     try:APP.unregisterCustomEvent(EVENT)
     except Exception:pass
     HANDLERS.clear()

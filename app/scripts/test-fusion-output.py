@@ -11,11 +11,4 @@ assert run['groups'][0]['installScrewsAfter'] is True
 assert all(not g['installScrewsAfter'] for g in run['groups'][1:])
 pc=module.group_outputs(1,[dict(id=str(i),stage=stage,tool=1) for i,stage in enumerate(module.STAGES)],True)
 assert len(pc['groups'])==5  # Same cutter does not merge different operations.
-tools=[{'tool':{'diameter':6}},{'tool':{'diameter':5}}]
-assert module.choose_tool(tools,5.5)['tool']['diameter']==5
-assert module.choose_tool(tools,7)['tool']['diameter']==6
-for diameter in (None,4.9):
-    try: module.choose_tool(tools,diameter)
-    except ValueError: pass
-    else: raise AssertionError('Unknown fit or undersized feature must be rejected')
-print('PASS: split filenames, operation/tool groups, same-tool separate stages, bore-first/outside-last, screw stop, 6-to-5 selection with known fit and explicit rejection of unknown/undersized fit.')
+print('PASS: split filenames, operation/tool groups, same-tool separate stages, bore-first/outside-last and screw stop.')

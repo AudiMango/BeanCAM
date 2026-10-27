@@ -14,7 +14,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node scripts/test-plate-orientation.cjs && node scripts/test-request-limit.cjs && node scripts/test-layout.cjs && node scripts/test-api.cjs && node scripts/test-cam-readiness.cjs && node scripts/test-tool-library.cjs && node scripts/test-profiles.cjs && node scripts/test-plate-recipe.cjs && node scripts/test-feature-artifacts.cjs && node scripts/test-runner-link.cjs && node scripts/test-nc-toolpath.cjs && node scripts/test-toolpath-viewer.cjs && node scripts/test-side-check.cjs && node scripts/test-gouge-check.cjs && node scripts/test-job-recovery.cjs && node scripts/test-remove.cjs && node scripts/test-combined-output.cjs",
     "setup:runner": "node scripts/setup-runner.cjs",
-    "test:runner": "python3 scripts/test-fusion-placement.py && python3 scripts/test-fusion-stock.py && python3 scripts/test-fusion-profiles.py && python3 scripts/test-fusion-output.py && python3 scripts/test-feature-fit.py && python3 scripts/test-feature-adapter.py && python3 scripts/test-bore-recognition.py && python3 scripts/test-pocket-recognition.py && python3 scripts/test-runner-connection.py && python3 scripts/test-runner-retry.py && python3 scripts/test-combined-post.py",
+    "test:runner": "node scripts/run-python.cjs scripts/test-fusion-placement.py scripts/test-fusion-stock.py scripts/test-fusion-profiles.py scripts/test-fusion-output.py scripts/test-feature-fit.py scripts/test-feature-adapter.py scripts/test-bore-recognition.py scripts/test-pocket-recognition.py scripts/test-runner-connection.py scripts/test-runner-retry.py scripts/test-combined-post.py",
     "start:lan": "next start --hostname 0.0.0.0 --port 3002"
   },
   "dependencies": {

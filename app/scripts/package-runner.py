@@ -16,22 +16,25 @@ output=app/'data/BeanCAM-Windows-Runner.zip'
 output.parent.mkdir(parents=True,exist_ok=True)
 files=[*sorted(source.glob('*.py')),source/'BeanCAM.manifest',source/'config.example.json']
 for file in files:
-    if file.suffix=='.py':ast.parse(file.read_text(),filename=str(file))
-manifest=json.loads((source/'BeanCAM.manifest').read_text());assert 'windows' in manifest['supportedOS']
+    if file.suffix=='.py':ast.parse(file.read_bytes(),filename=str(file))  # bytes: decoded as Python itself does, not by locale
+manifest=json.loads((source/'BeanCAM.manifest').read_text(encoding='utf-8'));assert 'windows' in manifest['supportedOS']
+# Explicit UTF-8: a Windows cp1252 locale would otherwise garble the bundled guide and page.
+guide=(app/'fusion/WINDOWS-SETUP.md').read_text(encoding='utf-8')
+setup=(app/'fusion/Configure-BeanCAM.html').read_text(encoding='utf-8')
+if args.server_url:
+    guide=guide.replace('http://YOUR_MAC_IP:3002',args.server_url)
+    setup=setup.replace('placeholder="http://YOUR_MAC_IP:3002"','placeholder="http://YOUR_MAC_IP:3002" value="'+html.escape(args.server_url,quote=True)+'"')
+texts={'BeanCAM-Windows/README.md':guide.encode('utf-8'),'BeanCAM-Windows/Configure-BeanCAM.html':setup.encode('utf-8')}
+# Scan exactly what will be bundled before writing, so a leaking bundle is never created.
+contents={'BeanCAM-Windows/BeanCAM/'+file.name:file.read_bytes() for file in files}
+contents.update(texts)
+assert not any(name.endswith('/config.json') or '/__pycache__/' in name or '.env' in name for name in contents)
+private=source/'config.json'
+if private.exists():
+    key=json.loads(private.read_text(encoding='utf-8-sig')).get('key','')
+    if key:assert not any(key.encode('utf-8') in data for data in contents.values())
 with ZipFile(output,'w',ZIP_DEFLATED) as bundle:
     for file in files:bundle.write(file,'BeanCAM-Windows/BeanCAM/'+file.name)
-    guide=(app/'fusion/WINDOWS-SETUP.md').read_text()
-    setup=(app/'fusion/Configure-BeanCAM.html').read_text()
-    if args.server_url:
-        guide=guide.replace('http://YOUR_MAC_IP:3002',args.server_url)
-        setup=setup.replace('placeholder="http://YOUR_MAC_IP:3002"','placeholder="http://YOUR_MAC_IP:3002" value="'+html.escape(args.server_url,quote=True)+'"')
-    bundle.writestr('BeanCAM-Windows/README.md',guide)
-    bundle.writestr('BeanCAM-Windows/Configure-BeanCAM.html',setup)
-with ZipFile(output) as bundle:
-    assert not any(name.endswith('/config.json') or '/__pycache__/' in name or '.env' in name for name in bundle.namelist())
-    private=source/'config.json'
-    if private.exists():
-        key=json.loads(private.read_text()).get('key','')
-        if key:assert not any(key.encode() in bundle.read(name) for name in bundle.namelist())
+    for name,data in texts.items():bundle.writestr(name,data)
 print('Created Windows runner bundle; no private config, credentials or CAD included.')
 print(output)

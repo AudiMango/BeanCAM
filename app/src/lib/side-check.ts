@@ -1,4 +1,4 @@
-import {parseToolpath,MOVE_RAPID,type Toolpath} from './nc-toolpath';
+import {parseToolpath,type Toolpath} from './nc-toolpath';
 import {rotated} from './shapes';
 
 /** Outside-contour side check: a correct outside contour keeps the tool centre
@@ -40,12 +40,12 @@ export function silhouetteIndex(parts:SheetPart[],cell=4){
  };
 }
 
-/** Cutting moves of an outside-contour program (or one-path section) whose tool
+/** Moves (cuts and rapids) of an outside-contour program (or one-path section) whose tool
  * centre runs over part material. Null when the contour stays off the parts. */
 export function outsideContourIssue(path:Toolpath,index:ReturnType<typeof silhouetteIndex>,file:string,wholeFile:boolean):SideIssue|null{
  let count=0,first:SideIssue|null=null;const p=path.positions;
  for(let i=0;i<path.segmentCount;i++){
-  if(path.kinds[i]===MOVE_RAPID)continue;
+  // Rapids count too: a rapid below the stock top over a part is a crash.
   if(!wholeFile&&path.sectionList[path.sections[i]]?.stage!=='outside-contours')continue;
   const o=i*6,points=[[p[o],p[o+1],p[o+2]],[(p[o]+p[o+3])/2,(p[o+1]+p[o+4])/2,(p[o+2]+p[o+5])/2],[p[o+3],p[o+4],p[o+5]]];
   if(points.some(([x,y,z])=>z<DEPTH&&index.overMaterial(x,y))){count++;if(!first){const q=points.find(([x,y,z])=>z<DEPTH&&index.overMaterial(x,y))!;first={file,line:path.lines[i]+1,count:0,x:q[0],y:q[1]}}}
