@@ -24,6 +24,7 @@ import {effectiveGap} from '../lib/shapes';
 import {layoutReducer,initialHistory} from '../lib/layout';
 import {length,unitScale,inputDigits} from '../lib/units';
 import NumberField from './NumberField';
+import {MB,STEP_FILE_LIMIT,STEP_REQUEST_LIMIT} from '../lib/upload-limits';
 const materialOptions=['Polycarbonate','6061 aluminum','7075 aluminum'];
 export default function BeanCAM(){const [parts,setParts]=useState<Part[]>([]),[saved,setSaved]=useState<any[]>([]),[qty,Q]=useState<Record<string,number>>({}),[step,T]=useState(0),[unit,Unit]=useState<'mm'|'in'>('in'),[reviewOpen,ReviewOpen]=useState(false),[activeJob,ActiveJob]=useState(''),[phase,Phase]=useState(''),[viewed,View]=useState<Part|null>(null),[search,Search]=useState(''),[dragOver,DragOver]=useState(false),[busy,B]=useState(false),[msg,SetMessage]=useState(''),[name,N]=useState('Plate setup');
 const [previewJob,PreviewJob]=useState('');
@@ -72,7 +73,14 @@ function stockValue(k:'w'|'h'|'t',n:number){if(Number.isFinite(n)&&n>0&&n<=10000
 function changeStock(next:Stock){M('');dispatch({type:'stock',value:next})}
 const count=Object.values(qty).reduce((a,b)=>a+b,0);
 function reopen(item:{name:string,json:string}){try{const d=JSON.parse(item.json);preferencesLoaded.current=true;Q(d.qty);dispatch({type:'reset',value:{placed:d.placed,stock:d.stock,sheetCount:d.sheetCount||Math.max(1,...d.placed.map((p:{sheet:number})=>p.sheet))}});MC(d.machining||{template:'',post:'',origin:'lower-left-top'});N(item.name);T(0);M('Setup opened.')}catch{showError('This saved setup could not be opened.')}}
-function upload(files:File[]){if(busy||!files.length)return;const form=new FormData();for(const file of files)form.append('files',file);action(form)}
+async function upload(files:File[]){if(busy||!files.length)return;
+ // Over-limit files are reported without uploading; the rest go up in batches under the server's per-upload limit.
+ const tooBig=files.filter(f=>f.size>STEP_FILE_LIMIT),batches:File[][]=[];let size=0;
+ for(const f of files.filter(f=>f.size<=STEP_FILE_LIMIT)){const last=batches.at(-1);if(!last||last.length>=30||size+f.size>STEP_REQUEST_LIMIT-MB){batches.push([f]);size=f.size}else{last.push(f);size+=f.size}}
+ B(true);M('');const added:string[]=[],skipped:string[]=[],errors=tooBig.map(f=>`${f.name} is over 20 MB.`);
+ try{for(const batch of batches){const form=new FormData();for(const f of batch)form.append('files',f);const r=await fetch('/api/workspace',{method:'POST',body:form});const d=await r.json().catch(()=>({error:'Upload failed.'}));if(r.ok){added.push(...(d.added||[]));skipped.push(...(d.skipped||[]))}else errors.push(d.error||'Upload failed.')}
+  if(added.length||skipped.length)await load();const done=uploadMessage({added,skipped});if(errors.length)showError([...errors,done].filter(Boolean).join(' '));else M(done||'Nothing to upload.')}
+ catch(e){showError((e as Error).message)}finally{B(false)}}
 const thumbnails=useMemo(()=>Object.fromEntries(parts.map(p=>[p.id,cadThumbnail(p.meshes)])),[parts]);
 const matchesSearch=(item:{name:string,parts?:IncludedPart[]})=>[item.name,...(item.parts||[]).map(p=>p.name)].some(n=>n.toLowerCase().includes(search.toLowerCase()));
 const visibleSaved=saved.filter(matchesSearch);

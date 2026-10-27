@@ -182,10 +182,14 @@ Saved setup removal preserves sources/outputs. Source removal rejects dependenci
 in saved setups or queued/running jobs; completed previews use frozen geometry and
 keep working after source removal. No configuration-asset deletion API exists.
 
-Limits: source file ≤20 MB, 30 files/batch; CAD worker timeout 30 seconds and 500,000
-triangles. Configuration assets ≤5 MB; profile POST ≤1 MB text; result file base64
-text ≤100 MiB, manifest base64 ≤8 MiB. These are implementation checks, not total
-HTTP/body memory limits or a production upload strategy. The toolpath viewer caps
+Limits: source file ≤20 MB, 30 files and ≤100 MB per upload request (the browser
+skips over-20 MB files before sending and splits larger selections into several
+requests); CAD worker timeout 30 seconds and 500,000 triangles. Configuration
+assets ≤5 MB; profile POST ≤1 MB text; other JSON requests ≤5 MB (remove ≤64 KB).
+Browser request bodies are read with these limits and refused as soon as they are
+exceeded (`lib/request-limit.ts`), not after buffering. Runner requests are
+authenticated and not size-capped; result file base64 text ≤100 MiB, manifest
+base64 ≤8 MiB. The toolpath viewer caps
 3 million segments per file and 200,000 segments per arc, and stops on unsupported
 modes/expressions.
 
