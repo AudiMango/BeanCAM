@@ -1,6 +1,25 @@
-/* Host integration boundary: set data-theme on the document element. */
-:root{--canvas-bg:#f4f7f6;--canvas-line:#a7b9b6;--viewer-center:#f9fcfc;--viewer-edge:#dce6e3;--viewer-status:#edf3f2ee}
-:root[data-theme=dark]{color-scheme:dark;--bg:#0d0f10;--panel:#161819;--panel2:#1e2122;--control:#111314;--line:#2b2f30;--text:#e9eded;--muted:#9aa3a4;--cyan:#74cbc4;--teal:#74cbc4;--teal-strong:#247c76;--amber:#eab875;--green:#93d1aa;--canvas-bg:#111819;--canvas-line:#607976;--viewer-center:#203132;--viewer-edge:#101516;--viewer-status:#121a1cee}
-html[data-theme=dark] body,html[data-theme=dark] .app-header{background:var(--bg);color:var(--text)}html[data-theme=dark] .app-header{background:var(--panel)}html[data-theme=dark] section,html[data-theme=dark] button,html[data-theme=dark] input,html[data-theme=dark] select{color:var(--text);border-color:var(--line)}html[data-theme=dark] button{background:transparent}html[data-theme=dark] button:hover{background:var(--panel2)}html[data-theme=dark] button.primary,html[data-theme=dark] .primary{background:var(--teal-strong);color:#fff;border-color:var(--teal-strong)}html[data-theme=dark] input,html[data-theme=dark] select{background:var(--control)}html[data-theme=dark] th{background:var(--panel);color:var(--muted);border-color:var(--line)}html[data-theme=dark] td,html[data-theme=dark] article{border-color:var(--line)}html[data-theme=dark] .selected-row,html[data-theme=dark] .parts-table tr.selected-row{background:#193035}html[data-theme=dark] .parts-table tr:hover{background:var(--panel2)}html[data-theme=dark] .part-thumbnail,html[data-theme=dark] .cad-thumbnail{background:#101213}html[data-theme=dark] .part-thumbnail path{fill:#9ac9c2}html[data-theme=dark] .badge{background:#25292a;color:#b8c1c2}html[data-theme=dark] .badge.complete{background:#253b31;color:#9bd8b0}html[data-theme=dark] .badge.queued{background:#3a3127;color:#e4bb7d}html[data-theme=dark] .badge.running{background:#163038;color:#82dbe5}html[data-theme=dark] .badge.failed{background:#412b2b;color:#f0aba6}html[data-theme=dark] .notice{background:#182e2b;border-color:#32524b;color:#b4d6c9}html[data-theme=dark] .notice.error,html[data-theme=dark] .layout-issue{background:#382725;border-color:#694038;color:#efb8a6}html[data-theme=dark] .drag-over{background:#193035;border-color:var(--cyan)}html[data-theme=dark] .sheet-tabs button[aria-pressed=true]{background:#193035;color:var(--cyan);border-color:#487b76}html[data-theme=dark] .stock-panel p{color:var(--text)}html[data-theme=dark] .cad-view-controls button{background:var(--panel);color:var(--text)}.cad-stage{background:radial-gradient(ellipse at 50% 45%,var(--viewer-center),var(--viewer-edge))}.cad-status{background:var(--viewer-status)}.theme-toggle{display:inline-flex;align-items:center;gap:6px;min-width:70px}.theme-toggle>span:first-child{font-size:17px;line-height:1}.theme-toggle>span:last-child{font-size:11px}html[data-theme=dark] .step-viewer{background:var(--panel);color:var(--text)}@media(max-width:600px){.theme-toggle{min-width:32px}.theme-toggle>span:last-child{display:none}.header-utilities{flex-wrap:wrap;justify-content:flex-end}.app-header{column-gap:10px}}
-/* BEANParts row interaction: shade the whole row without shifting its layout. */
-tbody tr{transition:background-color .15s ease}tbody tr:hover,tbody tr:focus-within{background:var(--panel2)}.parts-table tr.selected-row:hover,.parts-table tr.selected-row:focus-within{background:#dcece7}html[data-theme=dark] tbody tr:hover,html[data-theme=dark] tbody tr:focus-within{background:var(--panel2)}html[data-theme=dark] .parts-table tr.selected-row:hover,html[data-theme=dark] .parts-table tr.selected-row:focus-within{background:#244047}
+/* Theme tokens, matched to BEANParts. Dark is the default; data-theme="light" opts in.
+   Host integration boundary: a host may set data-theme on the document element. */
+:root,:root[data-theme=dark]{color-scheme:dark;
+ --bg:#111714;--panel:#1a211d;--panel2:#242e27;--control:#141c17;--line:#3a493f;--text:#f0f2e9;--muted:#aebcaf;--nav:#b0c0c4;
+ --brand:#ffa48b;--brand-surface:#312923;--cyan:#74cbc4;--teal:#74cbc4;--teal-strong:#247c76;--teal-hover:#2e9189;--amber:#eab875;--green:#93d1aa;--danger:#e0675a;
+ --selected:#1b2c27;--selected-hover:#22362f;--thumb-bg:#141c17;--thumb-fill:#9ac9c2;
+ --notice-bg:#17312f;--notice-line:#365b55;--notice-text:#b4d6c9;
+ --error-bg:#332a28;--error-line:#674b45;--error-text:#f3c2b6;
+ --warn-bg:#3a2c14;--warn-line:#7a5a24;--warn-text:#f3d8a4;
+ --badge-bg:#242e27;--badge-text:#c3cec4;--complete-bg:#1f3a2c;--complete-text:#93d1aa;--queued-bg:#3a3127;--queued-text:#eab875;
+ --running-bg:#17312f;--running-text:#74cbc4;--failed-bg:#412b2b;--failed-text:#f0aba6;
+ --canvas-bg:#141c17;--canvas-line:#5a7066;--viewer-center:#203330;--viewer-edge:#101516;--viewer-status:#121a1cee;--backdrop:#050807bb;
+ --sans:'Segoe UI',Inter,system-ui,sans-serif;--mono:'Cascadia Code','SFMono-Regular',Consolas,monospace}
+:root[data-theme=light]{color-scheme:light;
+ --bg:#f6f4ed;--panel:#ffffff;--panel2:#f6f8f8;--control:#ffffff;--line:#d3dadb;--text:#161a1b;--muted:#5a6466;--nav:#3b4b4f;
+ --brand:#a83e28;--brand-surface:#f5e8da;--cyan:#1f7a73;--teal:#1f7a73;--teal-strong:#247c76;--teal-hover:#2e9189;--amber:#8a5a12;--green:#2e7a4c;--danger:#a52c32;
+ --selected:#eaf3f1;--selected-hover:#dcece7;--thumb-bg:#edf0f0;--thumb-fill:#397d71;
+ --notice-bg:#eaf2f0;--notice-line:#c4d8d2;--notice-text:#365e54;
+ --error-bg:#faeeea;--error-line:#e6c7bc;--error-text:#8b4134;
+ --warn-bg:#fdf3e1;--warn-line:#e0b46a;--warn-text:#5a3d0d;
+ --badge-bg:#ecefef;--badge-text:#546163;--complete-bg:#e8f1ec;--complete-text:#326746;--queued-bg:#f5eddf;--queued-text:#805c29;
+ --running-bg:#e5eff3;--running-text:#346579;--failed-bg:#f7e7e5;--failed-text:#943f36;
+ --canvas-bg:#f4f7f6;--canvas-line:#a7b9b6;--viewer-center:#f9fcfc;--viewer-edge:#dce6e3;--viewer-status:#edf3f2ee;--backdrop:#16232688}
+.cad-stage{background:radial-gradient(ellipse at 50% 45%,var(--viewer-center),var(--viewer-edge))}.cad-status{background:var(--viewer-status)}
+tbody tr{transition:background-color .15s ease}

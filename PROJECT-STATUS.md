@@ -3,6 +3,15 @@
 Updated October 26, 2026. This current checkpoint supersedes older host/status
 claims below; dated sections retain their original verification scope.
 
+## BEANParts look — October 27, 2026
+
+BeanCAM now matches the current BEANParts UI (0.32): dark by default with a
+light mode toggle, BEANParts colour tokens for both themes (`themes.css`),
+Segoe UI/Inter type, a coral accent line, icon tabs, icon buttons for theme and
+Settings, and BEANParts-style panels, buttons, inputs, tables and badges
+(`vibe.css`). Old hard-coded dark overrides were removed. Verified with
+screenshots of every screen in dark, light and at 390 px phone width.
+
 ## Full sweep fixes — October 27, 2026
 
 Code review of the server, web UI and Fusion runner, plus a browser walk-through

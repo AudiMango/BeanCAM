@@ -112,8 +112,11 @@ is reusable, not a required manual step for every job. Nest actual projected
 silhouettes, reserve enclosed holes, allow configured rotations and extra sheets.
 Nesting is heuristic, not guaranteed optimal.
 
-Light mode is required; dark mode follows the BeanParts reference. Keep the UI
-compact and nontechnical.
+**Matches BEANParts (user decision, October 27, 2026):** BeanCAM uses the
+current BEANParts look — dark by default with a light mode toggle, BEANParts
+colour tokens for both themes, Segoe UI/Inter type, coral accent line, icon
+navigation tabs and teal primary actions. Light mode remains fully supported.
+Keep the UI compact and nontechnical.
 
 **Beginner-first UX (user rule, October 27, 2026):** rookie and junior FRC team
 members must be able to use BeanCAM. Keep the common path as simple as possible:
