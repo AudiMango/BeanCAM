@@ -22,7 +22,7 @@ export async function POST(req:Request){
   if(b.kind==='job'){
    if(['queued','running'].includes(String(row.status)))return Response.json({error:'Cancel the generation before removing it.'},{status:409});
    d.prepare('DELETE FROM artifacts WHERE job=?').run(b.id);
-   d.prepare('DELETE FROM settings WHERE key=?').run('job-progress:'+b.id);
+   d.prepare('DELETE FROM settings WHERE key IN (?,?)').run('job-progress:'+b.id,'job-attempts:'+b.id);
   }
   if(b.kind==='part'){
    const uses=(value:unknown)=>{const s=JSON.parse(String(value));return Number(s.qty?.[b.id]||0)>0||(s.placed||[]).some((p:{part:string})=>p.part===b.id)};

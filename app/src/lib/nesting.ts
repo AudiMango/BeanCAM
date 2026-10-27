@@ -36,7 +36,7 @@ export function nest({parts,qty,stock}:NestRequest):NestResult{
      for(let x=margin;x<=w-margin-m.cols;x++){
       const area=Math.max(b.maxX,x+m.cols)*Math.max(b.maxY,y+m.height);
       if(chosen&&area>=chosen.area)continue;
-      if(++tested>150000)break;
+      if(chosen&&++tested>150000)break; // cap refinement only after a fit exists
       if(!fits(b,m,x,y))continue;
       chosen={sheet:index,x,y,rot:c.rot,m,area};
      }

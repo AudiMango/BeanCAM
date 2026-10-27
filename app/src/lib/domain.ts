@@ -1,7 +1,7 @@
 import {crossesMargin} from './layout';
 import {shapeConflict,effectiveGap} from './shapes';
 import {nest} from './nesting';
-import type {Part,Setup,Stock,Placement} from './model';
+import type {Part,Setup,Stock} from './model';
 import {plateOrientation} from './plate-orientation';
 export function geometry(p:Part){
  const min=[Infinity,Infinity,Infinity],max=[-Infinity,-Infinity,-Infinity];
@@ -31,12 +31,12 @@ export function validSetup(value:unknown):asserts value is Setup{
  if(s.stock.operations!==undefined){if(!Array.isArray(s.stock.operations)||s.stock.operations.length>30)throw Error('Invalid spacing operations');for(const o of s.stock.operations){if(typeof o.name!=='string'||o.name.length>100||typeof o.external!=='boolean'||![o.diameter,o.radialAllowance,o.leadReach].every(n=>Number.isFinite(n)&&n>=0&&n<=1000))throw Error('Invalid tool clearance settings');}}
  const ids=new Set();for(const p of s.placed){if(typeof p.id!=='string'||typeof p.part!=='string'||ids.has(p.id)||![p.x,p.y].every(Number.isFinite)||!Number.isFinite(p.rot)||p.rot<0||p.rot>=360||!Number.isInteger(p.sheet)||p.sheet<1||p.sheet>300)throw Error('Invalid placement');ids.add(p.id)}
 }
-export function problems(s:Setup,parts:Part[],prepared?:Record<string,ReturnType<typeof geometry>>){validSetup(s);const errors:string[]=[];const byId=Object.fromEntries(parts.map(p=>[p.id,p]));const geo=prepared||Object.fromEntries(parts.map(p=>[p.id,geometry(p)]));let count=0;
+export function problems(s:Setup,parts:Part[],prepared?:Record<string,ReturnType<typeof geometry>>){validSetup(s);const errors:string[]=[];const byId=Object.fromEntries(parts.map(p=>[p.id,p]));const geo=prepared||Object.fromEntries(parts.filter(p=>s.qty[p.id]>0||s.placed.some(q=>q.part===p.id)).map(p=>[p.id,geometry(p)]));let count=0;
  for(const [id,n] of Object.entries(s.qty)){if(!n)continue;count+=n;const p=byId[id];if(!p){errors.push('A source part is missing.');continue}const g=geo[p.id];if(g.orientation?.issue)errors.push(`${p.name}: ${g.orientation.issue}`);if(Math.abs(g.t-s.stock.t)>.15)errors.push(`${p.name}: thickness differs from stock.`);if(s.placed.filter(p=>p.part===id).length!==n)errors.push(`${p.name}: arrange every requested copy.`)}
  if(s.stock.operations?.some(o=>o.external&&o.diameter<=0))errors.push('Enter a cutter diameter for every outside operation.');
  for(const p of s.placed)if(!(s.stock.rotations||[0,90,180,270]).some(r=>Math.abs(r-p.rot)<1e-6))errors.push('A part uses a rotation that is not permitted.');
  if(!count)errors.push('Select at least one part.');if(s.placed.length!==count)errors.push('Placement count differs from requested quantity.');
- const boxes=s.placed.map(p=>{if(!byId[p.part]){errors.push('A placement references a missing part.');return null}if(!(s.qty[p.part]>0))errors.push('A placement was not requested.');const g=geo[p.part];return {...p,w:p.rot===90?g.h:g.w,h:p.rot===90?g.w:g.h}}).filter(Boolean) as (Placement&{w:number,h:number})[];
+ const boxes=s.placed.filter(p=>{if(!byId[p.part]){errors.push('A placement references a missing part.');return false}if(!(s.qty[p.part]>0))errors.push('A placement was not requested.');return true});
  for(let i=0;i<boxes.length;i++){const a=boxes[i];const ga=geo[a.part];if(crossesMargin(a,ga,s.stock))errors.push('A part crosses the stock margin.');for(const b of boxes.slice(i+1))if(shapeConflict(a,ga,b,geo[b.part],effectiveGap(s.stock)))errors.push('Part shapes or machining clearances overlap.')}
  return [...new Set(errors)];
 }

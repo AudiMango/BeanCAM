@@ -167,10 +167,10 @@ def extract_features(operation,stage,kernel):
     if not chains.count:raise GeometryReview('No explicit source geometry selection was provided')
     return features
 
-def pocket_sketch(edges,name):
-    doc=adsk.core.Application.get().activeDocument
-    design=adsk.fusion.Design.cast(doc.products.itemByProductType('DesignProductType'))
-    root=design.rootComponent
+def pocket_sketch(edges,name,root):
+    # The job document's root, never the active document: adsk.doEvents() lets
+    # the user switch documents while a job runs.
+    if root is None:raise RuntimeError('Boundary sketch requires the job design root component')
     sketch=root.sketches.add(root.xYConstructionPlane)
     sketch.name=name+'_boundary'
     for edge in edges:
@@ -180,14 +180,14 @@ def pocket_sketch(edges,name):
     sketch.isVisible=False
     return sketch
 
-def apply_feature(operation,stage,feature):
+def apply_feature(operation,stage,feature,root=None):
     value=operation.parameters.itemByName('pockets' if stage=='pocket-roughing' else 'contours').value
     chains=value.getCurveSelections();chains.clear()
     kind,geometry=feature['selection']
     if kind in ('pocket-sketch','contour-sketch'):
         # A projected sketch accepts an explicit inside/outside side, unlike a
         # raw edge chain whose side follows its (arbitrary) direction.
-        geometry=[pocket_sketch(geometry,operation.name)]
+        geometry=[pocket_sketch(geometry,operation.name,root)]
         selection=chains.createNewSketchSelection()
         if kind=='pocket-sketch':
             stock=operation.parameters.itemByName('useStockContours')
@@ -235,7 +235,7 @@ def create_from_source(setup,cam,folder,base_bytes,profile,spec):
     if operation.name!=operation_name(spec):operation.name=operation_name(spec)
     return operation
 
-def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda message:None,models=None):
+def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda message:None,models=None,root=None):
     kernel=FusionKernel();expanded=[];records=[];skipped=[]
     automatic=profile.get('geometrySelection')=='plate-brep-v1'
     pockets=None
@@ -274,7 +274,7 @@ def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda mess
             candidate,fit=select_candidate(candidates,feature['region'],kernel,feature['outside'],allowance,depth)
             child={**copy.deepcopy(spec),**candidate,'id':spec['id']+'~f'+str(index+1).zfill(4)}
             operation=create_from_source(setup,cam,folder,base_bytes,profile,child)
-            apply_feature(operation,spec['stage'],feature)
+            apply_feature(operation,spec['stage'],feature,root)
             expanded.append(child)
             records.append(dict(id=child['id'],parent=spec['id'],tool=candidate['tool']['number'],geometryDigest=hashlib.sha256(feature['key'].encode()).hexdigest(),fit=fit))
     return {**profile,'operations':expanded},records,skipped

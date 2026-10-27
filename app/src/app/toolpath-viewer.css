@@ -28,11 +28,7 @@ html[data-theme=dark] .toolpath-notice{background:#3a2c14;color:#f3d8a4;border-c
 .toolpath-markers{position:absolute;left:8px;right:8px;top:0;height:10px;pointer-events:none}
 .toolpath-markers span{position:absolute;top:0;width:3px;height:8px;margin-left:-1px;border-radius:1px}
 .toolpath-markers .marker-pause{width:0;height:0;margin-left:-5px;border-left:5px solid transparent;border-right:5px solid transparent;border-top:8px solid #d98c13;border-radius:0}
-.toolpath-readout{padding:8px 16px 12px;border-top:1px solid var(--line);font-size:12px}
-.readout-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px 14px}
-.readout-grid small{display:block;color:var(--muted);font-size:10px;text-transform:uppercase;letter-spacing:.04em}
-.readout-grid strong{font-weight:600;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
-.readout-grid i,.toolpath-sections i,.toolpath-legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.toolpath-readout{padding:8px 16px 12px;border-top:1px solid var(--line);font-size:12px}.toolpath-sections i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .readout-code{margin:8px 0 0;padding:6px 0 6px 52px;background:var(--control);border:1px solid var(--line);border-radius:4px;font:12px var(--mono);max-height:110px;overflow:hidden}
 .readout-code li{color:var(--muted);white-space:pre}
 .readout-code li.current{color:var(--text);font-weight:700;background:var(--panel2)}
@@ -41,23 +37,18 @@ html[data-theme=dark] .toolpath-notice{background:#3a2c14;color:#f3d8a4;border-c
 .toolpath-side h3{margin:0 0 8px;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted)}
 .toolpath-side p{margin:6px 0}
 .toolpath-side small{color:var(--muted);display:block;line-height:1.45}
-.toolpath-total{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
 .toolpath-mode{display:grid;gap:4px;margin-bottom:6px}
 .toolpath-mode label,.toolpath-files label{display:flex;gap:6px;align-items:center;margin:0;color:var(--text)}
 .toolpath-mode input,.toolpath-files input{width:auto;margin:0}
-.toolpath-files,.toolpath-sections,.toolpath-legend{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}
+.toolpath-files,.toolpath-sections{list-style:none;margin:8px 0 0;padding:0;display:grid;gap:4px}
 .toolpath-files li{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
 .toolpath-files label{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
 .toolpath-files button{padding:3px 8px;font-size:11px}
-.screw-stop{flex-basis:100%;padding-left:22px;color:#a35f00!important}
 .toolpath-sections button{width:100%;display:flex;align-items:flex-start;text-align:left;padding:5px 8px;font-size:12px;white-space:normal;background:transparent;border:1px solid transparent}
 .toolpath-sections button:hover{border-color:var(--line);background:var(--panel2)}
 .toolpath-sections i{flex:none;margin-top:2px}
 .toolpath-sections button small{margin-left:auto;padding-left:8px;display:inline}
 .toolpath-sections .pause-swatch{background:#d98c13;border-radius:50%}
-.toolpath-legend li{display:flex;align-items:center}
-.toolpath-legend .legend-light{background:#cfe0dc;border:1px solid var(--line)}
-.toolpath-legend .legend-dashed{height:0;width:14px;border-radius:0;border-top:2px dashed}
 .toolpath-side .checkbox-label{display:flex;gap:6px;align-items:center;margin:4px 0}
 @media (max-width:900px){
  .toolpath-viewer{height:auto;overflow:auto}

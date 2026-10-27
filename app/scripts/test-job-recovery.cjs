@@ -34,8 +34,8 @@ const snapshot={qty:{part:1},placed:[],stock:{w:100,h:100,t:3},parts:[{id:'part'
  assert.equal((await call('fail',{id:'flaky',token:claim.body.job.token,error:'Toolpath upload failed: connection reset',retryable:true})).status,200);
  let j=await job('flaky');assert.equal(j.status,'queued');assert.match(j.stage,/temporary failure \(attempt 2 of 3\)/);
  claim=await call('claim');assert.equal(claim.body.job.id,'flaky');
- await call('fail',{id:'flaky',token:claim.body.job.token,error:'Traceback ...\nGeometryReview: Stepped pocket needs review'});
- j=await job('flaky');assert.equal(j.status,'failed');assert.match(j.error,/Stepped pocket needs review$/);assert.deepEqual(j.attempts.map(a=>a.reason),['temporary-failure','failed']);
+ await call('fail',{id:'flaky',token:claim.body.job.token,error:'Generation failed: Traceback (most recent call last):\n  File "C:\\Users\\student\\runner.py", line 9\nGeometryReview: Stepped pocket needs review\n'});
+ j=await job('flaky');assert.equal(j.status,'failed');assert.equal(j.error,'GeometryReview: Stepped pocket needs review','tracebacks keep only the final exception');assert.equal(j.attempts.at(-1).error,j.error);assert.deepEqual(j.attempts.map(a=>a.reason),['temporary-failure','failed']);
  console.log('PASS: only failures the runner marks temporary are requeued; geometry and validation failures fail at once.');
 
  // Manual retry keeps the failed attempt and links a new job; no duplicates.

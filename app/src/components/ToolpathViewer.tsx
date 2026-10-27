@@ -19,10 +19,10 @@ const stageName=(stage:string)=>stageLabels[stage as PlateStage]||'Other operati
 export default function ToolpathViewer({job,library,units,close}:{job:string,library:Part[],units:'mm'|'in',close:()=>void}){
  const dialog=useRef<HTMLDialogElement>(null),host=useRef<HTMLDivElement>(null),scene=useRef<ToolpathScene|null>(null);
  const parser=useRef<ReturnType<typeof createToolpathParser>|null>(null),texts=useRef(new Map<string,string[]>()),parsed=useRef(new Map<string,Toolpath>());
- const [data,Data]=useState<Data|null>(null),[outputs,Outputs]=useState<SheetOutputs[]>([]),[error,ErrorText]=useState(''),[status,Status]=useState('Loading generation…');
+ const [data,Data]=useState<Data|null>(null),[outputs,Outputs]=useState<SheetOutputs[]>([]),[error,ErrorText]=useState(''),[status,Status]=useState('Loading…');
  const [sheet,Sheet]=useState(0),[mode,Mode]=useState<'one-path'|'individual'>('individual'),[loaded,Loaded]=useState<Loaded|null>(null),[sceneError,SceneError]=useState('');
  const [time,SetTime]=useState(0),[playing,Playing]=useState(false),[speed,Speed]=useState(10),[notice,Notice]=useState('');
- const [hidden,Hidden]=useState<Record<string,boolean>>({}),[display,Display]=useState({rapids:true,remaining:true,parts:true,stock:true}),[stopAtPauses,StopAtPauses]=useState(true);
+ const [hidden,Hidden]=useState<Record<string,boolean>>({}),[display,Display]=useState({rapids:true,remaining:true,parts:true,stock:true});
  const timeRef=useRef(0);
  useEffect(()=>{const previous=document.activeElement as HTMLElement|null;const element=dialog.current;element?.showModal();parser.current=createToolpathParser();return()=>{parser.current?.dispose();element?.close();previous?.focus()}},[]);
  // Job layout, outputs and run orders.
@@ -30,7 +30,7 @@ export default function ToolpathViewer({job,library,units,close}:{job:string,lib
   const r=await fetch('/api/preview?job='+encodeURIComponent(job),{signal:controller.signal});const d=await r.json();if(!r.ok)throw new Error(d.error||'Cannot read generation');
   const runOrders:Record<number,{groups?:RunGroup[]}>={};
   for(const f of (d.files as OutputFile[]).filter(f=>f.kind==='instructions')){const n=Number(/^sheet-(\d+)/.exec(f.name)?.[1]);const res=await fetch('/api/processing?download='+encodeURIComponent(f.id),{signal:controller.signal});if(res.ok&&n)try{runOrders[n]=await res.json()}catch{/* Older or unreadable run order: fall back to file names. */}}
-  const sheets=sheetOutputs(d.files,runOrders);if(!sheets.length)throw new Error('This generation has no NC files to view.');
+  const sheets=sheetOutputs(d.files,runOrders);if(!sheets.length)throw new Error('This job has no NC files to view.');
   Data(d);Outputs(sheets);Sheet(sheets[0].sheet);Mode(sheets[0].onePath?'one-path':'individual');
  })().catch(e=>{if(e.name!=='AbortError'){ErrorText(e.message);Status('')}});return()=>controller.abort()},[job]);
  const current=outputs.find(s=>s.sheet===sheet);
@@ -69,9 +69,9 @@ export default function ToolpathViewer({job,library,units,close}:{job:string,lib
  // Playback: advance by estimated machine time × speed; stop at program pauses.
  useEffect(()=>{if(!playing||!timeline)return;let last=performance.now(),frame=0;
   const tick=(now:number)=>{const previous=timeRef.current;let next=Math.min(total,previous+(now-last)/1000*speed);last=now;
-   const stop=stopAtPauses?pauseBetween(timeline.markers,previous,next):undefined;if(stop){next=stop.time;Notice(stop.label)}
+   const stop=pauseBetween(timeline.markers,previous,next);if(stop){next=stop.time;Notice(stop.label)}
    seek(next);if(stop||next>=total){Playing(false);return}frame=requestAnimationFrame(tick)};
-  frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame)},[playing,speed,timeline,stopAtPauses])
+  frame=requestAnimationFrame(tick);return()=>cancelAnimationFrame(frame)},[playing,speed,timeline])
  function togglePlay(){if(!timeline)return;if(!playing&&timeRef.current>=total-1e-6)seek(0);Notice('');Playing(!playing)}
  // Step one NC line: forward shows the next line completed, back the previous one.
  function step(direction:1|-1){if(!timeline)return;Playing(false);const at=locate(timeline.programs,timeRef.current);if(!at)return;const programs=timeline.programs;
@@ -81,7 +81,7 @@ export default function ToolpathViewer({job,library,units,close}:{job:string,lib
   let program=at.program,path=programs[program].path,seg=at.segment;
   if(direction>0){const done=at.local>=path.endTimes[seg]-1e-9;if(done&&seg===lastOfLine(path,seg)){if(seg<path.segmentCount-1)seg++;else if(program<programs.length-1){program++;path=programs[program].path;seg=0}else return}seek(endOf(program,lastOfLine(path,seg)))}
   else{const first=firstOfLine(path,seg);if(first>0)seek(endOf(program,first-1));else if(program>0)seek(endOf(program-1,programs[program-1].path.segmentCount-1));else seek(0)}}
- useEffect(()=>{const key=(e:KeyboardEvent)=>{if((e.target as HTMLElement)?.closest('input,select,textarea'))return;if(e.key===' '){e.preventDefault();togglePlay()}else if(e.key==='ArrowRight'){e.preventDefault();step(1)}else if(e.key==='ArrowLeft'){e.preventDefault();step(-1)}};const element=dialog.current;element?.addEventListener('keydown',key);return()=>element?.removeEventListener('keydown',key)});
+ useEffect(()=>{const key=(e:KeyboardEvent)=>{if((e.target as HTMLElement)?.closest('input,select,textarea'))return;if(e.key===' '&&(e.target as HTMLElement)?.closest('button,summary,a,[role=button]'))return;if(e.key===' '){e.preventDefault();togglePlay()}else if(e.key==='ArrowRight'){e.preventDefault();step(1)}else if(e.key==='ArrowLeft'){e.preventDefault();step(-1)}};const element=dialog.current;element?.addEventListener('keydown',key);return()=>element?.removeEventListener('keydown',key)});
  // Readout for the current move.
  const at=timeline?locate(timeline.programs,time):null,program=at&&timeline?timeline.programs[at.program]:null,path=program?.path;
  const seg=at?.segment??0,lineIndex=path?path.lines[seg]:0,sourceLines=program?texts.current.get(program.file.id):undefined;
@@ -90,9 +90,9 @@ export default function ToolpathViewer({job,library,units,close}:{job:string,lib
  const length=(mm:number)=>units==='in'?`${(mm/25.4).toFixed(4)} in`:`${mm.toFixed(3)} mm`;
  const rate=(mmPerMin:number)=>units==='in'?`${(mmPerMin/25.4).toFixed(1)} in/min`:`${Math.round(mmPerMin)} mm/min`;
  const stageRuns=useMemo(()=>{const runs:{stage:string,time:number,count:number,program:number}[]=[];for(const m of timeline?.markers||[])if(m.kind==='section'){const last=runs.at(-1);if(last&&last.stage===m.stage&&last.program===m.program)last.count++;else runs.push({stage:m.stage||'other',time:m.time,count:1,program:m.program})}return runs},[timeline]);
- const totals=useMemo(()=>{const t={cut:0,rapid:0,dwell:0,pauses:0,warnings:new Set<string>()};for(const p of timeline?.programs||[]){t.cut+=p.path.totals.cutTime;t.rapid+=p.path.totals.rapidTime;t.dwell+=p.path.totals.dwellTime;p.path.warnings.forEach(w=>t.warnings.add(w))}t.pauses=timeline?.markers.filter(m=>m.kind==='pause').length||0;return t},[timeline]);
+ const warnings=useMemo(()=>new Set((timeline?.programs||[]).flatMap(p=>p.path.warnings)),[timeline]);
  // Only stock-related warnings matter to the operator; G53/home gaps are expected.
- const stockWarnings=[...totals.warnings].filter(w=>/stock/.test(w));
+ const stockWarnings=[...warnings].filter(w=>/stock/.test(w));
  const setView=(view:StageView)=>scene.current?.setView(view);
  return <dialog ref={dialog} className="toolpath-viewer" onCancel={e=>{e.preventDefault();close()}} aria-labelledby="toolpath-viewer-title">
   <div className="viewer-header"><div><h2 id="toolpath-viewer-title">{data?.name||'Toolpaths'}</h2></div><button aria-label="Close toolpath viewer" onClick={close}>×</button></div>
@@ -130,7 +130,7 @@ export default function ToolpathViewer({job,library,units,close}:{job:string,lib
    </div>
    <div className="toolpath-side" role="complementary" aria-label="Toolpath details">
     {!!data?.checks?.length&&<section className="toolpath-alert" role="alert"><h3>Do not run this output</h3>{data.checks.map(c=><p key={c}>{c}</p>)}</section>}
-    <section><h3>Estimated time</h3><p className="toolpath-total">{formatDuration(total)}</p></section>
+    
     {current&&((current.onePath&&current.individual.length>0)||(timeline?.programs.length||0)>1||!!loaded?.failures.length)&&<section><h3>Programs</h3>
      {current.onePath&&current.individual.length>0&&<div className="toolpath-mode" role="radiogroup" aria-label="Program set"><label><input type="radio" checked={mode==='one-path'} onChange={()=>Mode('one-path')}/>One-path program</label><label><input type="radio" checked={mode==='individual'} onChange={()=>Mode('individual')}/>Individual files ({current.individual.length})</label></div>}
      

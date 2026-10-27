@@ -22,7 +22,13 @@ const fileStage=/^sheet-\d+-\d{2,4}-([a-z-]+)-t\d+\.nc$/,outsideFile=/^sheet-\d+
 const label=(stage:string)=>stageLabels[stage as PlateStage]||'Toolpath';
 const mm=(v:number)=>v.toFixed(2);
 
-export function toolpathIssues(snapshot:any,files:{name:string,text:string}[],meshes:Record<string,Mesh[]|undefined>):ToolpathIssue[]{
+// The check reads larger files than the browser viewer (3,000,000 segments).
+export const CHECK_SEGMENTS=8_000_000;
+const unchecked=(file:string,reason:string):ToolpathIssue=>({file,line:0,count:0,message:`${file}: could not be checked for gouges (${reason.replace(/\.$/,'')}).`});
+
+/** Files that cannot be read, or cutting moves whose tool diameter is unknown,
+ * are issues too: an unchecked file must never be published as checked. */
+export function toolpathIssues(snapshot:any,files:{name:string,text:string}[],meshes:Record<string,Mesh[]|undefined>,maxSegments=CHECK_SEGMENTS):ToolpathIssue[]{
  // Only app tool profiles guarantee flat end mills with known diameters; legacy
  // template-only jobs may use other cutter shapes this check cannot model.
  if(!snapshot.camProfile?.operations?.length)return [];
@@ -37,16 +43,15 @@ export function toolpathIssues(snapshot:any,files:{name:string,text:string}[],me
     ?{kind:'height',map:heightmap(placed.map((p:any)=>({meshes:meshes[p.part]!,matrix:workMatrix(p,geometryOf(p.part),snapshot.stock.t)})))}
     :{kind:'outline',index:silhouetteIndex(placed.flatMap((p:any)=>{const g=geometryOf(p.part);return g?[{x:p.x,y:p.y,rot:p.rot,geometry:g}]:[]}))});
   }
-  const check=sheets.get(sheet)!;
-  let path:Toolpath;try{path=parseToolpath(f.text)}catch{continue} // unreadable files are reported by the viewer
+  const check=sheets.get(sheet)!,onePath=/-one-path-t\d+\.nc$/.test(f.name);
+  if(check.kind==='height'?!check.map:check.index.empty||!onePath&&!outsideFile.test(f.name))continue; // nothing to check against
+  let path:Toolpath;try{path=parseToolpath(f.text,{maxSegments})}catch(e){const reason=(e as Error).message;if(!/^No drawable toolpath/.test(reason))issues.push(unchecked(f.name,reason));continue} // a file with no moves cuts nothing
   if(check.kind==='height'){
-   if(!check.map)continue;
-   const {gouge}=findGouge(path,check.map,tool=>diameters.get(tool));if(!gouge)continue;
+   const {gouge,unchecked:skipped}=findGouge(path,check.map!,tool=>diameters.get(tool));
+   if(!gouge){if(skipped)issues.push(unchecked(f.name,`${skipped} cutting move${skipped>1?'s use a tool':' uses a tool'} with no known diameter`));continue}
    const stage=gouge.stage!=='other'?gouge.stage:fileStage.exec(f.name)?.[1]||'other';
    issues.push({file:f.name,line:gouge.line,count:gouge.count,message:`${f.name} line ${gouge.line}: ${label(stage).toLowerCase()} cuts into the part (${gouge.count} cutting move${gouge.count>1?'s':''}). T${gouge.tool} (${gouge.diameter} mm) at X${mm(gouge.x)} Y${mm(gouge.y)} Z${mm(gouge.z)}, where the part surface is Z${mm(gouge.material)}.${stage==='outside-contours'?' The contour is on the wrong side.':''}`});
   }else{
-   if(check.index.empty)continue;
-   const onePath=/-one-path-t\d+\.nc$/.test(f.name);if(!onePath&&!outsideFile.test(f.name))continue;
    const issue=outsideContourIssue(path,check.index,f.name,!onePath);
    if(issue)issues.push({file:f.name,line:issue.line,count:issue.count,message:describeSideIssue(issue)});
   }
