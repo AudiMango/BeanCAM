@@ -69,3 +69,8 @@ html[data-theme=dark] .toolpath-notice{background:#3a2c14;color:#f3d8a4;border-c
 .toolpath-side .toolpath-alert h3{color:#a1283b}
 html[data-theme=dark] .toolpath-side .toolpath-alert{background:#3a1820;color:#f3c2ca;border-color:#8f2f3e}
 html[data-theme=dark] .toolpath-side .toolpath-alert h3{color:#f19aa7}
+.readout-row{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
+.readout-row i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+.readout-details{margin-top:6px}
+.readout-details summary{cursor:pointer;color:var(--muted);font-size:11px}
+.readout-details p{margin:6px 0 0;color:var(--muted);overflow-wrap:anywhere}

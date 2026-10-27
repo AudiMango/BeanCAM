@@ -3,6 +3,30 @@
 Updated October 26, 2026. This current checkpoint supersedes older host/status
 claims below; dated sections retain their original verification scope.
 
+## UI simplification and feature freeze — October 27, 2026
+
+No new features (recorded in `PROJECT-CONTEXT.md`, with the beginner-first UX rule
+for rookie and junior FRC members). This pass only removed clutter:
+
+- Toolpath preview: name-only header; Fit / Sheet / Top / 3D; one Play button with
+  time and speed; one readout line (stage, tool, feed) with NC line and XYZ under
+  **Details**; sidebar keeps the safety alert, estimated time, operations and the
+  Rapid moves / Parts toggles. Programs and stock warnings appear only when relevant.
+- Create CAM: removed the queue summary, test-parts button, geometry column, the
+  duplicate stock and processing summaries; profile-only options show only when
+  they apply; the arrangement action lives inside **Adjust arrangement**.
+- Queue / Completed / Saved: no duplicate headings, status filter or format
+  column; job cards show the stage only when it adds information; queued jobs
+  show their queue position instead of an empty progress bar; previous attempts
+  show only after an automatic retry.
+- Settings: no duplicate setup name / material; **Save settings**; inch values
+  shown to 4 decimals. STEP viewer: "N mm thick", no details disclosure.
+- Info toasts close after 5 s; phone layout fits 390 px with a 2 × 2 nav.
+
+Verified with typecheck, `npm test`, `npm run test:runner`, production build and
+desktop / phone / dark screenshots of every screen (no console errors). The red
+toolpath alert seen in those screenshots comes from the synthetic seed data.
+
 ## Toolpath gouge check and retries — October 27, 2026
 
 **Gouge check:** completion is now rejected when any posted NC cuts into a part,
