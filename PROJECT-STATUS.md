@@ -26,6 +26,8 @@ of a blank install. Fixes only (feature freeze):
   longer opens extra sheets on large stock; queue polling no longer parses full
   job snapshots; stale progress/attempt rows are removed.
 - Removed dead code (STEP measuring path, unused viewer state, orphaned CSS).
+- Fresh installs start in round inches: 24 × 24 × 0.25 in stock, 5/16 in part
+  spacing, 1/2 in edge margin, 1/16 in snap. Saved machine settings still win.
 
 Verified: typecheck, `npm test`, `npm run test:runner`, production build, and a
 browser replay of every reported bug on a blank install (18/18 pass, no console
