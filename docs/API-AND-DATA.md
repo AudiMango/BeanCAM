@@ -26,13 +26,12 @@ Consumers must check status and read the error body; do not assume uniform REST 
 | Route | Request | Response / mutation |
 |---|---|---|
 | `GET /api/workspace` | None | `{parts, setups}` with parsed meshes and saved setup JSON strings / included part summaries |
-| `POST /api/workspace` multipart | Repeated `files` fields, 1–30 STEP files | Parse then atomically save source records; `{ok:true}` |
+| `POST /api/workspace` multipart | Repeated `files` fields, 1–30 STEP files | Parse then atomically save source records; files with the same name and bytes as a stored part are skipped; `{ok:true,added:[names],skipped:[names]}` |
 | Same, JSON | `{action:"save",name,setup}` | New saved setup UUID, included names/quantities frozen; `{ok:true}` (ID not returned) |
-| Same, JSON | `{action:"samples"}` | Load missing named local `data/test-parts/*.step` fixtures; dev convenience |
 | `GET /api/processing` | None | Jobs, complete-job artifact metadata, runner availability, settings, profiles, template sources, tool libraries/overrides, default post and `rapidRates` |
 | Same | `?download=<artifact-id>` | Complete-job artifact bytes and attachment filename |
 | Same | `?part=<part-id>` | Original STEP bytes and attachment filename |
-| `POST /api/processing` multipart | `kind=post|template|tools`, `file` | Save versioned original asset; `{ok:true}` |
+| `POST /api/processing` multipart | `kind=post|template|tools`, `file` | Save versioned original asset; `{ok:true,asset:{id,kind,name}}` |
 | Same, JSON | `{action:"settings",stock,machining}` | Reusable machining selection and clearance subset; `{ok:true}` |
 | Same, JSON | `{action:"tool-numbers",library,numbers}` | Unique integer number overrides for imported 4/5/6 mm references |
 | Same, JSON | `{action:"rapid-rates",rapid:{xy,z}}` | Viewer-only rapid limits, mm/min, 60–100000; settings key `rapid-rates`; default `{xy:5080,z:2540}` (200/100 ipm); never changes posted NC |
