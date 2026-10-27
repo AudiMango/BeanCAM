@@ -1,7 +1,9 @@
-import {db} from '../../../lib/store';
+import {db,partMeshes} from '../../../lib/store';
 import {workMatrix} from '../../../lib/placement';
 import {readRapidRates} from '../../../lib/rapid-rates';
-import {outsideContourIssues,describeSideIssue} from '../../../lib/side-check';
+import {toolpathIssues} from '../../../lib/toolpath-check';
+// Completed jobs are immutable: cache their check results for this server process.
+const checked=new Map<string,string[]>();
 export const runtime='nodejs';export const dynamic='force-dynamic';
 type Tool={number:number,name:string,diameter:number,fluteLength:number|null,overallLength:number|null,shaftDiameter:number|null};
 /** Frozen layout, placements and output metadata for a completed job's toolpath viewer. */
@@ -20,6 +22,6 @@ export async function GET(req:Request){const d=db();try{
    ...(library.has(p.id)?{}:{triangles:p.geometry.triangles||[]})})),
   tools:[...tools.values()].sort((a,b)=>a.number-b.number),rapidRates:readRapidRates(d),
   files:d.prepare("SELECT id,name,kind FROM artifacts WHERE job=? AND kind IN ('nc','instructions') ORDER BY name").all(id),
-  // Older completed jobs predate the publish-time side check.
-  checks:outsideContourIssues(s,(d.prepare("SELECT name,bytes FROM artifacts WHERE job=? AND kind='nc'").all(id) as {name:string,bytes:Uint8Array}[]).map(f=>({name:f.name,text:Buffer.from(f.bytes).toString('utf8')}))).map(describeSideIssue)});
+  // Older completed jobs predate the publish-time toolpath check.
+  checks:checked.get(id!)??(()=>{const result=toolpathIssues(s,(d.prepare("SELECT name,bytes FROM artifacts WHERE job=? AND kind='nc'").all(id) as {name:string,bytes:Uint8Array}[]).map(f=>({name:f.name,text:Buffer.from(f.bytes).toString('utf8')})),partMeshes(d,s)).map(i=>i.message);checked.set(id!,result);return result})()});
  }finally{d.close()}}

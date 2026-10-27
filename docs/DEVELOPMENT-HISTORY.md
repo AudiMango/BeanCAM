@@ -211,3 +211,12 @@ outside-contour cutting move puts the tool centre over a part silhouette, and th
 viewer warns on older jobs. Native Fusion verification of the new selection is
 required after reloading the add-in.
 
+## 13. Gouge check and crash recovery
+
+The outside-side check was generalized into a gouge check for every stage: posted
+NC is replayed against a height map of the placed source meshes (feature-up,
+no undercuts), and any cutting move whose tool footprint has material above its
+tip blocks publication. Runner disconnects now requeue jobs (3 attempts) and the
+runner marks only temporary failures as retryable, so geometry problems are not
+retried pointlessly; a Retry button covers the rest.
+

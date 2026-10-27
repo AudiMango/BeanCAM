@@ -21,6 +21,14 @@ TASK_ENTERED = threading.Event()
 LOG_LOCK = threading.Lock()
 LOG_PATH = os.path.join(os.path.dirname(__file__),'BeanCAM-runner.log')
 
+class TransientError(RuntimeError):
+    """A failure worth an automatic retry (server/network trouble, Fusion busy)."""
+
+def transient(error):
+    # Geometry review, validation and Fusion API errors would fail again; only
+    # connection problems, server errors and interruptions are retried.
+    return isinstance(error,(TransientError,urllib.error.URLError,TimeoutError,ConnectionError))
+
 class LeaseLostError(RuntimeError):
     pass
 
@@ -44,7 +52,7 @@ def request(action, **data):
     except urllib.error.HTTPError as error:
         try:message=json.load(error).get('error','HTTP '+str(error.code))
         except Exception:message='HTTP '+str(error.code)
-        error_type=LeaseLostError if str(message)=='Lease expired or job cancelled' else RuntimeError
+        error_type=LeaseLostError if str(message)=='Lease expired or job cancelled' else TransientError if error.code>=500 else RuntimeError
         raise error_type(str(message)[:500]) from None
 
 def report(action, **data):
@@ -64,7 +72,7 @@ def polling():
                 report('heartbeat')
                 if not TASK_ENTERED.is_set() and dispatched_at is not None:
                     if time.monotonic()-dispatched_at>=60:
-                        try:report('fail',error='Fusion task handler did not start within 60 seconds. Check Fusion for an open dialog or active command.')
+                        try:report('fail',error='Fusion task handler did not start within 60 seconds. Check Fusion for an open dialog or active command.',retryable=True)
                         finally:CURRENT=None;BUSY.clear();dispatched_at=None
                         continue
                     accepted=APP.fireCustomEvent(EVENT,CURRENT['id'])
@@ -129,7 +137,8 @@ def wait_for_toolpaths(future,progress):
         progress('Generating toolpaths','toolpaths',**counts)
     while not future.isGenerationCompleted:
         now=time.monotonic()
-        if STOP.is_set() or now-started>1800:raise RuntimeError('Generation interrupted or timed out')
+        if STOP.is_set():raise TransientError('Generation interrupted because the BeanCAM add-in stopped')
+        if now-started>1800:raise RuntimeError('Toolpath generation exceeded 30 minutes')
         if now-last_report>=5:
             update();last_report=now
         adsk.doEvents();time.sleep(.1)
@@ -323,9 +332,9 @@ class Handler(adsk.core.CustomEventHandler):
         trace('Fusion task handler entered for '+str((CURRENT or {}).get('id')))
         documents=[]
         try:generate(CURRENT,documents)
-        except Exception:
+        except Exception as failure:
             error=traceback.format_exc();trace(error);APP.log(error)
-            try:report('fail',error=error)
+            try:report('fail',error=error,retryable=transient(failure))
             except Exception:pass
         finally:
             try:

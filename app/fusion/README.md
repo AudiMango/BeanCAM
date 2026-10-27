@@ -80,7 +80,9 @@ Actual Part 48 single-plate exports/downloads and preview passed on the Mac;
 reopening exported F3D and physical machining remain unverified. General blind/
 stepped/island/sloped geometry, every material, Windows parity and multi-part
 coverage are not established by that one test. Synchronous network requests may
-block Fusion briefly; there is no independent pause UI or crash resume.
+block Fusion briefly; there is no independent pause UI. Failures are reported with
+`retryable` true only for temporary causes (network, server 5xx, add-in stopped,
+Fusion busy); the server then restarts the job from the beginning, up to 3 attempts.
 
 `python3 scripts/package-runner.py` builds an ignored credential-free bundle for
 macOS/Windows under `app/data/`. It includes source/manifest/example config and

@@ -10,4 +10,6 @@ CREATE TABLE IF NOT EXISTS artifacts(id TEXT PRIMARY KEY,job TEXT,name TEXT,kind
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY,value TEXT);
 CREATE TABLE IF NOT EXISTS runners(id TEXT PRIMARY KEY,seen INTEGER);`);return d;}
 export function parts(d:DatabaseSync){return d.prepare('SELECT id,name,mesh FROM parts').all().map((p:any)=>({id:p.id,name:p.name,meshes:JSON.parse(p.mesh)}))}
+/** Source meshes for a frozen job's parts (absent when a source was removed). */
+export function partMeshes(d:DatabaseSync,snapshot:{parts?:{id:string}[]}){const meshes:Record<string,any>={};for(const p of snapshot.parts||[]){const row=d.prepare('SELECT mesh FROM parts WHERE id=?').get(p.id) as {mesh:string}|undefined;if(row)meshes[p.id]=JSON.parse(row.mesh)}return meshes}
 export function guard(req:Request){const o=req.headers.get('origin');if(o&&new URL(o).host!==req.headers.get('host'))throw Error('Invalid request origin');}

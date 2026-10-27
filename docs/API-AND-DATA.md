@@ -37,6 +37,7 @@ Consumers must check status and read the error body; do not assume uniform REST 
 | Same, JSON | `{action:"tool-numbers",library,numbers}` | Unique integer number overrides for imported 4/5/6 mm references |
 | Same, JSON | `{action:"rapid-rates",rapid:{xy,z}}` | Viewer-only rapid limits, mm/min, 60–100000; settings key `rapid-rates`; default `{xy:5080,z:2540}` (200/100 ipm); never changes posted NC |
 | Same, JSON | `{action:"generate",name,setup}` | Validate/freeze/enqueue; `{id:<job UUID>}` |
+| Same, JSON | `{action:"retry",id}` | Failed/cancelled job → new queued job with the same frozen snapshot plus `retryOf`; the failed job stays; refuses duplicates and removed sources/assets; `{id}` |
 | Same, JSON | `{action:"cancel",id}` | Queued/running → cancelled, invalidate claim token |
 | `GET /api/profiles` | None | `{profiles,sources}` |
 | `POST /api/profiles` | Full profiles object incl. current `revision` | Validate, revision-CAS save; `{profiles}` with incremented revision |
@@ -44,10 +45,16 @@ Consumers must check status and read the error body; do not assume uniform REST 
 | `POST /api/remove` | `{kind:"job"|"setup"|"part",id,confirmed:true}` | Transactional explicit removal; `{ok:true}` |
 | `POST /api/runner` | Runner protocol below | Claim/heartbeat/progress/fail/complete |
 
-Runner `complete` is also rejected when any posted outside-contour program (stage
-file or one-path outside section) moves the tool centre over a part's frozen
-silhouette below the stock top: the contour is on the wrong side. See
-`lib/side-check.ts`.
+Runner `complete` is also rejected when any posted NC (every stage file, one-path
+program or legacy sheet file) gouges a part: a cutting move below the stock top
+whose flat-end-mill footprint (radius minus 0.5 mm) contains part material above
+the tool tip, using a 0.5 mm height map of the placed source meshes
+(`lib/gouge-check.ts`, `lib/toolpath-check.ts`). This catches wrong-side contours,
+pockets cleared outside their opening and cuts below a CAD floor. Gouges under
+about 0.5 mm are below its resolution. If a source mesh was removed, that sheet
+falls back to the outline-only outside-contour check (`lib/side-check.ts`).
+Legacy template-only jobs (no app tool profile, cutter shapes unknown) are not checked.
+`GET /api/preview` returns the same results as `checks` for older jobs.
 
 Processing GET expires overdue running claims even if no runner is connected.
 Jobs include stage/status/error, creation time, included parts/quantities, progress
@@ -132,10 +139,15 @@ Capabilities: `cam-profiles-v1`, `operation-tool-output-v1`, `feature-fit-v1`,
 - `progress`: `id,token,stage`, optional `progress` with phase, paired sheet/sheets
   or completed/total counts. Phases: preparing/importing/setup/recognition/toolpaths/
   validating/exporting/uploading. `startedAt` is retained; counts are validated.
-- `fail`: `id,token,error` → failed; no automatic requeue.
+- `fail`: `id,token,error`, optional boolean `retryable`. Retryable failures (network,
+  server 5xx, add-in stopped, Fusion busy) requeue up to 3 attempts; others fail.
 - `complete`: `id,token,files:[{name,bytes:<base64>}]` → validate and atomically publish.
 
 Status: queued → running → complete/failed/cancelled; queued may be cancelled.
+An expired lease (runner stopped responding) requeues the job from the start, up
+to 3 attempts in total, then fails. Each ended attempt is logged under settings
+`job-attempts:<id>` and returned as `attempts:[{at,reason,error}]`, `maxAttempts`
+and `retryOf` in `GET /api/processing` jobs (`lib/job-recovery.ts`).
 Cancelled, expired or completed tokens cannot upload later results. Claim uses
 `BEGIN IMMEDIATE`; eligible queue ordering is created time then rowid.
 The runner has a 30-second HTTP timeout, 5-second polling/heartbeats and 60-second
