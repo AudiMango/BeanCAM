@@ -8,11 +8,14 @@ import {moveLabels,MOVE_RAPID,type RapidRates,type Toolpath} from '../lib/nc-too
 import {rotated} from '../lib/shapes';
 import {stageLabels,type PlateStage} from '../lib/plate-recipe';
 import type {StageView} from '../lib/three-stage';
+import {api,request} from '../lib/api-client';
 
 type Tool={number:number,name:string,diameter:number,fluteLength:number|null,overallLength:number|null,shaftDiameter:number|null};
 type Data={name:string,stock:{w:number,h:number,t:number,material:string},placed:Placement[],placements:{id:string,part:string,sheet:number,matrix:number[]}[],
  parts:{id:string,name:string,w:number,h:number,t:number,available:boolean,triangles?:number[][]}[],tools:Tool[],rapidRates:RapidRates,files:OutputFile[],checks?:string[]};
 type Loaded={key:string,entries:{file:ProgramFile,path:Toolpath}[],failures:string[]};
+/** Viewer reads use view=1: they still load NC that today's check flags (plain downloads of it are refused). */
+const viewUrl=(id:string)=>'/api/processing?download='+encodeURIComponent(id)+'&view=1';
 const speeds=[1,2,5,10,20,50,100,200];
 const stageName=(stage:string)=>stageLabels[stage as PlateStage]||'Other operations';
 
@@ -27,9 +30,9 @@ export default function ToolpathViewer({job,library,units,close}:{job:string,lib
  useEffect(()=>{const previous=document.activeElement as HTMLElement|null;const element=dialog.current;element?.showModal();parser.current=createToolpathParser();return()=>{parser.current?.dispose();element?.close();previous?.focus()}},[]);
  // Job layout, outputs and run orders.
  useEffect(()=>{const controller=new AbortController();(async()=>{
-  const r=await fetch('/api/preview?job='+encodeURIComponent(job),{signal:controller.signal});const d=await r.json();if(!r.ok)throw new Error(d.error||'Cannot read generation');
+  const d=await api('/api/preview?job='+encodeURIComponent(job),undefined,{signal:controller.signal});
   const runOrders:Record<number,{groups?:RunGroup[]}>={};
-  for(const f of (d.files as OutputFile[]).filter(f=>f.kind==='instructions')){const n=Number(/^sheet-(\d+)/.exec(f.name)?.[1]);const res=await fetch('/api/processing?download='+encodeURIComponent(f.id),{signal:controller.signal});if(res.ok&&n)try{runOrders[n]=await res.json()}catch{/* Older or unreadable run order: fall back to file names. */}}
+  for(const f of (d.files as OutputFile[]).filter(f=>f.kind==='instructions')){const n=Number(/^sheet-(\d+)/.exec(f.name)?.[1]);if(n)try{runOrders[n]=await api(viewUrl(f.id),undefined,{signal:controller.signal})}catch(e){if((e as Error).name==='AbortError')throw e/* Older or unreadable run order: fall back to file names. */}}
   const sheets=sheetOutputs(d.files,runOrders);if(!sheets.length)throw new Error('This job has no NC files to view.');
   Data(d);Outputs(sheets);Sheet(sheets[0].sheet);Mode(sheets[0].onePath?'one-path':'individual');
  })().catch(e=>{if(e.name!=='AbortError'){ErrorText(e.message);Status('')}});return()=>controller.abort()},[job]);
@@ -41,7 +44,7 @@ export default function ToolpathViewer({job,library,units,close}:{job:string,lib
   const entries:Loaded['entries']=[],failures:string[]=[];
   for(const [i,file] of files.entries()){
    if(cancelled)return;Status(`Reading ${file.name}${files.length>1?` (${i+1} of ${files.length})`:''}…`);
-   try{let path=parsed.current.get(file.id);if(!path){const r=await fetch('/api/processing?download='+encodeURIComponent(file.id));if(!r.ok)throw new Error('Cannot download file');const text=await r.text();texts.current.set(file.id,text.split(/\r?\n/));path=await parser.current!.parse(text,{rapid:data.rapidRates,stock:data.stock});parsed.current.set(file.id,path)}entries.push({file,path})}
+   try{let path=parsed.current.get(file.id);if(!path){const text=await (await request(viewUrl(file.id))).text();texts.current.set(file.id,text.split(/\r?\n/));path=await parser.current!.parse(text,{rapid:data.rapidRates,stock:data.stock});parsed.current.set(file.id,path)}entries.push({file,path})}
    catch(e){failures.push(`${file.name}: ${(e as Error).message}`)}
   }
   if(cancelled)return;Status('');timeRef.current=0;SetTime(0);Loaded({key:loadKey,entries,failures});
