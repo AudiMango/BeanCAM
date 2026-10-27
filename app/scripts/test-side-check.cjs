@@ -2,7 +2,7 @@
 // detected in posted NC and rejected at publish time; correct contours pass.
 const fs=require('node:fs'),path=require('node:path'),assert=require('node:assert/strict'),ts=require('typescript');
 require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
-const {silhouetteIndex,outsideContourIssue,outsideContourIssues,describeSideIssue}=require('../src/lib/side-check.ts');
+const {silhouetteIndex,outsideContourIssue,describeSideIssue}=require('../src/lib/side-check.ts'),{toolpathIssues}=require('../src/lib/toolpath-check.ts');
 const {parseToolpath}=require('../src/lib/nc-toolpath.ts'),{geometry}=require('../src/lib/domain.ts'),{workMatrix}=require('../src/lib/placement.ts');
 const {validateArtifacts}=require('../src/lib/job-artifacts.ts');
 
@@ -39,6 +39,8 @@ console.log('PASS: silhouette placement matches the runner placement for 0/90/18
 // One-path programs: only the outside-contour section is checked.
 const fixture=fs.readFileSync(path.join(__dirname,'fixtures/synthetic-one-path-t2.nc'),'utf8'); // outside path X8–52, Y8–42
 const snap=(x,y)=>({placed:[{id:'a',part:'p',x,y,rot:0,sheet:1}],parts:[{id:'p',geometry:g}]});
+// The publish-time check without source meshes: the outline-only outside-contour fallback.
+const outsideContourIssues=(snapshot,files)=>toolpathIssues({...snapshot,camProfile:{operations:[{candidates:[{tool:{number:2,diameter:4}}]}]}},files,{});
 assert.deepEqual(outsideContourIssues(snap(10,10),[{name:'sheet-1-one-path-t2.nc',text:fixture}]),[],'contour 2 mm outside a part at (10,10)');
 let found=outsideContourIssues(snap(6,6),[{name:'sheet-1-one-path-t2.nc',text:fixture}]);
 assert.equal(found.length,1);assert(found[0].line>50,'reported inside the outside-contours section, not bores/pockets');

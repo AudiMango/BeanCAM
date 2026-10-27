@@ -1,4 +1,4 @@
-import {parseToolpath,type Toolpath} from './nc-toolpath';
+import type {Toolpath} from './nc-toolpath';
 import {rotated} from './shapes';
 
 /** Outside-contour side check: a correct outside contour keeps the tool centre
@@ -53,23 +53,6 @@ export function outsideContourIssue(path:Toolpath,index:ReturnType<typeof silhou
  return first?{...first,count}:null;
 }
 
-const individualOutside=/^sheet-(\d+)-\d{2,4}-outside-contours-t\d+\.nc$/,onePath=/^sheet-(\d+)-one-path-t\d+\.nc$/;
-
-/** Check every outside-contour NC file of a frozen job. Files the viewer cannot
- * read are skipped here (the viewer reports them separately). */
-export function outsideContourIssues(snapshot:any,files:{name:string,text:string}[]):SideIssue[]{
- const issues:SideIssue[]=[],indexes=new Map<number,ReturnType<typeof silhouetteIndex>>();
- for(const f of files){
-  const m=individualOutside.exec(f.name)||onePath.exec(f.name);if(!m)continue;
-  const sheet=Number(m[1]);
-  if(!indexes.has(sheet))indexes.set(sheet,silhouetteIndex((snapshot.placed||[]).filter((p:any)=>p.sheet===sheet).flatMap((p:any)=>{const g=(snapshot.parts||[]).find((part:any)=>part.id===p.part)?.geometry;return g?[{x:p.x,y:p.y,rot:p.rot,geometry:g}]:[]})));
-  const index=indexes.get(sheet)!;if(index.empty)continue;
-  let path:Toolpath;try{path=parseToolpath(f.text)}catch{continue}
-  const issue=outsideContourIssue(path,index,f.name,individualOutside.test(f.name));if(issue)issues.push(issue);
- }
- return issues;
-}
-
 export function describeSideIssue(i:SideIssue){
- return `${i.file} line ${i.line}: the outside contour's tool centre runs over the part (${i.count} cutting moves, first near X${i.x.toFixed(2)} Y${i.y.toFixed(2)} mm). The contour is on the wrong side and would cut into the part.`;
+ return `${i.file} line ${i.line}: the outside contour's tool centre runs over the part (${i.count} move${i.count===1?'':'s'}, first near X${i.x.toFixed(2)} Y${i.y.toFixed(2)} mm). The contour is on the wrong side and would cut into the part.`;
 }

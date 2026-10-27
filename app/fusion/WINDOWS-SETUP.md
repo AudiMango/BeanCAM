@@ -16,7 +16,9 @@ npm run start:lan
 
 Open `http://YOUR_MAC_IP:3002` on the runner computer to verify connectivity.
 Use the host's current reachable LAN address; localhost on the runner will not
-reach another machine. This is a local test service, not a public authenticated
+reach another machine. The host's IP address or computer name works as is; any
+other name (a DNS alias, for example) must be added to `BEANCAM_ALLOWED_HOSTS` on
+the server, or BeanCAM answers 403. This is a local test service, not a public authenticated
 production deployment. Full operational details are in the repository's
 `docs/OPERATIONS.md` (not included in the runner ZIP).
 

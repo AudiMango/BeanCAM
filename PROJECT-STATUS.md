@@ -15,9 +15,10 @@ gouge check section below.
   move. The height map is conservative (0.25 mm cells holding an upper bound of
   the part surface near each cell), so thin walls and webs are never missed:
   material about 0.5 mm or more inside the tool radius is always reported (wall
-  gouges from 0.28 mm were caught in tests) and less than 0.1 mm never is. Tools
-  too small to check count as unchecked. Every CAM-profile job is checked at
-  completion, including older snapshots.
+  gouges from 0.28 mm were caught in tests) and less than 0.1 mm never is.
+  Sheets over about 2 × 2 m use 0.5 mm cells (always reported from about
+  0.9 mm). Tools too small to check count as unchecked. Every CAM-profile job is
+  checked at completion, including older snapshots.
 - Completed jobs: results are stored per job (older jobs are checked once, one
   per poll). A job whose NC fails today's check shows **Do not run**, hides its
   NC files and refuses NC downloads; the toolpath viewer still shows the problem.
@@ -36,8 +37,9 @@ gouge check section below.
   for other settings is re-nested; a quantity change keeps the other parts'
   placements (undoable). STEP uploads report each file (added, skipped or the
   reason it failed).
-- Plate-recipe jobs need stock within 0.01 mm of the part thickness (Fusion's
-  recognition tolerance); other jobs keep 0.15 mm. The message gives mm and in.
+- With an operation template selected (BEAN recipe or app template), stock must
+  be within 0.01 mm of the part thickness (Fusion's recognition tolerance); other
+  jobs keep 0.15 mm. The message gives mm and in.
 - Nesting on large sheets leaves 2 mm extra so automatic layouts always pass the
   layout check; 300 copies at 15° steps arrange in about 15 s instead of 70 s.
 - Web UI: Remove buttons show only when removal is enabled; plain connection
