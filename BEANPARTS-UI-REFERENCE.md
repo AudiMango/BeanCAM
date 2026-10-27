@@ -1,5 +1,11 @@
 # BeanParts UI reference for BeanCAM
 
+**Superseded for colours and type (October 27, 2026):** BeanCAM now follows the
+current BEANParts 0.32 look: dark default plus light mode, tokens in
+`app/src/app/themes.css`, component styling in `app/src/app/vibe.css`. Where this
+document's 0.13 observations (monospace body, light-first palette) differ, the
+current files win.
+
 Reviewed October 23, 2026 from the running BEANParts 0.13.1-alpha.1 app at http://localhost:3001. This records observed interface patterns and proposed adaptations for later BeanCAM work; it does not claim those adaptations are implemented. Product scope remains defined by PROJECT-CONTEXT.md.
 
 ## Design direction

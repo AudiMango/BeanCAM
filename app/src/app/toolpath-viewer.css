@@ -12,9 +12,7 @@
 .toolpath-stage .cad-view-controls button{background:var(--panel);color:var(--text)}
 .toolpath-status{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);margin:0;padding:14px 18px;max-width:80%;background:var(--viewer-status);border:1px solid var(--line);border-radius:6px;color:var(--text);text-align:center}
 .toolpath-error{border-color:#c2364b;color:#a1283b}
-html[data-theme=dark] .toolpath-error{color:#f19aa7}
 .toolpath-notice{position:absolute;left:50%;bottom:44px;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 14px;background:#fdf3e1;color:#5a3d0d;border:1px solid #e0b46a;border-radius:6px;max-width:90%}
-html[data-theme=dark] .toolpath-notice{background:#3a2c14;color:#f3d8a4;border-color:#7a5a24}
 .toolpath-notice span{overflow-wrap:anywhere}
 .toolpath-timeline{padding:10px 16px 6px;border-top:1px solid var(--line)}
 .toolpath-transport{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
@@ -58,8 +56,6 @@ html[data-theme=dark] .toolpath-notice{background:#3a2c14;color:#f3d8a4;border-c
 }
 .toolpath-side .toolpath-alert{margin-top:10px;padding:10px 12px;border:1px solid #c2364b;border-radius:6px;background:#fbeaec;color:#7d1f2d}
 .toolpath-side .toolpath-alert h3{color:#a1283b}
-html[data-theme=dark] .toolpath-side .toolpath-alert{background:#3a1820;color:#f3c2ca;border-color:#8f2f3e}
-html[data-theme=dark] .toolpath-side .toolpath-alert h3{color:#f19aa7}
 .readout-row{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 .readout-row i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .readout-details{margin-top:6px}

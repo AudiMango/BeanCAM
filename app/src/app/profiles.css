@@ -2,5 +2,5 @@
 
 .profile-editor .profile-toggle{display:flex;flex-direction:row;align-items:center;gap:8px}.profile-editor .profile-toggle input{width:auto;margin:0}
 .profile-actions button{white-space:normal;text-align:left}
-.job-error{color:#9b3426;margin:8px 0}html[data-theme=dark] .job-error{color:#f0aba6}
+.job-error{color:#9b3426;margin:8px 0}
 .source-library{margin:0 0 24px;max-width:1000px}.source-library>summary{cursor:pointer;padding:10px 0;font-weight:600}
