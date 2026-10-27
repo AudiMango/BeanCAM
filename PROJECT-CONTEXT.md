@@ -92,6 +92,14 @@ processing queue, permanent saved files, editable F3D and posted NC downloads.
 Excluded: tubes, general 3D machining, purchasing, BOM/inventory management,
 manufacturing-completion tracking and direct CNC/router control.
 
+## Feature freeze (user decision, October 27, 2026)
+
+**Do not add new features.** Work is limited to verifying, fixing and simplifying
+what exists: native Fusion checks, desktop deployment, physical testing, bug
+fixes and UI simplification. A fix should be the smallest change that solves the
+problem. New capabilities (for example counterbore/stepped-pocket support,
+integrations or new tools) need the user's explicit approval first.
+
 ## User workflow and appearance
 
 1. Select/upload STEP parts and quantities.
@@ -106,6 +114,12 @@ Nesting is heuristic, not guaranteed optimal.
 
 Light mode is required; dark mode follows the BeanParts reference. Keep the UI
 compact and nontechnical.
+
+**Beginner-first UX (user rule, October 27, 2026):** rookie and junior FRC team
+members must be able to use BeanCAM. Keep the common path as simple as possible:
+plain words over CAM jargon, the fewest visible controls, one obvious primary
+action per screen, and advanced machine configuration kept out of the way in
+Settings. The UI speaks for itself; no extra notes or comments.
 
 **No slogans, filler text or subtitles (user rule, October 26, 2026).** Let the UX speak for itself. On-screen text is limited to labels, headings, values, status, actionable errors, short empty states and what a destructive action removes. No taglines, eyebrow captions, page subtitles, explanatory paragraphs, disclaimers or on-screen mouse/keyboard hints; put optional explanations in tooltips (`title`) and keep keyboard instructions available to screen readers only.
 

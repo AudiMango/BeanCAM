@@ -2,7 +2,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import type {Part,Placement} from '../lib/model';
 import {createToolpathParser} from '../lib/toolpath-client';
-import {createToolpathScene,stageColors,plungeColor,rapidColor,type ToolpathScene} from '../lib/toolpath-scene';
+import {createToolpathScene,stageColors,type ToolpathScene} from '../lib/toolpath-scene';
 import {sheetOutputs,buildTimeline,locate,pauseBetween,formatDuration,type OutputFile,type ProgramFile,type RunGroup,type SheetOutputs} from '../lib/toolpath-timeline';
 import {moveLabels,MOVE_RAPID,type RapidRates,type Toolpath} from '../lib/nc-toolpath';
 import {rotated} from '../lib/shapes';
@@ -91,26 +91,24 @@ export default function ToolpathViewer({job,library,units,close}:{job:string,lib
  const rate=(mmPerMin:number)=>units==='in'?`${(mmPerMin/25.4).toFixed(1)} in/min`:`${Math.round(mmPerMin)} mm/min`;
  const stageRuns=useMemo(()=>{const runs:{stage:string,time:number,count:number,program:number}[]=[];for(const m of timeline?.markers||[])if(m.kind==='section'){const last=runs.at(-1);if(last&&last.stage===m.stage&&last.program===m.program)last.count++;else runs.push({stage:m.stage||'other',time:m.time,count:1,program:m.program})}return runs},[timeline]);
  const totals=useMemo(()=>{const t={cut:0,rapid:0,dwell:0,pauses:0,warnings:new Set<string>()};for(const p of timeline?.programs||[]){t.cut+=p.path.totals.cutTime;t.rapid+=p.path.totals.rapidTime;t.dwell+=p.path.totals.dwellTime;p.path.warnings.forEach(w=>t.warnings.add(w))}t.pauses=timeline?.markers.filter(m=>m.kind==='pause').length||0;return t},[timeline]);
- const usedStages=useMemo(()=>[...new Set(stageRuns.map(r=>r.stage))],[stageRuns]);
+ // Only stock-related warnings matter to the operator; G53/home gaps are expected.
+ const stockWarnings=[...totals.warnings].filter(w=>/stock/.test(w));
  const setView=(view:StageView)=>scene.current?.setView(view);
  return <dialog ref={dialog} className="toolpath-viewer" onCancel={e=>{e.preventDefault();close()}} aria-labelledby="toolpath-viewer-title">
-  <div className="viewer-header"><div><h2 id="toolpath-viewer-title">Toolpath viewer</h2><p>{data?.name||'Loading generation…'}{data?` · ${data.stock.w} × ${data.stock.h} × ${data.stock.t} mm ${data.stock.material}`:''}</p></div><button aria-label="Close toolpath viewer" onClick={close}>×</button></div>
+  <div className="viewer-header"><div><h2 id="toolpath-viewer-title">{data?.name||'Toolpaths'}</h2></div><button aria-label="Close toolpath viewer" onClick={close}>×</button></div>
   {outputs.length>1&&<nav className="sheet-tabs" aria-label="Sheets">{outputs.map(s=><button key={s.sheet} aria-pressed={s.sheet===sheet} onClick={()=>{Sheet(s.sheet);Mode(s.onePath?'one-path':'individual')}}>Sheet {s.sheet}</button>)}</nav>}
   <div className="toolpath-body">
    <div className="toolpath-main">
     <div className="toolpath-stage"><div className="toolpath-canvas" ref={host} title="Drag to rotate · Right-drag to pan · Scroll to zoom · Click a path to jump there"/>
-     <div className="cad-view-controls"><button onClick={()=>scene.current?.fit()} title="Frame the parts being machined">Fit</button><button onClick={()=>scene.current?.fitSheet()} title="Frame the whole stock sheet">Sheet</button><button onClick={()=>setView('top')}>Top</button><button onClick={()=>setView('iso')}>Isometric</button><button onClick={()=>setView('front')}>Front</button><button aria-label="Zoom in" onClick={()=>scene.current?.zoom(1.25)}>+</button><button aria-label="Zoom out" onClick={()=>scene.current?.zoom(0.8)}>−</button></div>
+     <div className="cad-view-controls"><button onClick={()=>scene.current?.fit()} title="Frame the parts being machined">Fit</button><button onClick={()=>scene.current?.fitSheet()} title="Frame the whole stock sheet">Sheet</button><button onClick={()=>setView('top')}>Top</button><button onClick={()=>setView('iso')}>3D</button></div>
      
      {(status||error||sceneError)&&<p className={`toolpath-status ${error||sceneError?'toolpath-error':''}`} role={error||sceneError?'alert':'status'}>{error||sceneError||status}</p>}
      {notice&&<div className="toolpath-notice" role="status"><strong>Program pause</strong><span>{notice}</span><button onClick={()=>{Notice('');Playing(true)}}>Resume</button></div>}
     </div>
     <div className="toolpath-timeline">
      <div className="toolpath-transport">
-      <button aria-label="Restart" title="Restart" onClick={()=>{Playing(false);Notice('');seek(0)}} disabled={!timeline}>⏮</button>
-      <button aria-label="Previous move" title="Previous move (←)" onClick={()=>step(-1)} disabled={!timeline}>◀</button>
-      <button className="primary" aria-label={playing?'Pause':'Play'} title="Play / pause (space)" onClick={togglePlay} disabled={!timeline}>{playing?'❚❚':'▶'}</button>
-      <button aria-label="Next move" title="Next move (→)" onClick={()=>step(1)} disabled={!timeline}>▶❘</button>
-      <span className="toolpath-time"><strong>{formatDuration(time)}</strong> / {formatDuration(total)} <small>est.</small></span>
+      <button className="primary" aria-label={playing?'Pause':'Play'} title="Play / pause (space) · ← → step one line" onClick={togglePlay} disabled={!timeline}>{playing?'❚❚':'▶'}</button>
+      <span className="toolpath-time"><strong>{formatDuration(time)}</strong> / {formatDuration(total)}</span>
       <label>Speed<select value={speed} onChange={e=>Speed(Number(e.target.value))}>{speeds.map(s=><option key={s} value={s}>{s}×</option>)}</select></label>
      </div>
      <div className="toolpath-scrub">
@@ -119,33 +117,29 @@ export default function ToolpathViewer({job,library,units,close}:{job:string,lib
      </div>
     </div>
     <section className="toolpath-readout" aria-label="Current move">
-     {path&&at?<><div className="readout-grid">
-      <div><small>File</small><strong>{program!.file.name}</strong></div>
-      <div><small>Operation</small><strong><i style={{background:stageColors[section?.stage||'other']}}/>{section?.name||'Program'}</strong></div>
-      <div><small>Move</small><strong>{moveLabels[kind]}</strong></div>
-      <div><small>Tool</small><strong>T{toolNo}{diameter?` · ${diameter} mm`:''}</strong></div>
-      <div><small>Feed</small><strong>{kind===MOVE_RAPID?`Rapid (${rate(data!.rapidRates.xy)} XY)`:path.feeds[seg]?rate(path.feeds[seg]):'Not set'}</strong></div>
-      <div><small>Position</small><strong>X {length(at.point[0])} · Y {length(at.point[1])} · Z {length(at.point[2])}</strong></div>
+     {path&&at?<><div className="readout-row">
+      <span><i style={{background:stageColors[section?.stage||'other']}}/>{stageName(section?.stage||'other')}</span>
+      <span>T{toolNo}{diameter?` · ${diameter} mm`:''}</span>
+      <span>{kind===MOVE_RAPID?'Rapid':path.feeds[seg]?rate(path.feeds[seg]):moveLabels[kind]}</span>
      </div>
-     <ol className="readout-code" start={Math.max(0,lineIndex-2)+1}>{(sourceLines||[]).slice(Math.max(0,lineIndex-2),lineIndex+3).map((text,i)=>{const n=Math.max(0,lineIndex-2)+i;return <li key={n} className={n===lineIndex?'current':''}><code>{text||' '}</code></li>})}</ol></>:timeline&&<p>No moves</p>}
+     <details className="readout-details"><summary>Details</summary>
+      <p>{program!.file.name} · X {length(at.point[0])} · Y {length(at.point[1])} · Z {length(at.point[2])}</p>
+      <ol className="readout-code" start={Math.max(0,lineIndex-2)+1}>{(sourceLines||[]).slice(Math.max(0,lineIndex-2),lineIndex+3).map((text,i)=>{const n=Math.max(0,lineIndex-2)+i;return <li key={n} className={n===lineIndex?'current':''}><code>{text||' '}</code></li>})}</ol>
+     </details></>:timeline&&<p>No moves</p>}
     </section>
    </div>
    <div className="toolpath-side" role="complementary" aria-label="Toolpath details">
     {!!data?.checks?.length&&<section className="toolpath-alert" role="alert"><h3>Do not run this output</h3>{data.checks.map(c=><p key={c}>{c}</p>)}</section>}
-    <section><h3>Estimated time</h3><p className="toolpath-total">{formatDuration(total)}</p>
-     <p>Cutting {formatDuration(totals.cut)} · Rapids {formatDuration(totals.rapid)} · Dwells {formatDuration(totals.dwell)}{totals.pauses?` · ${totals.pauses} pause${totals.pauses>1?'s':''} not timed`:''}</p>
-     </section>
-    {current&&<section><h3>Programs</h3>
+    <section><h3>Estimated time</h3><p className="toolpath-total">{formatDuration(total)}</p></section>
+    {current&&((current.onePath&&current.individual.length>0)||(timeline?.programs.length||0)>1||!!loaded?.failures.length)&&<section><h3>Programs</h3>
      {current.onePath&&current.individual.length>0&&<div className="toolpath-mode" role="radiogroup" aria-label="Program set"><label><input type="radio" checked={mode==='one-path'} onChange={()=>Mode('one-path')}/>One-path program</label><label><input type="radio" checked={mode==='individual'} onChange={()=>Mode('individual')}/>Individual files ({current.individual.length})</label></div>}
      
-     <ul className="toolpath-files">{(timeline?.programs||[]).map(p=><li key={p.file.id}><label className="checkbox-label"><input type="checkbox" checked={!hidden[p.file.id]} onChange={e=>Hidden({...hidden,[p.file.id]:!e.target.checked})}/>{p.file.name}</label><button onClick={()=>{Playing(false);seek(p.offset)}}>Go</button>{p.file.installScrewsAfter&&<small className="screw-stop">Then install screws</small>}</li>)}</ul>
+     {(timeline?.programs.length||0)>1&&<ul className="toolpath-files">{timeline!.programs.map(p=><li key={p.file.id}><label className="checkbox-label"><input type="checkbox" checked={!hidden[p.file.id]} onChange={e=>Hidden({...hidden,[p.file.id]:!e.target.checked})}/>{p.file.name}</label></li>)}</ul>}
      {loaded?.failures.map(f=><p key={f} className="notice">{f}</p>)}</section>}
     <section><h3>Operations</h3><ul className="toolpath-sections">{[...stageRuns.map(r=>({time:r.time,pause:'',stage:r.stage,count:r.count})),...(timeline?.markers.filter(m=>m.kind==='pause').map(m=>({time:m.time,pause:m.label,stage:'',count:0}))||[])].sort((a,b)=>a.time-b.time||(a.pause?-1:1)).map((r,i)=><li key={i}><button onClick={()=>{Playing(false);seek(r.time)}}>{r.pause?<><i className="pause-swatch"/>Pause: {r.pause}</>:<><i style={{background:stageColors[r.stage]||stageColors.other}}/>{stageName(r.stage)}{r.count>1?` · ${r.count} features`:''}</>}<small>{formatDuration(r.time)}</small></button></li>)}</ul></section>
-    <section><h3>Display</h3>
-     {(['rapids','remaining','parts','stock'] as const).map(k=><label key={k} className="checkbox-label"><input type="checkbox" checked={display[k]} onChange={e=>Display({...display,[k]:e.target.checked})}/>{{rapids:'Rapid moves',remaining:'Unplayed path (faded)',parts:'Parts',stock:'Stock'}[k]}</label>)}
-     <label className="checkbox-label"><input type="checkbox" checked={stopAtPauses} onChange={e=>StopAtPauses(e.target.checked)}/>Stop playback at program pauses</label>
-     <ul className="toolpath-legend">{usedStages.map(s=><li key={s}><i style={{background:stageColors[s]||stageColors.other}}/>{stageName(s)}</li>)}<li><i style={{background:plungeColor}}/>Plunge</li><li><i className="legend-light"/>Feed above stock (lighter)</li><li><i className="legend-dashed" style={{borderColor:rapidColor}}/>Rapid</li></ul></section>
-    {totals.warnings.size>0&&<section><h3>Notes</h3>{[...totals.warnings].map(w=><p key={w} className="notice">{w}</p>)}</section>}
+    <section><h3>Show</h3>
+     {(['rapids','parts'] as const).map(k=><label key={k} className="checkbox-label"><input type="checkbox" checked={display[k]} onChange={e=>Display({...display,[k]:e.target.checked})}/>{{rapids:'Rapid moves',parts:'Parts'}[k]}</label>)}</section>
+    {stockWarnings.length>0&&<section>{stockWarnings.map(w=><p key={w} className="notice">{w}</p>)}</section>}
     
    </div>
   </div>

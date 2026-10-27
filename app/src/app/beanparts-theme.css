@@ -221,3 +221,5 @@ body{line-height:1.5}button+button{margin-left:0}.primary,.browse-button{display
 .toast-stack{position:fixed;bottom:20px;right:20px;width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 40px);overflow-y:auto;z-index:1000;display:flex;flex-direction:column;gap:12px;pointer-events:none}
 .toast-banner{pointer-events:auto;display:flex;align-items:flex-start;gap:12px;padding:16px;border:1px solid var(--line);border-left:4px solid var(--teal);border-radius:7px;background:var(--panel);color:var(--text);box-shadow:0 8px 28px #0003;overflow-wrap:anywhere}
 .toast-banner>div{flex:1;min-width:0}.toast-banner p{margin:8px 0 0;color:var(--text)}.toast-banner ul{margin:8px 0;padding-left:18px;line-height:1.6}.toast-banner li+li{margin-top:6px}.toast-banner>button{padding:2px 7px;font-size:20px;line-height:1.2;flex-shrink:0}.toast-error{border-left-color:#c55b4d}.toast-error strong{color:var(--text)}
+@media(max-width:800px){.create-grid{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.app-header nav{display:grid;grid-template-columns:1fr 1fr;overflow:visible}.app-header nav button{text-align:center}}
