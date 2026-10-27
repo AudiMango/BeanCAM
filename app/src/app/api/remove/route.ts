@@ -1,9 +1,11 @@
 import {timingSafeEqual} from 'node:crypto';
 import {db,guard} from '../../../lib/store';
+import {hostDenied} from '../../../lib/host-check';
 import {limitedJson} from '../../../lib/request-limit';
 export const runtime='nodejs';
 export const dynamic='force-dynamic';
 export async function POST(req:Request){
+ const denied=hostDenied(req);if(denied)return denied;
  const d=db();let transaction=false;
  try{
   guard(req);
@@ -21,14 +23,14 @@ export async function POST(req:Request){
   const row=d.prepare(`SELECT ${b.kind==='job'?'id,status':'id'} FROM ${table} WHERE id=?`).get(b.id);
   if(!row)return Response.json({error:'This item was already removed.'},{status:404});
   if(b.kind==='job'){
-   if(['queued','running'].includes(String(row.status)))return Response.json({error:'Cancel the generation before removing it.'},{status:409});
+   if(['queued','running'].includes(String(row.status)))return Response.json({error:'Cancel the job before removing it.'},{status:409});
    d.prepare('DELETE FROM artifacts WHERE job=?').run(b.id);
-   d.prepare('DELETE FROM settings WHERE key IN (?,?)').run('job-progress:'+b.id,'job-attempts:'+b.id);
+   d.prepare('DELETE FROM settings WHERE key IN (?,?,?,?)').run(...['progress','attempts','summary','checks'].map(k=>`job-${k}:${b.id}`));
   }
   if(b.kind==='part'){
    const uses=(value:unknown)=>{const s=JSON.parse(String(value));return Number(s.qty?.[b.id]||0)>0||(s.placed||[]).some((p:{part:string})=>p.part===b.id)};
    if(d.prepare('SELECT json FROM setups').all().some(s=>uses(s.json)))return Response.json({error:'Remove saved setups using this STEP file first.'},{status:409});
-   if(d.prepare("SELECT snapshot FROM jobs WHERE status IN ('queued','running')").all().some(j=>uses(j.snapshot)))return Response.json({error:'Cancel active generations using this STEP file first.'},{status:409});
+   if(d.prepare("SELECT snapshot FROM jobs WHERE rowid IN (SELECT rowid FROM jobs WHERE status IN ('queued','running'))").all().some(j=>uses(j.snapshot)))return Response.json({error:'Cancel active jobs using this STEP file first.'},{status:409});
   }
   d.prepare(`DELETE FROM ${table} WHERE id=?`).run(b.id);
   d.exec('COMMIT');transaction=false;

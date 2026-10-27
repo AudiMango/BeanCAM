@@ -15,5 +15,5 @@ export async function limitedForm(req:Request,limit:number,tooLarge:string){
  const body=await readBody(req,limit,tooLarge);
  return new Response(body,{headers:{'content-type':req.headers.get('content-type')||''}}).formData();
 }
-export async function limitedText(req:Request,limit=5*MB){return (await readBody(req,limit,'Request is too large.')).toString('utf8')}
+export async function limitedText(req:Request,limit=5*MB){const body=await readBody(req,limit,'Request is too large.');try{return body.toString('utf8')}catch{throw Error('Request is too large.')}} // over the longest possible string
 export async function limitedJson(req:Request,limit=5*MB){const text=await limitedText(req,limit);try{return JSON.parse(text)}catch{throw Error('Invalid request.')}}

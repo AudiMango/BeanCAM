@@ -23,6 +23,7 @@
 :root .app-header nav button:hover:not(:disabled){background:var(--panel2);color:var(--text)}
 :root .app-header nav button[aria-current=page]{background:var(--brand-surface);color:var(--brand);font-weight:500;border:0}
 :root .app-header nav .count{background:transparent;color:inherit;opacity:.75;font:500 11px var(--sans);padding:0;border:0;min-width:0}
+:root .app-header nav button[aria-current=page] .count{opacity:1}
 :root .header-utilities{display:flex;align-items:center;gap:6px;margin-left:auto}
 :root .icon-button{display:inline-grid;place-items:center;min-width:36px;min-height:36px;padding:6px;background:transparent;border:1px solid transparent;border-radius:7px;color:var(--nav);line-height:1}
 :root .icon-button:hover:not(:disabled){background:var(--panel2);color:var(--text)}
@@ -37,11 +38,12 @@
 :root section section,:root .arrangement section{border-radius:8px}
 :root .optional-layout>summary,:root .source-library>summary{background:transparent;color:var(--text);font-weight:600}
 :root .optional-layout{padding:0}
-:root .optional-layout>summary{padding:14px 20px;border-radius:10px;cursor:pointer}
+:root .optional-layout>summary{padding:14px 20px;margin:0;border-radius:10px;cursor:pointer}
 :root .optional-layout[open]>summary{border-bottom:1px solid var(--line);border-radius:10px 10px 0 0}
 :root .optional-layout>fieldset{padding:16px 20px 20px}
 :root article{border-color:var(--line)}
 :root .current-generation{border-left:3px solid var(--teal-strong)}
+:root :is(.profile-editor,.source-library,.settings-panel){max-width:1000px}
 :root footer{color:var(--muted);font-size:11px}
 
 /* Controls. */
@@ -50,15 +52,22 @@
 :root button:disabled{opacity:.5;cursor:default}
 :root button.primary,:root .primary,:root a.primary{background:var(--teal-strong);border-color:var(--teal-strong);color:#fff}
 :root button.primary:hover:not(:disabled),:root a.primary:hover{background:var(--teal-hover);border-color:var(--teal-hover)}
-:root button.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+:root button.danger{background:var(--error-bg);border-color:var(--error-line);color:var(--error-text)}
+:root button.danger:hover:not(:disabled){background:var(--failed-bg);border-color:var(--danger)}
 :root input,:root select,:root textarea{background:var(--control);color:var(--text);border:1px solid var(--line);border-radius:4px;font-size:13px}
 :root input[type=checkbox],:root input[type=radio]{accent-color:var(--teal-strong)}
 :root input[type=file]{padding:8px 10px}
 :root input[type=file]::file-selector-button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:3px 8px;margin-right:10px;font:inherit}
 :root label{color:var(--muted)}
 :root .checkbox-label{color:var(--text)}
-:root ::placeholder{color:var(--muted);opacity:.7}
+:root ::placeholder{color:var(--placeholder);opacity:1}
 :root button:focus-visible,:root a:focus-visible,:root input:focus-visible,:root select:focus-visible,:root summary:focus-visible,:root [tabindex]:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
+:root :is(input,select,textarea):is(.invalid,[aria-invalid=true]){border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+/* Buttons and file links side by side keep an 8 px gap, also when they wrap. */
+:root :is(article,.current-generation,.settings-panel,.profile-editor fieldset)>:is(button,a.download),:root td:last-child>:is(button,a.download){margin:4px 8px 4px 0}
+:root summary{cursor:pointer}
+:root :is(article,.current-generation)>details{margin:6px 0}
+:root .job-files>a.download{display:block;width:fit-content;padding:4px 0 4px 18px}
 
 /* Tables and lists. */
 :root table{color:var(--text)}
@@ -88,12 +97,12 @@
 :root .toast-banner p{color:var(--text)}
 :root .toast-error{border-left-color:var(--danger)}
 :root .toast-error strong{color:var(--error-text)}
-:root .toast-banner button{border:0;background:transparent;color:var(--muted)}
+:root .toast-banner>button{border:0;background:transparent;color:var(--muted)}
 
 /* Tabs and segmented choices. */
 :root .sheet-tabs button,:root .profile-tabs button{background:transparent;border:1px solid var(--line);color:var(--nav);border-radius:7px}
 :root .sheet-tabs button[aria-pressed=true],:root .profile-tabs button[aria-pressed=true]{background:var(--panel2);color:var(--cyan);border-color:var(--line)}
-:root .sheet-tabs small{color:inherit;opacity:.7}
+:root .sheet-tabs small{color:var(--muted);opacity:1}
 
 /* Upload zone. */
 :root .upload-zone{background:var(--control);border:1px dashed var(--line);border-radius:8px;color:var(--text)}
@@ -105,6 +114,10 @@
 
 /* Layout canvases. */
 :root .sheet,:root .layout-preview-canvas{background:var(--control);border-color:var(--line)}
+/* A selected or keyboard-focused copy gets a ring, not only a darker fill. The silhouette path is a union of
+   triangles, so the stroke is painted under the fill: only the outer and hole edges show. */
+:root .placed-copy:is([aria-pressed=true],:focus-visible) path,:root .layout-preview-canvas g[role=button]:is([aria-pressed=true],:focus-visible) path{stroke:var(--cyan);stroke-width:5px;stroke-linejoin:round;vector-effect:non-scaling-stroke;paint-order:stroke}
+:root .placed-copy:focus-visible{outline:none}
 
 /* Dialogs and viewers. */
 :root dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px}
@@ -129,4 +142,10 @@
 
 @media(max-width:1100px){:root .app-header{flex-wrap:wrap;height:auto;padding:12px 16px;gap:12px}:root .app-header nav{order:3;flex-basis:100%;min-width:0;overflow-x:auto}}
 @media(max-width:600px){:root .app-header nav{display:grid;grid-template-columns:1fr 1fr;overflow:visible}:root .app-header nav button{justify-content:center;padding:9px 10px}:root .fusion-status{font-size:10px}}
+/* Long names wrap; on small screens low-value columns (saved copies/date/parts, part size) give way so actions stay on screen. */
+:root .part-preview-name,:root td>strong{overflow-wrap:anywhere}
+:root td:last-child>a.download{white-space:nowrap}:root td:last-child>:is(button,a.download):last-child{margin-right:0}
+@media(max-width:760px){:root .app-main>section>.table-scroll>table:has(th:nth-child(6)) :is(th,td):is(:nth-child(4),:nth-child(5)){display:none}}
+@media(max-width:600px){:root .part-cell{min-width:0}:root .app-main>section>.table-scroll>table :is(th,td){padding-inline:8px}:root .app-main>section>.table-scroll>table:has(th:nth-child(6)) :is(th,td):nth-child(3){display:none}}
+@media(max-width:480px){:root .parts-table :is(th,td):nth-child(3){display:none}}
 :root .cad-heading strong{font-family:var(--sans)}

@@ -68,7 +68,7 @@ console.log('PASS: timeline offsets, cross-file screw pause, one-path pauses/sec
  const post=body=>processing.POST(new Request('http://localhost/api/processing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
  for(const rapid of [{xy:0,z:2540},{xy:5080},{xy:'fast',z:1},{xy:5080,z:1e9}])assert.equal((await post({action:'rapid-rates',rapid})).status,400);
  assert.equal((await post({action:'rapid-rates',rapid:{xy:6000,z:3000,extra:1}})).status,200);
- assert.deepEqual((await (await processing.GET(new Request('http://localhost/api/processing'))).json()).rapidRates,{xy:6000,z:3000});
+ assert.deepEqual((await (await processing.GET(new Request('http://localhost/api/processing?config=1'))).json()).rapidRates,{xy:6000,z:3000});
  data=await (await preview.GET(new Request('http://localhost/api/preview?job=complete'))).json();assert.deepEqual(data.rapidRates,{xy:6000,z:3000});
  console.log('PASS: preview API returns frozen placements, tools, outline fallback and NC/run-order files only for completed jobs; rapid speeds validate and persist.');
 })().finally(()=>fs.rmSync(folder,{recursive:true,force:true})).catch(e=>{console.error(e);process.exitCode=1});
