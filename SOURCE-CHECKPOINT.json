@@ -2,7 +2,9 @@
   "id": "beancam-2026-10-26-1935-edt-fusion-verified",
   "title": "VERIFIED FUSION CHECKPOINT - 2026-10-26 19:35 EDT",
   "timestamp": "2026-10-26T19:35:00-04:00",
-  "baseCommit": "c02966c1fdbeb99eefc981c927b6b8ad381c97bc",
+  "commit": "1366fe771043b2a6b832bfbe696a3b86ea85f5ae",
+  "parentCommit": "c02966c1fdbeb99eefc981c927b6b8ad381c97bc",
+  "note": "Hashes describe commit 1366fe7 only. Newer commits are expected to differ until a new Fusion-verified checkpoint is recorded.",
   "sha256": {
     ".gitignore": "0a68a1640d0302392748c1e792f49f0e090c1f4ee534a392692979d6c7da48de",
     "AGENTS.md": "5a9ad24141434ce22d5935df8dd075243757c5c253ccd7ae4b07201f8fb21d0a",

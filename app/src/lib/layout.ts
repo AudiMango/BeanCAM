@@ -8,6 +8,8 @@ export type LayoutAction=
  |{type:'commit'|'reset'|'preview',value:Layout}
  |{type:'finish',before:Layout}
  |{type:'stock',value:Stock}
+ |{type:'clearance',value:Partial<Stock>}
+ |{type:'arrange',placed:Placement[],sheetCount:number}
  |{type:'undo'}|{type:'redo'};
 export const initialHistory=(value:Layout):History=>({past:[],present:value,future:[]});
 // Stock size and settings are not arrangement edits: they never become undo steps,
@@ -15,6 +17,9 @@ export const initialHistory=(value:Layout):History=>({past:[],present:value,futu
 export function layoutReducer(state:History,action:LayoutAction):History{
  if(action.type==='reset')return initialHistory(action.value);
  if(action.type==='stock')return {...state,present:{...state.present,stock:action.value}};
+ if(action.type==='clearance')return {...state,present:{...state.present,stock:{...state.present.stock,...action.value}}};
+ // A finished nest replaces the arrangement on the current stock (one undo step; the placed array is kept as given).
+ if(action.type==='arrange'){const value={...state.present,placed:action.placed,sheetCount:action.sheetCount};return JSON.stringify(value)===JSON.stringify(state.present)?{...state,present:value}:{past:[...state.past,state.present].slice(-100),present:value,future:[]}}
  if(action.type==='preview')return {...state,present:action.value};
  if(action.type==='undo'){const previous=state.past.at(-1);return previous?{past:state.past.slice(0,-1),present:{...previous,stock:state.present.stock},future:[state.present,...state.future]}:state}
  if(action.type==='redo'){const next=state.future[0];return next?{past:[...state.past,state.present].slice(-100),present:{...next,stock:state.present.stock},future:state.future.slice(1)}:state}
@@ -24,10 +29,6 @@ export function layoutReducer(state:History,action:LayoutAction):History{
  return {past:[...state.past,before].slice(-100),present:value,future:[]};
 }
 export function bounds(p:Placement,g:Footprint){return rotated(g,p.rot)}
-export function overlaps(a:Placement,ag:Footprint,b:Placement,bg:Footprint,gap:number){
- const x=bounds(a,ag),y=bounds(b,bg),eps=1e-6;
- return a.sheet===b.sheet&&a.x<b.x+y.w+gap-eps&&a.x+x.w+gap>b.x+eps&&a.y<b.y+y.h+gap-eps&&a.y+x.h+gap>b.y+eps;
-}
 export function crossesMargin(p:Placement,g:Footprint,s:Stock){const b=bounds(p,g),e=1e-6;return p.x<s.margin-e||p.y<s.margin-e||p.x+b.w>s.w-s.margin+e||p.y+b.h>s.h-s.margin+e}
 export function move(p:Placement,g:Footprint,s:Stock,x:number,y:number,snap:number):Placement{
  const b=bounds(p,g),round=(n:number)=>snap>0?Math.round(n/snap)*snap:n;

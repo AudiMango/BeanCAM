@@ -66,7 +66,11 @@ export type Toolpath = {
   };
   warnings: string[];
   lineCount: number;
+  /** Moves from an unknown position (after G53/G28/G30) to a known one. They are
+   * not drawn or timed, but the safety check still checks where they end. */
+  jumps: ToolpathJump[];
 };
+export type ToolpathJump = { line: number; x: number; y: number; z: number; tool: number; section: number; rapid: boolean };
 export type ParseOptions = {
   rapid?: RapidRates;
   /** Optional stock (mm) for outside-stock / below-bottom checks. */
@@ -155,6 +159,7 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
     outsideStock = 0,
     firstOutsideLine = -1;
   let pos = [NaN, NaN, NaN];
+  const jumps: ToolpathJump[] = [];
   const count = () => kinds.length;
   const section = () => {
     if (!sectionList.length)
@@ -300,7 +305,8 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
       }
       continue;
     }
-    if (gs.some((g) => g === 43 || g === 43.1 || g === 49)) continue;
+    // Tool length offsets (G43/G49) do not move the tool unless the line has axis words.
+    if (gs.some((g) => g === 43 || g === 43.1 || g === 49) && !['X', 'Y', 'Z'].some((k) => k in values)) continue;
     const axes = (['X', 'Y', 'Z'] as const).filter((a) => a in values);
     if (gs.includes(53)) {
       // Machine coordinates cannot be placed in work coordinates without the
@@ -330,7 +336,11 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
     }
     if (motion < 2) {
       if (pos.every(Number.isFinite) && next.every(Number.isFinite)) add(pos, next, classify(pos, next), index);
-      else if (count()) totals.undrawnMoves++;
+      else {
+        if (next.every(Number.isFinite))
+          jumps.push({ line: index, x: next[0], y: next[1], z: next[2], tool, section: sectionList.length - 1, rapid: motion === 0 });
+        if (count()) totals.undrawnMoves++;
+      }
       pos = next;
       continue;
     }
@@ -393,7 +403,7 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
   if (!count()) throw Error('No drawable toolpath found in this file');
   if (missingFeed) warnings.add('Some feed moves have no feed rate; their time uses axis limits only.');
   if (belowBottom)
-    warnings.add(`${belowBottom} cutting moves go below the stock bottom (deepest Z ${deepest.toFixed(3)} mm).`);
+    warnings.add(`${belowBottom} cutting moves go below the stock bottom (deepest Z ${deepest.toFixed(3)} mm / ${(deepest / 25.4).toFixed(4)} in).`);
   if (outsideStock)
     warnings.add(`${outsideStock} cutting moves below the stock top are outside the stock outline (first at line ${firstOutsideLine + 1}).`);
   if (headerScale !== 1) for (const key of Object.keys(headerTools)) headerTools[Number(key)] *= headerScale;
@@ -415,6 +425,7 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
     totals,
     warnings: [...warnings],
     lineCount: lines.length,
+    jumps,
   };
 }
 

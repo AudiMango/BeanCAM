@@ -1,7 +1,7 @@
 # BeanParts integration handoff
 
 For the separate AI agent implementing integration. Documentation prepared
-October 25, 2026; **no integration code was added by this handoff**.
+October 25, 2026, updated October 27; **no integration code was added by this handoff**.
 
 ## Read and inspect first
 
@@ -53,7 +53,8 @@ These are unresolved, not instructions to invent a final product contract:
 
 ## Important current implementation gaps
 
-1. `BeanCAM.tsx` fetches `/api/...` directly, includes standalone header/navigation
+1. `BeanCAM.tsx` fetches `/api/...` directly (through `lib/api-client.ts`, which only
+   turns failures into plain messages), includes standalone header/navigation
    and owns its own initial state. No host adapter, external part picker, public
    component props or service-base configuration exists.
 2. Root layout/global CSS initializes theme and styles document elements. The
@@ -67,10 +68,12 @@ These are unresolved, not instructions to invent a final product contract:
    base template/post BLOBs by ID. Do not remove or replace those records while
    jobs need them. Snapshot JSON is not a complete source-file backup.
 5. There is no auth/session adapter, tenant isolation, external API versioning,
-   CORS gateway or callback/webhook system. The origin guard is not authentication.
+   CORS gateway or callback/webhook system. The origin guard and Host allow-list
+   are not authentication.
 6. The local deletion exception must not be copied into shared production. Current
-   UI sends no admin key. Replace permission resolution with host roles while
-   retaining confirmation and server enforcement.
+   UI sends no admin key and hides Remove unless `BEANCAM_LOCAL_DELETE=true`.
+   Replace permission resolution with host roles while retaining confirmation and
+   server enforcement.
 7. Persistence is directly queried by route handlers using Node SQLite. There is
    no repository interface or migration tool. BLOBs/metadata publish together
    today; a separate file store must preserve equivalent visibility guarantees.
@@ -78,6 +81,12 @@ These are unresolved, not instructions to invent a final product contract:
    Cancellation prevents later publication, but does not instantly kill a running
    native Fusion computation. Runner disconnects and temporary failures restart a
    job from the beginning (3 attempts); Retry creates a new linked job.
+9. `app/next.config.ts` sends `Content-Security-Policy: frame-ancestors 'self'` and
+   `X-Frame-Options: SAMEORIGIN`, so a BEANParts page on another origin cannot
+   iframe BeanCAM unless that file changes. Every API route refuses Host names other
+   than this computer's own names/addresses and `BEANCAM_ALLOWED_HOSTS` (403); a host
+   that embeds, proxies or forwards to BeanCAM must be listed there. Browser writes
+   need an Origin matching Host.
 
 ## Suggested implementation sequence (proposal)
 
@@ -129,7 +138,8 @@ many-to-many relationship explicitly; do not assume one NC file belongs to one p
 - Partial output sets are never published as complete; obsolete claims cannot publish.
 - 4 mm defaults, optional finishing, explicit pocket-inside side, origin/units,
   workholding sequence and frozen post/tool settings remain unchanged.
-- Embedded routing, asset/worker URLs, CSS, dialogs and host light/dark mode work.
+- Embedded routing, asset/worker URLs, CSS, dialogs and host light/dark mode work,
+  with the framing headers and Host allow-list set deliberately.
 - The 3D toolpath viewer (posted NC, no simulation) is the accepted preview scope; no router control is added.
 
 See [operations](OPERATIONS.md) for regression commands and live-test limits.

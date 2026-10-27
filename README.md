@@ -14,7 +14,7 @@ independently of BeanParts.
 4. [API and data contracts](docs/API-AND-DATA.md) — actual existing interfaces.
 5. [Integration handoff](docs/BEANPARTS-INTEGRATION.md) — boundaries, gaps and suggested sequence.
 6. [Development history](docs/DEVELOPMENT-HISTORY.md) — why the implementation works this way.
-7. [Operations and verification](docs/OPERATIONS.md) — startup, desktop maintenance and checks.
+7. [Operations and verification](docs/OPERATIONS.md) — startup, upgrading, desktop maintenance and checks.
 
 The integration is assigned to a different agent. This documentation handoff does
 not implement BeanParts integration, shared login, hosting migration or writeback.
@@ -30,7 +30,8 @@ npm run dev
 
 Open http://127.0.0.1:3002. This starts the web app, not Fusion. A fresh checkout has
 no user CAD, machine assets, saved profiles or credentials. See the
-[application guide](app/README.md) and [runner guide](app/fusion/README.md).
+[application guide](app/README.md) and [runner guide](app/fusion/README.md). To update
+an existing install, follow [Upgrading an existing install](docs/OPERATIONS.md#upgrading-an-existing-install).
 
 ## Repository boundaries
 
@@ -41,5 +42,7 @@ no user CAD, machine assets, saved profiles or credentials. See the
 - `Website/`, `Runner/`, `local-services/`, `tools/`: ignored reference/local directories,
   if present. They are not the BeanCAM runtime.
 
-STEP, F3D, NC, SQLite, credentials and generated bundles remain local and ignored.
+STEP, F3D, NC, SQLite, machine assets (`.cps`, `.f3dhsm-template`, `.tools`),
+credentials/config and generated bundles remain local and ignored (synthetic test
+fixtures excepted); `.gitattributes` keeps LF line endings on every platform.
 No Git checkout alone can restore a running host's saved parts and outputs.

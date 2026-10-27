@@ -34,10 +34,12 @@ export function toolpathIssues(snapshot:any,files:{name:string,text:string}[],me
  if(!snapshot.camProfile?.operations?.length)return [];
  const issues:ToolpathIssue[]=[],sheets=new Map<number,SheetCheck>(),diameters=toolDiameters(snapshot);
  const geometryOf=(id:string)=>(snapshot.parts||[]).find((p:any)=>p.id===id)?.geometry;
- for(const f of files){
-  const m=/^sheet-(\d+)-?/.exec(f.name);if(!m||!f.name.endsWith('.nc'))continue;
-  const sheet=Number(m[1]),placed=(snapshot.placed||[]).filter((p:any)=>p.sheet===sheet);
-  if(!sheets.has(sheet)){
+ // One sheet at a time, so only one height map (up to ~256 MB) is held in memory.
+ const sheetOf=(name:string)=>Number(/^sheet-(\d+)-?/.exec(name)?.[1]??NaN);
+ const ordered=files.filter(f=>f.name.endsWith('.nc')&&Number.isFinite(sheetOf(f.name))).sort((a,b)=>sheetOf(a.name)-sheetOf(b.name));
+ for(const f of ordered){
+  const sheet=sheetOf(f.name),placed=(snapshot.placed||[]).filter((p:any)=>p.sheet===sheet);
+  if(!sheets.has(sheet)){sheets.clear();
    const full=placed.length>0&&placed.every((p:any)=>meshes[p.part]?.length&&geometryOf(p.part)?.axes);
    sheets.set(sheet,full
     ?{kind:'height',map:heightmap(placed.map((p:any)=>({meshes:meshes[p.part]!,matrix:workMatrix(p,geometryOf(p.part),snapshot.stock.t)})))}
@@ -48,9 +50,10 @@ export function toolpathIssues(snapshot:any,files:{name:string,text:string}[],me
   let path:Toolpath;try{path=parseToolpath(f.text,{maxSegments})}catch(e){const reason=(e as Error).message;if(!/^No drawable toolpath/.test(reason))issues.push(unchecked(f.name,reason));continue} // a file with no moves cuts nothing
   if(check.kind==='height'){
    const {gouge,unchecked:skipped}=findGouge(path,check.map!,tool=>diameters.get(tool));
-   if(!gouge){if(skipped)issues.push(unchecked(f.name,`${skipped} cutting move${skipped>1?'s use a tool':' uses a tool'} with no known diameter`));continue}
+   if(!gouge){if(skipped)issues.push(unchecked(f.name,`${skipped} move${skipped>1?'s use a tool':' uses a tool'} that is too small to check or has no known diameter`));continue}
    const stage=gouge.stage!=='other'?gouge.stage:fileStage.exec(f.name)?.[1]||'other';
-   issues.push({file:f.name,line:gouge.line,count:gouge.count,message:`${f.name} line ${gouge.line}: ${label(stage).toLowerCase()} cuts into the part (${gouge.count} cutting move${gouge.count>1?'s':''}). T${gouge.tool} (${gouge.diameter} mm) at X${mm(gouge.x)} Y${mm(gouge.y)} Z${mm(gouge.z)}, where the part surface is Z${mm(gouge.material)}.${stage==='outside-contours'?' The contour is on the wrong side.':''}`});
+   const what=gouge.rapid?'a rapid move':`the ${label(stage).toLowerCase()} toolpath`;
+   issues.push({file:f.name,line:gouge.line,count:gouge.count,message:`${f.name} line ${gouge.line}: ${what} cuts into the part (${gouge.count} move${gouge.count>1?'s':''}). T${gouge.tool} (${gouge.diameter} mm) at X${mm(gouge.x)} Y${mm(gouge.y)} Z${mm(gouge.z)} mm, where the part surface is Z${mm(gouge.material)} mm.${stage==='outside-contours'&&!gouge.rapid?' The contour is on the wrong side.':''}`});
   }else{
    const issue=outsideContourIssue(path,check.index,f.name,!onePath);
    if(issue)issues.push({file:f.name,line:issue.line,count:issue.count,message:describeSideIssue(issue)});

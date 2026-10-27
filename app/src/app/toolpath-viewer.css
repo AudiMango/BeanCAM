@@ -50,12 +50,15 @@
 .toolpath-side .checkbox-label{display:flex;gap:6px;align-items:center;margin:4px 0}
 @media (max-width:900px){
  .toolpath-viewer{height:auto;overflow:auto}
- .toolpath-body{display:block}
+ .toolpath-body{display:flex;flex-direction:column;flex:none}
  .toolpath-main{border-right:0}
  .toolpath-stage{height:55vh;flex:none}
+ /* Side sections join the column so a "Do not run" alert shows above the 3D view. */
+ .toolpath-side{display:contents}
+ .toolpath-side>section{margin-inline:16px}
+ .toolpath-side>.toolpath-alert{order:-1;margin:10px 16px 0}
 }
-.toolpath-side .toolpath-alert{margin-top:10px;padding:10px 12px;border:1px solid #c2364b;border-radius:6px;background:#fbeaec;color:#7d1f2d}
-.toolpath-side .toolpath-alert h3{color:#a1283b}
+.toolpath-side .toolpath-alert{margin-top:10px;padding:10px 12px;border-radius:6px}
 .readout-row{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:13px;font-weight:600;font-variant-numeric:tabular-nums}
 .readout-row i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:-1px}
 .readout-details{margin-top:6px}

@@ -2,7 +2,7 @@
 import {newId} from '../lib/new-id';
 import {useMemo,useRef,useState,useEffect} from 'react';
 import type {Dispatch,KeyboardEvent,PointerEvent} from 'react';
-import type {Part,Placement} from '../lib/model';
+import type {Part,Placement,Stock} from '../lib/model';
 import PartSilhouette from './PartSilhouette';
 import {geometry} from '../lib/domain';
 import {bounds,crossesMargin,findSpace,move} from '../lib/layout';
@@ -12,9 +12,10 @@ import type {History,Layout,LayoutAction} from '../lib/layout';
 import {length,unitScale,inputDigits,snapSteps,snapLabel,type Unit} from '../lib/units';
 import NumberField from './NumberField';
 
-type Props={parts:Part[],qty:Record<string,number>,history:History,dispatch:Dispatch<LayoutAction>,disabled?:boolean,unit:Unit};
+/** `onNesting` reports when automatic arranging starts and stops; `nested` receives each finished nest with the quantities and stock it used. */
+type Props={parts:Part[],qty:Record<string,number>,history:History,dispatch:Dispatch<LayoutAction>,disabled?:boolean,unit:Unit,onNesting?:(nesting:boolean)=>void,nested?:(placed:Placement[],qty:Record<string,number>,stock:Stock)=>void};
 type Drag={pointer:number,id:string,dx:number,dy:number,before:Layout};
-export default function ArrangementEditor({parts,qty,history,dispatch,disabled=false,unit}:Props){
+export default function ArrangementEditor({parts,qty,history,dispatch,disabled=false,unit,onNesting,nested}:Props){
  const layout=history.present,{placed,stock,sheetCount}=layout;
  const [selected,select]=useState(''),[activeSheet,setActiveSheet]=useState(1),[snap,setSnap]=useState(()=>snapSteps(unit)[2]),[message,setMessage]=useState('');
  const [nesting,setNesting]=useState(false);const task=useRef<ReturnType<typeof startNesting>|null>(null);useEffect(()=>()=>task.current?.cancel(),[]);
@@ -35,7 +36,7 @@ export default function ArrangementEditor({parts,qty,history,dispatch,disabled=f
  function commit(value:Layout){dispatch({type:'commit',value})}
  function update(p:Placement){commit({...layout,placed:placed.map(a=>a.id===p.id?p:a)})}
  function rotate(){if(!picked)return;const g=geo[picked.part],b=bounds(picked,g),p={...picked,rot:(()=>{const allowed=stock.rotations||[0,90,180,270];return allowed[(allowed.indexOf(picked.rot)+1)%allowed.length]})()},n=bounds(p,g);update(move(p,g,stock,picked.x+(b.w-n.w)/2,picked.y+(b.h-n.h)/2,0))}
- async function autoArrange(){setNesting(true);setMessage('Nesting…');try{const request={parts:parts.map(p=>({id:p.id,shape:geo[p.id]})),qty,stock};const running=startNesting(request);task.current=running;const result=await running.promise;commit({...layout,placed:result.placed,sheetCount:result.sheetCount});select('');setMessage(result.unplaced.length?`${result.unplaced.length} ${result.unplaced.length===1?'copy does':'copies do'} not fit the stock.`:'')}catch(e){const message=(e as Error).message;setMessage(message==='Nesting cancelled.'?'':message)}finally{task.current=null;setNesting(false)}}
+ async function autoArrange(){setNesting(true);onNesting?.(true);setMessage('Arranging parts…');try{const request={parts:parts.map(p=>({id:p.id,shape:geo[p.id]})),qty,stock};const running=startNesting(request);task.current=running;const result=await running.promise;nested?.(result.placed,request.qty,request.stock);dispatch({type:'arrange',placed:result.placed,sheetCount:result.sheetCount});select('');setMessage(result.unplaced.length?`${result.unplaced.length} ${result.unplaced.length===1?'copy does':'copies do'} not fit the stock.`:'')}catch(e){const message=(e as Error).message;setMessage(message==='Nesting cancelled.'?'':message)}finally{task.current=null;setNesting(false);onNesting?.(false)}}
  function addCopy(part:string){const p=findSpace(part,geo,layout,sheet);if(!p){setMessage('No clear space on this sheet. Add a sheet or move parts, then try again.');return}p.id=newId();commit({...layout,placed:[...placed,p]});select(p.id);setMessage('')}
  function point(svg:SVGSVGElement,event:{clientX:number,clientY:number}){
   const matrix=svg.getScreenCTM();if(!matrix)return null;
@@ -69,14 +70,14 @@ export default function ArrangementEditor({parts,qty,history,dispatch,disabled=f
  }
  return <div className={nesting||disabled?"arrangement nesting-busy":"arrangement"} onKeyDown={keyboard}>
   <fieldset disabled={nesting||disabled}><div className="editor-toolbar"><div><button disabled={!history.past.length} onClick={()=>dispatch({type:'undo'})}>Undo</button><button disabled={!history.future.length} onClick={()=>dispatch({type:'redo'})}>Redo</button></div><label>Snap<select value={snap} onChange={e=>setSnap(+e.target.value)}>{[...new Set([...snapSteps(unit),snap])].sort((a,b)=>a-b).map(n=><option key={n} value={n}>{snapLabel(n,unit)}</option>)}</select></label><button disabled={sheetCount>=300} onClick={()=>{commit({...layout,sheetCount:sheetCount+1});setActiveSheet(sheetCount+1)}}>+ Add sheet</button></div>
-  <div className="workspace"><section className="editor-controls"><button disabled={!Object.values(qty).some(Boolean)} onClick={autoArrange} title="Replaces the layout; Undo restores it">Auto-nest all</button>
+  <div className="workspace"><section className="editor-controls"><button disabled={!Object.values(qty).some(Boolean)} onClick={autoArrange} title="Replaces the layout; Undo restores it">Arrange automatically</button>
    <h3>Unplaced copies</h3>{!missing.length?<p>None</p>:missing.map(({part,count})=><div className="unplaced" key={part.id}><span>{names[part.id]} × {count}</span><button onClick={()=>addCopy(part.id)}>Place on sheet {sheet}</button></div>)}
-   {picked&&<><h3>Selected copy</h3><p>{names[picked.part]}</p><p>{length(bounds(picked,geo[picked.part]).w,unit)} × {length(bounds(picked,geo[picked.part]).h,unit)} {unit} · {picked.rot}°</p>{(['x','y'] as const).map(k=><label key={picked.id+k}>{k.toUpperCase()} from lower-left ({unit})<NumberField value={picked[k]} scale={unitScale(unit)} digits={inputDigits(unit)} onValue={n=>{if(n!==null)update({...picked,[k]:n})}}/></label>)}<label>Sheet<select value={picked.sheet} onChange={e=>{const n=+e.target.value;update({...picked,sheet:n});setActiveSheet(n)}}>{Array.from({length:sheetCount},(_,i)=><option key={i} value={i+1}>Sheet {i+1}</option>)}</select></label><button onClick={rotate}>Rotate copy</button><button onClick={()=>{commit({...layout,placed:placed.filter(p=>p.id!==picked.id)});select('')}}>Unplace copy</button></>}
+   {picked&&<><h3>Selected copy</h3><p>{names[picked.part]}</p><p>{length(bounds(picked,geo[picked.part]).w,unit)} × {length(bounds(picked,geo[picked.part]).h,unit)} {unit} · {picked.rot}°</p>{(['x','y'] as const).map(k=><label key={picked.id+k}>{k.toUpperCase()} from lower-left ({unit})<NumberField value={picked[k]} scale={unitScale(unit)} digits={inputDigits(unit)} onValue={n=>{if(n!==null)update(move(picked,geo[picked.part],stock,k==='x'?n:picked.x,k==='y'?n:picked.y,0))}}/></label>)}<label>Sheet<select value={picked.sheet} onChange={e=>{const n=+e.target.value;update({...picked,sheet:n});setActiveSheet(n)}}>{Array.from({length:sheetCount},(_,i)=><option key={i} value={i+1}>Sheet {i+1}</option>)}</select></label><button onClick={rotate}>Rotate copy</button><button onClick={()=>{commit({...layout,placed:placed.filter(p=>p.id!==picked.id)});select('')}}>Unplace copy</button></>}
   </section><div className="editor-canvas">
    <nav className="sheet-tabs" aria-label="Stock sheets">{Array.from({length:sheetCount},(_,i)=><button aria-pressed={sheet===i+1} key={i} onClick={()=>{setActiveSheet(i+1);select('')}}>Sheet {i+1} <small>({placed.filter(p=>p.sheet===i+1).length})</small></button>)}</nav>
    <section title="Drag a copy or enter its position · Arrow keys move (Shift ×10) · R rotates · Alt-drag bypasses snap"><h2>Sheet {sheet} <small>{length(stock.w,unit)} × {length(stock.h,unit)} {unit}</small></h2><p id="layout-help" className="visually-hidden">Drag a copy or enter its position. Arrow keys move it; Shift moves 10×. R rotates. Hold Alt while dragging to bypass snap.</p>
     <svg className="sheet" style={{aspectRatio:`${stock.w}/${stock.h}`}} viewBox={`0 0 ${stock.w} ${stock.h}`} tabIndex={0} aria-label={`Arrangement for sheet ${sheet}`} aria-describedby="layout-help" onPointerMove={dragging} onPointerUp={e=>end(e)} onPointerCancel={e=>end(e,true)} onLostPointerCapture={e=>end(e,true)} onPointerDown={()=>select('')}>
-     <rect width={stock.w} height={stock.h} fill="var(--canvas-bg, #f4f7f6)"/>
+     <rect width={stock.w} height={stock.h} fill="var(--canvas-bg, #f4f7f6)" stroke="var(--canvas-line)" vectorEffect="non-scaling-stroke"/>
      <g transform={`translate(0,${stock.h}) scale(1,-1)`}>
       <rect x={stock.margin} y={stock.margin} width={Math.max(0,stock.w-2*stock.margin)} height={Math.max(0,stock.h-2*stock.margin)} fill="none" stroke="var(--canvas-line, #a7b9b6)" strokeDasharray="5 5" vectorEffect="non-scaling-stroke"/>
       {placed.filter(p=>p.sheet===sheet).map(p=>{const g=geo[p.part];if(!g)return null;const b=bounds(p,g),bad=invalid.has(p.id);return <g key={p.id} transform={`translate(${p.x},${p.y})`} onPointerDown={e=>start(e,p)} className="placed-copy" role="button" tabIndex={0} aria-label={`${names[p.part]}, X ${length(p.x,unit)}, Y ${length(p.y,unit)} ${unit}, ${p.rot} degrees`} aria-pressed={selected===p.id} onFocus={()=>select(p.id)} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();select(p.id)}}}>
@@ -88,8 +89,8 @@ export default function ArrangementEditor({parts,qty,history,dispatch,disabled=f
     {!placed.some(p=>p.sheet===sheet)&&<p>Empty sheet</p>}
    </section>
    {message&&<p role="status" className="notice">{message}</p>}
-   <section aria-label="Layout checks" aria-live="polite" className={issues.length||missing.length?undefined:'visually-hidden'}>{!issues.length&&!missing.length?null:<><h2>Layout checks</h2>{issues.map((issue,i)=><button className="layout-issue" key={i} onClick={()=>{const p=placed.find(p=>p.id===issue.ids[0]);if(p){select(p.id);setActiveSheet(p.sheet)}}}>{issue.text}</button>)}</>}</section>
+   <section aria-label="Layout checks" aria-live="polite" className={issues.length?undefined:'visually-hidden'}>{!issues.length?null:<><h2>Layout checks</h2>{issues.map((issue,i)=><button className="layout-issue" key={i} onClick={()=>{const p=placed.find(p=>p.id===issue.ids[0]);if(p){select(p.id);setActiveSheet(p.sheet)}}}>{issue.text}</button>)}</>}</section>
   </div></div>
- </fieldset>{nesting&&<button onClick={()=>task.current?.cancel()}>Cancel nesting</button>}
+ </fieldset>{nesting&&<button onClick={()=>task.current?.cancel()}>Stop arranging</button>}
  </div>;
 }

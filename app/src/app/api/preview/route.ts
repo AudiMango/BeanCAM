@@ -1,16 +1,15 @@
-import {db,partMeshes} from '../../../lib/store';
+import {db} from '../../../lib/store';
+import {hostDenied} from '../../../lib/host-check';
 import {workMatrix} from '../../../lib/placement';
 import {readRapidRates} from '../../../lib/rapid-rates';
-import {toolpathIssues} from '../../../lib/toolpath-check';
-// Completed jobs are immutable: cache their check results for this server process.
-const checked=new Map<string,string[]>();
+import {jobChecks} from '../../../lib/job-artifacts';
 export const runtime='nodejs';export const dynamic='force-dynamic';
 type Tool={number:number,name:string,diameter:number,fluteLength:number|null,overallLength:number|null,shaftDiameter:number|null};
 /** Frozen layout, placements and output metadata for a completed job's toolpath viewer. */
-export async function GET(req:Request){const d=db();try{
+export async function GET(req:Request){const denied=hostDenied(req);if(denied)return denied;const d=db();try{
  const id=new URL(req.url).searchParams.get('job');
  const job:any=d.prepare("SELECT name,snapshot FROM jobs WHERE id=? AND status='complete'").get(id||'');
- if(!job)return Response.json({error:'Completed generation not found'},{status:404});
+ if(!job)return Response.json({error:'Completed job not found'},{status:404});
  const s=JSON.parse(job.snapshot);
  const library=new Set((d.prepare('SELECT id FROM parts').all() as {id:string}[]).map(p=>p.id));
  const geometry=new Map<string,any>((s.parts||[]).map((p:any)=>[p.id,p.geometry]));
@@ -22,6 +21,6 @@ export async function GET(req:Request){const d=db();try{
    ...(library.has(p.id)?{}:{triangles:p.geometry.triangles||[]})})),
   tools:[...tools.values()].sort((a,b)=>a.number-b.number),rapidRates:readRapidRates(d),
   files:d.prepare("SELECT id,name,kind FROM artifacts WHERE job=? AND kind IN ('nc','instructions') ORDER BY name").all(id),
-  // Older completed jobs predate the publish-time toolpath check.
-  checks:checked.get(id!)??(()=>{const result=toolpathIssues(s,(d.prepare("SELECT name,bytes FROM artifacts WHERE job=? AND kind='nc'").all(id) as {name:string,bytes:Uint8Array}[]).map(f=>({name:f.name,text:Buffer.from(f.bytes).toString('utf8')})),partMeshes(d,s)).map(i=>i.message);checked.set(id!,result);return result})()});
+  // Stored at completion; computed once (and stored) for jobs completed before that.
+  checks:jobChecks(d,id!,s)});
  }finally{d.close()}}

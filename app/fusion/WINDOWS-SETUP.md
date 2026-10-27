@@ -6,17 +6,19 @@ Use this guide only when creating a separate runner.
 
 ## Web host
 
-From the app checkout with Node.js 24+ and configured private server key:
+From the app checkout with Node.js 24+, pnpm and configured private server key:
 
 ```sh
-npm ci
+pnpm install --frozen-lockfile
 npm run build
 npm run start:lan
 ```
 
 Open `http://YOUR_MAC_IP:3002` on the runner computer to verify connectivity.
 Use the host's current reachable LAN address; localhost on the runner will not
-reach another machine. This is a local test service, not a public authenticated
+reach another machine. The host's IP address or computer name works as is; any
+other name (a DNS alias, for example) must be added to `BEANCAM_ALLOWED_HOSTS` on
+the server, or BeanCAM answers 403. This is a local test service, not a public authenticated
 production deployment. Full operational details are in the repository's
 `docs/OPERATIONS.md` (not included in the runner ZIP).
 
@@ -41,11 +43,25 @@ server binding or network reachability needs diagnosis.
 ## Enable processing
 
 Review pending jobs and machine/template/post/profiles first. Set connection-only
-to false in private config and reload the add-in. A mapped BEAN profile activates
+to false in private config, then Stop and Run the add-in (it rereads `config.json`).
+The runner then claims queued jobs. A mapped BEAN profile activates
 recognition; an empty-selection imported template alone is insufficient. Real
 Part 48 generation was verified on the Mac; this does not establish Windows parity
 or new-machine/template correctness. Check exact stock, WCS, selections, outputs
 and exported archive before treating a new installation as validated.
 
-Keep existing private configuration and startup manifest settings during future
-source updates. See the maintained add-in README for capabilities and limitations.
+## Updating the add-in
+
+1. Wait until the runner is not processing a job.
+2. From the new bundle's `BeanCAM` folder, copy **all** `.py` files and
+   `BeanCAM.manifest` over the installed `BeanCAM` folder. Keep the installed
+   `config.json`. If the installed manifest had `"runOnStartup": true`, set it to
+   true again in the copied manifest.
+3. Fully quit Fusion and start it again, then Run the add-in. Stop/Run alone can
+   keep the old code loaded.
+4. Check `BeanCAM-runner.log` in the `BeanCAM` folder for
+   `Runner starting (version 0.5.0)`, the version in the new manifest. No version,
+   or an older one, means the old code is still loaded.
+
+Capabilities and limitations are described in `app/fusion/README.md` in the BeanCAM
+repository (not included in the runner ZIP).

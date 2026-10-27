@@ -8,7 +8,15 @@ that creates all occurrences before moving any. It includes the regression that
 fails with the old placement ordering and the recorded single-part, two-sheet and
 mixed-part native generation/F3D/posted-depth checks in PROJECT-STATUS.md.
 
-After fetching this commit from AudiMango/BeanCAM main, run from the repository root:
+**Commit:** `1366fe771043b2a6b832bfbe696a3b86ea85f5ae` (parent `c02966c`). The
+hashes describe that commit only. Every newer commit on main changes listed files,
+so the checker is *expected* to report mismatches there: newer code is not
+Fusion-verified by this checkpoint. Never roll a deployment back to make the
+checker pass. For a newer commit, record its SHA (`git log -1 --format=%H`) and
+`git status --short` instead, and record a new verified checkpoint only after that
+code has run natively in Fusion (see PROJECT-STATUS.md).
+
+To verify this checkpoint itself, check out commit 1366fe7 and run from the repository root:
 
 ```sh
 git log -1 --format='%H %s'
@@ -23,7 +31,7 @@ For a strict Git checkout also inspect `git status --short` and compare HEAD wit
 the published commit SHA. Preserve intentional local/private files and do not
 reset another workspace merely to make it match.
 
-The runner SHA-256 is:
+The runner SHA-256 at this checkpoint (commit 1366fe7) is:
 `253ff0bf9f275b138e5fd811b9dba0632daf6126add5b85673c1d26b3642d064`.
 Verify the actual directory loaded by Fusion separately and reload an idle add-in
 if needed. Native Fusion may retain old Python code despite source-file changes.

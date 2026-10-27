@@ -15,7 +15,7 @@ import io
 import json
 import urllib.error
 runner.CONFIG={'url':'http://127.0.0.1:3002','runner':'windows-test','key':'test-only-key','connectionOnly':True}
-original=runner.request
+original,real_report=runner.request,runner.report
 def rejected(req,timeout):
     payload=json.loads(req.data)
     assert payload['connectionOnly'] is True and 'feature-fit-v1' in payload['capabilities']
@@ -143,6 +143,60 @@ try:runner.wait_for_toolpaths(Future(),lambda *a,**k:None)
 except RuntimeError:pass
 else:raise AssertionError('Stopped runner must interrupt generation')
 print('PASS: native future counts, throttled live toolpath progress, completed count and interruption.')
+
+# Stop/Run keeps module state. A claimed task whose handler never entered must be
+# re-dispatched on the new run's own event and time out, not heartbeat forever.
+# stop() detaches the handler, unregisters the event and stops that run's poller.
+import json
+class Event:
+    def __init__(self):self.handlers=[]
+    def add(self,handler):self.handlers.append(handler);return True
+    def remove(self,handler):self.handlers.remove(handler);return True
+class App:
+    def __init__(self,idle):self.idle=idle;self.events={};self.fired=[];self.messages=[];self.userInterface=types.SimpleNamespace(messageBox=self.messages.append)
+    def registerCustomEvent(self,name):self.events[name]=Event();return self.events[name]
+    def unregisterCustomEvent(self,name):return self.events.pop(name,None) is not None
+    def fireCustomEvent(self,name,info=''):
+        self.fired.append((name,info))
+        if self.idle and name in self.events:  # an idle Fusion runs the handler
+            for handler in list(self.events[name].handlers):handler.notify(types.SimpleNamespace(additionalInfo=info))
+        return name in self.events
+    def log(self,message):pass
+pollers=[]
+class Thread:
+    def __init__(self,target,args=(),daemon=None):assert target is runner.polling;pollers.append(args[0])
+    def start(self):pass
+private=tempfile.TemporaryDirectory(prefix='beancam-run-test-')
+Path(private.name,'config.json').write_text(json.dumps({'url':'http://127.0.0.1:3002','key':'test-only-key','runner':'restart-test'}),encoding='utf-8')
+source_file=runner.__file__;runner.__file__=str(Path(private.name)/'BeanCAM.py')  # never the real config.json
+runner.threading=types.SimpleNamespace(Thread=Thread,Event=threading.Event)
+ran=[];runner.generate=lambda job,documents:ran.append(job['id']);runner.report=real_report
+for idle in (False,True):
+    app=App(idle);adsk.core.Application=types.SimpleNamespace(get=lambda:app);runner.time=real_time
+    runner.STALLED.clear();runner.run(None);first=runner.EVENT;event=app.events[first];handler=event.handlers[0]
+    runner.CURRENT={'id':'inherited','token':'test'};runner.BUSY.set();runner.TASK_ENTERED.clear()  # dispatched, Fusion busy
+    runner.stop(None)
+    assert pollers[-1].is_set() and first not in app.events and handler not in event.handlers and not runner.HANDLERS and not runner.EVENTS
+    runner.run(None);second=runner.EVENT
+    assert not app.messages and second!=first and app.events[second].handlers and not pollers[-1].is_set()
+    actions.clear();ran.clear();dispatch_clock[0]=0
+    runner.request=lambda action,**data:actions.append((action,data)) or {'job':None}
+    runner.time=types.SimpleNamespace(monotonic=lambda:dispatch_clock[0])
+    runner.polling(TimedStop())  # the new run's poller, on a deterministic clock
+    assert app.fired and {name for name,info in app.fired}=={second} and app.fired[0]==(second,'inherited'),app.fired
+    fails=[d for a,d in actions if a=='fail']
+    if idle:assert ran==['inherited'] and not fails and 'claim' in [a for a,d in actions]
+    else:
+        assert not ran and len(fails)==1 and fails[0]['id']=='inherited' and '60 seconds' in fails[0]['error'] and fails[0]['retryable'] is True
+        assert runner.STALLED.is_set() and 'claim' not in [a for a,d in actions]
+    assert not runner.BUSY.is_set() and runner.CURRENT is None
+    runner.time=real_time;runner.stop(None)
+log=Path(runner.LOG_PATH).read_text(encoding='utf-8')
+assert runner.VERSION==json.loads((folder/'BeanCAM.manifest').read_text(encoding='utf-8'))['version']!='unknown'
+assert 'Runner starting (version '+runner.VERSION+') from ' in log
+assert runner.manifest_version()=='unknown'  # no manifest beside the temporary module path
+runner.__file__=source_file;runner.threading=threading;runner.STALLED.clear();private.cleanup()
+print('PASS: Stop/Run re-dispatches an inherited unstarted task on the new event (or times it out); stop() detaches and stops each run; the log names the loaded manifest version.')
 runner.time=importlib.import_module('time')
 runner.CONFIG={'key':'private-test-key'};runner.CURRENT={'id':'job-test','token':'private-test-token'}
 runner.trace('private-test-key private-test-token diagnostic')

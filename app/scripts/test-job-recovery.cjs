@@ -21,7 +21,8 @@ const snapshot={qty:{part:1},placed:[],stock:{w:100,h:100,t:3},parts:[{id:'part'
   const claim=await call('claim');assert.equal(claim.body.job.id,'crash');expire('crash');
   const j=await job('crash');assert.equal(j.attempts.length,attempt);assert.equal(j.attempts.at(-1).reason,'runner-disconnected');
   if(attempt<3){assert.equal(j.status,'queued');assert.equal(j.stage,`Requeued after runner stopped responding (attempt ${attempt+1} of 3)`);assert.equal(j.progress,null,'progress resets for the new attempt')}
-  else{assert.equal(j.status,'failed');assert.match(j.error,/^Stopped after 3 attempts\. Last: The Fusion runner stopped responding/)}
+  else{assert.equal(j.status,'failed');assert.equal(j.error,'Stopped after 3 attempts. Last: The Fusion runner stopped responding.')}
+  assert.equal(j.attempts.at(-1).error,'The Fusion runner stopped responding.');
   assert.equal((await call('complete',{id:'crash',token:claim.body.job.token,files:[]})).status,400,'a stale runner cannot publish');
  }
  assert.equal((await job('crash')).maxAttempts,3);
@@ -40,9 +41,9 @@ const snapshot={qty:{part:1},placed:[],stock:{w:100,h:100,t:3},parts:[{id:'part'
 
  // Manual retry keeps the failed attempt and links a new job; no duplicates.
  let r=await post(processing,{action:'retry',id:'flaky'});const retried=(await r.json()).id;assert.equal(r.status,200);
- const next=await job(retried);assert.equal(next.status,'queued');assert.equal(next.retryOf,'flaky');assert.equal((await job('flaky')).status,'failed','failed attempt stays in history');
+ const next=await job(retried);assert.equal(next.status,'queued');assert.equal(next.retryOf,'flaky');assert.deepEqual(next.parts,[{id:'part',name:'test.step',quantity:1}]);assert.equal((await job('flaky')).status,'failed','failed attempt stays in history');
  r=await post(processing,{action:'retry',id:'flaky'});assert.equal(r.status,400);assert.match((await r.json()).error,/already queued/);
- r=await post(processing,{action:'retry',id:retried});assert.equal(r.status,400,'queued jobs cannot be retried');
+ r=await post(processing,{action:'retry',id:retried});assert.equal(r.status,400,'queued jobs cannot be retried');assert.equal((await r.json()).error,'Only failed or cancelled jobs can be retried');
  assert.equal((await post(processing,{action:'cancel',id:retried})).status,200);
  r=await post(processing,{action:'retry',id:retried});assert.equal(r.status,200,'cancelled jobs can be retried');
  d=db();d.prepare('DELETE FROM parts WHERE id=?').run('part');d.close();

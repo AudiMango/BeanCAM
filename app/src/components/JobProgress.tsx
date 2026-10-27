@@ -2,10 +2,11 @@
 import {useEffect,useId,useState} from 'react';
 import type {JobProgress as Progress} from '../lib/job-progress';
 
-export default function JobProgress({job}:{job:{name:string;status:string;stage:string;progress?:Progress|null;heartbeatAt?:number|null}}){
+/** `offset` is server time minus browser time: progress and heartbeat times come from the server clock. */
+export default function JobProgress({job,offset=0}:{job:{name:string;status:string;stage:string;progress?:Progress|null;heartbeatAt?:number|null},offset?:number}){
  const labelId=useId(),[now,setNow]=useState<number|null>(null);
  const running=job.status==='running';
- useEffect(()=>{if(!running)return;setNow(Date.now());const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer)},[running]);
+ useEffect(()=>{if(!running)return;const tick=()=>setNow(Date.now()+offset);tick();const timer=setInterval(tick,1000);return()=>clearInterval(timer)},[running,offset]);
  if(!running)return null;
  const p=job.progress,determinate=p?.phase==='toolpaths'&&typeof p.total==='number'&&p.total>0&&typeof p.completed==='number';
  const seconds=p&&now!==null?Math.max(0,Math.floor((now-p.startedAt)/1000)):null;

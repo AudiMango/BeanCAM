@@ -52,8 +52,8 @@ button.primary,
 
 button.primary:hover,
 .button.primary:hover {
-  background: #2e9189;
-  border-color: #2e9189;
+  background: var(--teal-hover);
+  border-color: var(--teal-hover);
 }
 
 input,

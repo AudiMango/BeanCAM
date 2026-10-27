@@ -12,6 +12,16 @@ const status=async()=> (await processing.GET(new Request('http://localhost/api/p
  assert.equal((await (await request({action:'claim',capabilities:caps})).json()).job,null);
  const picked=await (await request({action:'claim',capabilities:[...caps,'plate-recognition-v1']})).json();
  assert.equal(picked.job.id,'recognition');
+ assert.equal((await request({action:'progress',id:'recognition',token:picked.job.token,stage:'Waiting for Fusion task handler',progress:{phase:'preparing'}})).status,200,'the runner reports the job it received');
  d=db();const combo={...recognitionSnapshot,camProfile:{...recognitionSnapshot.camProfile,output:{split:'operation-and-tool',combined:'same-tool-pauses-v1'}}};d.prepare('INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?)').run('combined','Combined',JSON.stringify(combo),'queued','Waiting',null,0,new Date().toISOString(),null);d.close();
  const fullCaps=[...caps,'plate-recognition-v1'];assert.equal((await (await request({action:'claim',capabilities:fullCaps})).json()).job,null);assert.equal((await (await request({action:'claim',capabilities:[...fullCaps,'same-tool-pauses-v1']})).json()).job.id,'combined');
- console.log('PASS: authenticated Windows heartbeat, visible connection-test mode, invalid-key rejection, and queued jobs untouched during connection tests.')}finally{fs.rmSync(folder,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});
+ // Only a busy or locked database asks the runner to retry (503); other database faults are 500.
+ const sqlite=require('node:sqlite'),exec=sqlite.DatabaseSync.prototype.exec,{Worker}=require('node:worker_threads');
+ const locker=new Worker("const {DatabaseSync}=require('node:sqlite'),{parentPort,workerData}=require('node:worker_threads');const d=new DatabaseSync(workerData);d.exec('BEGIN IMMEDIATE');parentPort.postMessage('locked');parentPort.once('message',()=>{d.exec('ROLLBACK');d.close();parentPort.postMessage('released')})",{eval:true,workerData:path.join(folder,'beancam.sqlite')});
+ await new Promise(r=>locker.once('message',r));sqlite.DatabaseSync.prototype.exec=function(sql){return exec.call(this,sql.replace('busy_timeout=5000','busy_timeout=50'))};
+ try{const r=await request({action:'heartbeat'});assert.equal(r.status,503);assert.equal((await r.json()).error,'database is locked')}finally{sqlite.DatabaseSync.prototype.exec=exec;locker.postMessage('release');await new Promise(r=>locker.once('message',r));await locker.terminate()}
+ d=db();d.exec('DROP TABLE runners;CREATE VIEW runners AS SELECT 1 id,2 seen');d.close();
+ let r=await request({action:'heartbeat'});assert.equal(r.status,500);assert.match((await r.json()).error,/view/);
+ d=db();d.exec('DROP VIEW runners;CREATE TABLE runners(id TEXT PRIMARY KEY,seen INTEGER)');d.close();assert.equal((await request({action:'heartbeat'})).status,200);
+ r=await runner.POST(new Request('http://localhost/api/runner',{method:'POST',headers:{'Content-Type':'application/json','content-length':String(1024*1024*1024+1),Authorization:'Bearer link-test-only'},body:'{}'}));assert.equal(r.status,400);assert.equal((await r.json()).error,'Request is too large.');
+ console.log('PASS: authenticated Windows heartbeat, visible connection-test mode, invalid-key rejection, queued jobs untouched during connection tests, busy database 503 vs other database faults 500, 1 GB runner request limit.')}finally{fs.rmSync(folder,{recursive:true,force:true})}})().catch(e=>{console.error(e);process.exitCode=1});

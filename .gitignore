@@ -8,14 +8,24 @@ __pycache__/
 .env*
 !.env.example
 config.json
+# Browser/Explorer copies such as "config (1).json" hold the runner key too.
+config*.json
+!config.example.json
 app/data/
 local-services/data/
 *.sqlite*
-*.step
-*.stp
-*.f3d
-*.f3z
-*.nc
+# CAD and machine outputs in any letter case (Linux Git is case-sensitive).
+*.[sS][tT][eE][pP]
+*.[sS][tT][pP]
+*.[fF]3[dD]
+*.[fF]3[zZ]
+*.[nN][cC]
+# Machine configuration assets stay local; synthetic fixtures are kept.
+*.cps
+*.f3dhsm-template
+*.tools
+!app/scripts/fixtures/*.f3dhsm-template
+BeanCAM-source-backups/
 # Synthetic NC test fixtures only; real outputs stay local.
 !app/scripts/fixtures/*.nc
 *.zip

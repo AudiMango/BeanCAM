@@ -7,6 +7,6 @@ export function readRapidRates(d:DatabaseSync):RapidRates{
 }
 export function writeRapidRates(d:DatabaseSync,input:unknown){
  const r=input as RapidRates;
- if(!r||![r.xy,r.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=60&&n<=100000))throw Error('Enter rapid speeds between 60 and 100000 mm/min');
+ if(!r||![r.xy,r.z].every(n=>typeof n==='number'&&Number.isFinite(n)&&n>=60&&n<=100000))throw Error('Enter valid rapid speeds for X/Y and Z.');
  d.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('rapid-rates',JSON.stringify({xy:r.xy,z:r.z}));
 }

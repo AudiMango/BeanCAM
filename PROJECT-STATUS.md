@@ -1,7 +1,73 @@
 # BeanCAM status
 
-Updated October 26, 2026. This current checkpoint supersedes older host/status
+Updated October 27, 2026. This current checkpoint supersedes older host/status
 claims below; dated sections retain their original verification scope.
+
+## Full review fixes — October 27, 2026
+
+Full review of the server, web UI, Fusion runner, CAM maths, security, docs and
+tests; every finding was reproduced or traced before fixing. Fixes only (feature
+freeze). The safety check described here replaces the 0.5 mm description in the
+gouge check section below.
+
+- Safety check: rapid moves are checked like cuts; a move from an unknown
+  position (after G53/G28) is checked where it ends; G43 lines with axis words
+  move. The height map is conservative (0.25 mm cells holding an upper bound of
+  the part surface near each cell), so thin walls and webs are never missed:
+  material about 0.5 mm or more inside the tool radius is always reported (wall
+  gouges from 0.28 mm were caught in tests) and less than 0.1 mm never is.
+  Sheets over about 2 × 2 m use 0.5 mm cells (always reported from about
+  0.9 mm). Tools too small to check count as unchecked. Every CAM-profile job is
+  checked at completion, including older snapshots.
+- Completed jobs: results are stored per job (older jobs are checked once, one
+  per poll). A job whose NC fails today's check shows **Do not run**, hides its
+  NC files and refuses NC downloads; the toolpath viewer still shows the problem.
+- Queue polling: the 5 s poll no longer reads job snapshots (index plus a
+  per-job summary) or re-sends CAM configuration (only when it changes). 100
+  large jobs went from 4–5 s per poll to about 15 ms, which also stops runner
+  timeouts and failed jobs on long histories.
+- Runner API: a lost claim response no longer costs an attempt (the same runner
+  gets the same job again); only busy or locked database errors return 503;
+  `complete` checks names and sizes before the slow check and caps the body.
+- Security: BeanCAM answers only to this computer's names and addresses plus
+  `BEANCAM_ALLOWED_HOSTS` (DNS rebinding); frame, sniffing and cache headers;
+  uploaded templates must contain operations and posts must be Fusion posts;
+  at most two STEP files are parsed at once.
+- Create CAM: a hand-edited layout is queued as is; an automatic preview made
+  for other settings is re-nested; a quantity change keeps the other parts'
+  placements (undoable). STEP uploads report each file (added, skipped or the
+  reason it failed).
+- With an operation template selected (BEAN recipe or app template), stock must
+  be within 0.01 mm of the part thickness (Fusion's recognition tolerance); other
+  jobs keep 0.15 mm. The message gives mm and in.
+- Nesting on large sheets leaves 2 mm extra so automatic layouts always pass the
+  layout check; 300 copies at 15° steps arrange in about 15 s instead of 70 s.
+- Web UI: Remove buttons show only when removal is enabled; plain connection
+  messages that clear once the server answers; Save settings also saves unsaved
+  CAM profile edits; job times use the server clock; tool sizes stay in mm and
+  profile feeds in mm/min; contrast, focus and phone-width fixes in both themes.
+- Runner 0.5.0: restarting the add-in while a claimed job waits no longer blocks
+  the queue; a failed progress update no longer aborts a job; reports always use
+  the handler's own job; one-line errors; dropped connections count as
+  temporary; the log names the add-in version. Setup and packaging scripts
+  fixed; `npm run test:runner` finds Python on Windows.
+- Repo and docs: `.gitattributes` (LF), stronger `.gitignore`,
+  `VERSION-CHECKPOINT.md` names the verified commit, an upgrade checklist in
+  `docs/OPERATIONS.md`, and updated API and architecture docs.
+
+Verified: typecheck, `npm test`, `npm run test:runner`, production build,
+browser replays of every fixed bug on blank, seeded and pre-upgrade databases,
+screenshots of every screen in dark, light and phone widths (no console errors),
+and a real-plate NC benchmark (check about 1 s, no false positive). The runner
+changes still need a native Fusion run.
+
+Owner decisions (unchanged): no login on the LAN; runner key over plain HTTP;
+small blind holes are bored through by design (the safety check now rejects
+that job after a full run); template-only jobs have no gouge check or cutter
+clearance; 60 s runner lease; job history is never pruned; a stalled runner
+still shows "Fusion ready"; 100 MiB per output file; no below-stock depth limit
+or clamp clearance; failed and cancelled jobs appear only under Saved; Next.js
+patch upgrade.
 
 ## BEANParts look — October 27, 2026
 

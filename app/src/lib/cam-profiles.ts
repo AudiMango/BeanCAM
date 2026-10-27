@@ -71,5 +71,3 @@ export function resolveProfile(config:CamProfiles,id:string,material:string,sour
  if(onePathManufacturing&&(!template.usePlateRules||new Set(operations.flatMap(o=>(o.candidates||[o]).map(c=>c.tool.number))).size!==1))throw Error('One path manufacturing requires one cutter throughout a mapped BEAN recipe');
  return {revision:config.revision,id:template.id,name:template.name,base:template.base,material:key,...(template.usePlateRules?{recipe:plateRecipe,cutterStrategy,geometrySelection:'plate-brep-v1',boreMaxDiameter:7.5,pocketFinishing:template.pocketFinishing!==false,featureFit:'fusion-planar-offset-v1'}:{}),output:{split:'operation-and-tool',...(onePathManufacturing?{combined:'same-tool-pauses-v1'}:{})},operations};
 }
-
-export function recipeExecutionIssue(_profile:ReturnType<typeof resolveProfile>):string|null{return null}

@@ -7,16 +7,6 @@ def operation_name(spec):
 def stage_for(spec):
     return spec.get('stage') or ('bores' if spec['strategy']=='bore' else 'pocket-roughing' if spec['strategy']=='adaptive2d' else 'internal-contours')
 
-def choose_tool(candidates, maximum_diameter):
-    """Select the first fitting candidate; never infer fit from a failed toolpath."""
-    if maximum_diameter is None:
-        if len(candidates)==1: return candidates[0]
-        raise ValueError('Feature-aware 6 mm / 5 mm tool selection needs the Fusion geometry adapter; no tool was guessed')
-    for candidate in candidates:
-        if candidate['tool']['diameter'] < maximum_diameter-0.001:
-            return candidate
-    raise ValueError('No permitted cutter fits this feature; review geometry')
-
 def group_outputs(sheet, entries, screws=False):
     grouped={}
     for entry in entries:

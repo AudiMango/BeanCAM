@@ -10,9 +10,10 @@ const near=(a,b,eps=1e-9)=>assert(Math.abs(a-b)<=eps,`${a} != ${b}`);
 const cases=[];
 for(const axes of [[0,1,2],[1,2,0],[2,0,1],[1,0,2],[0,2,1],[2,1,0]]){const [a,b]=axes,sign=[[0,1],[1,2],[2,0]].some(([x,y])=>x===a&&y===b)?1:-1,mn=[-80,15,-5],mx=[...mn];mx[a]+=60;mx[axes[1]]+=30;mx[axes[2]]+=3;
  for(const rot of [0,15,45,90,180,270,345])cases.push({p:{x:22,y:41,rot},g:{axes,sign,min:mn,max:mx,w:60,h:30,t:3,triangles:[[0,0,60,0,0,30]]}})}
-const python=spawnSync('python3',['-c',`import json,sys,importlib.util\nspec=importlib.util.spec_from_file_location('placement',sys.argv[1]);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)\nprint(json.dumps([m.placement_matrix(c['p'],c['g']) for c in json.load(sys.stdin)]))`,path.join(__dirname,'../fusion/BeanCAM/placement.py')],{input:JSON.stringify(cases),encoding:'utf8'});
-if(python.status===0){const expected=JSON.parse(python.stdout);cases.forEach((c,i)=>{const actual=placementMatrix(c.p,c.g);actual.forEach((v,k)=>near(v,[3,7,11].includes(k)?expected[i][k]*10:expected[i][k],1e-9))});console.log(`PASS: viewer placement matches the runner's placement.py for ${cases.length} axis/rotation cases.`)}
-else console.log('SKIP: python3 unavailable; runner placement parity not checked here (npm run test:runner covers placement.py).');
+const py=require('./run-python.cjs').findPython();  // python3, py -3 or python; PYTHON overrides
+if(!py){if(process.env.CI)throw Error('No Python 3.9+ found; CI must check runner placement parity (set PYTHON).');console.log('SKIP: no Python 3.9+ found; runner placement parity not checked here (npm run test:runner covers placement.py).')}
+else{const python=spawnSync(py[0],[...py.slice(1),'-c',`import json,sys,importlib.util\nspec=importlib.util.spec_from_file_location('placement',sys.argv[1]);m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)\nprint(json.dumps([m.placement_matrix(c['p'],c['g']) for c in json.load(sys.stdin)]))`,path.join(__dirname,'../fusion/BeanCAM/placement.py')],{input:JSON.stringify(cases),encoding:'utf8'});
+assert.equal(python.status,0,'runner placement.py parity check failed: '+(python.error?python.error.message:python.stderr));const expected=JSON.parse(python.stdout);cases.forEach((c,i)=>{const actual=placementMatrix(c.p,c.g);actual.forEach((v,k)=>near(v,[3,7,11].includes(k)?expected[i][k]*10:expected[i][k],1e-9))});console.log(`PASS: viewer placement matches the runner's placement.py for ${cases.length} axis/rotation cases.`)}
 // Work coordinates: a box part sits from -stock.t to the part top, inside the reviewed XY placement.
 const box={id:'box',name:'box.step',meshes:[{positions:[0,0,0,40,0,0,40,30,0,0,30,0,0,0,6,40,0,6,40,30,6,0,30,6],indices:[0,1,2,0,2,3,4,5,6,4,6,7,0,1,5,0,5,4,1,2,6,1,6,5,2,3,7,2,7,6,3,0,4,3,4,7]}]};
 const g=geometry(box),m=workMatrix({x:10,y:20,rot:90},g,6.35),pts=[];for(let i=0;i<24;i+=3){const [x,y,z]=box.meshes[0].positions.slice(i,i+3);pts.push([m[0]*x+m[1]*y+m[2]*z+m[3],m[4]*x+m[5]*y+m[6]*z+m[7],m[8]*x+m[9]*y+m[10]*z+m[11]])}
@@ -67,7 +68,7 @@ console.log('PASS: timeline offsets, cross-file screw pause, one-path pauses/sec
  const post=body=>processing.POST(new Request('http://localhost/api/processing',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}));
  for(const rapid of [{xy:0,z:2540},{xy:5080},{xy:'fast',z:1},{xy:5080,z:1e9}])assert.equal((await post({action:'rapid-rates',rapid})).status,400);
  assert.equal((await post({action:'rapid-rates',rapid:{xy:6000,z:3000,extra:1}})).status,200);
- assert.deepEqual((await (await processing.GET(new Request('http://localhost/api/processing'))).json()).rapidRates,{xy:6000,z:3000});
+ assert.deepEqual((await (await processing.GET(new Request('http://localhost/api/processing?config=1'))).json()).rapidRates,{xy:6000,z:3000});
  data=await (await preview.GET(new Request('http://localhost/api/preview?job=complete'))).json();assert.deepEqual(data.rapidRates,{xy:6000,z:3000});
  console.log('PASS: preview API returns frozen placements, tools, outline fallback and NC/run-order files only for completed jobs; rapid speeds validate and persist.');
 })().finally(()=>fs.rmSync(folder,{recursive:true,force:true})).catch(e=>{console.error(e);process.exitCode=1});

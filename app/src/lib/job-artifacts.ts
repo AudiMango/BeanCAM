@@ -1,15 +1,19 @@
+import type {DatabaseSync} from 'node:sqlite';
 import {validateCombined} from './combined-output';
 import {toolpathIssues} from './toolpath-check';
 import type {Mesh} from './model';
 import {plateStages,type PlateStage} from './plate-recipe';
-export function validateArtifacts(snapshot:any,files:any[],meshes:Record<string,Mesh[]|undefined>={}){
+import {partMeshes} from './store';
+type Meshes=Record<string,Mesh[]|undefined>;
+/** `meshes` may be a function so the part meshes are only read once the cheap checks pass. */
+export function validateArtifacts(snapshot:any,files:any[],meshes:Meshes|(()=>Meshes)={}){
  const sheets=[...new Set<number>(snapshot.placed.map((p:any)=>p.sheet))];
  if(!Array.isArray(files)||files.length>10000)throw Error('Invalid artifacts');
  const names=files.map(f=>f.name);if(new Set(names).size!==names.length)throw Error('Duplicate artifact');
  if(snapshot.camProfile?.output?.split!=='operation-and-tool'){
   if(files.length!==sheets.length*2)throw Error('Invalid artifacts');
   for(const sheet of sheets)for(const ext of ['f3d','nc'])if(!names.includes(`sheet-${sheet}.${ext}`))throw Error(`Missing sheet ${sheet} ${ext}`);
-  return;
+  return safetyCheck(snapshot,files,meshes); // older recipe snapshots (no split output) are checked too
  }
  const expected=new Set<string>();
  for(const sheet of sheets){
@@ -62,8 +66,21 @@ export function validateArtifacts(snapshot:any,files:any[],meshes:Record<string,
   if(snapshot.camProfile.recipe&&!boreGroups.length)throw Error('Bore stage required before screw workholding');
  }
  if(expected.size!==files.length||files.some(f=>!expected.has(f.name)))throw Error('Unexpected artifacts');
- // Never publish NC that cuts into a part (wrong-side contours, pockets
- // clearing outside their opening, etc.).
- const issues=toolpathIssues(snapshot,files.filter(f=>typeof f.name==='string'&&f.name.endsWith('.nc')&&typeof f.bytes==='string').map(f=>({name:f.name,text:Buffer.from(f.bytes,'base64').toString('utf8')})),meshes);
+ safetyCheck(snapshot,files,meshes);
+}
+// Never publish NC that cuts into a part (wrong-side contours, pockets
+// clearing outside their opening, etc.).
+function safetyCheck(snapshot:any,files:any[],meshes:Meshes|(()=>Meshes)){
+ const issues=toolpathIssues(snapshot,files.filter(f=>typeof f.name==='string'&&f.name.endsWith('.nc')&&typeof f.bytes==='string').map(f=>({name:f.name,text:Buffer.from(f.bytes,'base64').toString('utf8')})),typeof meshes==='function'?meshes():meshes);
  if(issues.length)throw Error(issues[0].message+(issues.length>1?` (${issues.length} files affected)`:''));
+}
+/** Posted-NC safety issues of a completed job ([] when clean or template-only), cached as
+ * `job-checks:<id>`: written at completion, computed once for jobs completed before that. */
+export function jobChecks(d:DatabaseSync,id:string,snapshot?:any):string[]{
+ const row=d.prepare('SELECT value FROM settings WHERE key=?').get('job-checks:'+id) as {value:string}|undefined;if(row)return JSON.parse(row.value);
+ const s=snapshot??JSON.parse((d.prepare('SELECT snapshot FROM jobs WHERE id=?').get(id) as {snapshot:string}).snapshot);
+ const files=(d.prepare("SELECT name,bytes FROM artifacts WHERE job=? AND kind='nc'").all(id) as {name:string,bytes:Uint8Array}[]).map(f=>({name:f.name,text:Buffer.from(f.bytes).toString('utf8')}));
+ let checks:string[];try{checks=toolpathIssues(s,files,partMeshes(d,s)).map(i=>i.message)}catch(e){checks=[`The NC files could not be checked for gouges (${(e as Error).message.replace(/\.$/,'')}).`]} // unchecked is never clean
+ d.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('job-checks:'+id,JSON.stringify(checks));
+ return checks;
 }

@@ -1,4 +1,4 @@
-import {parseToolpath,MOVE_RAPID,type Toolpath} from './nc-toolpath';
+import type {Toolpath} from './nc-toolpath';
 import {rotated} from './shapes';
 
 /** Outside-contour side check: a correct outside contour keeps the tool centre
@@ -40,12 +40,12 @@ export function silhouetteIndex(parts:SheetPart[],cell=4){
  };
 }
 
-/** Cutting moves of an outside-contour program (or one-path section) whose tool
+/** Moves (cuts and rapids) of an outside-contour program (or one-path section) whose tool
  * centre runs over part material. Null when the contour stays off the parts. */
 export function outsideContourIssue(path:Toolpath,index:ReturnType<typeof silhouetteIndex>,file:string,wholeFile:boolean):SideIssue|null{
  let count=0,first:SideIssue|null=null;const p=path.positions;
  for(let i=0;i<path.segmentCount;i++){
-  if(path.kinds[i]===MOVE_RAPID)continue;
+  // Rapids count too: a rapid below the stock top over a part is a crash.
   if(!wholeFile&&path.sectionList[path.sections[i]]?.stage!=='outside-contours')continue;
   const o=i*6,points=[[p[o],p[o+1],p[o+2]],[(p[o]+p[o+3])/2,(p[o+1]+p[o+4])/2,(p[o+2]+p[o+5])/2],[p[o+3],p[o+4],p[o+5]]];
   if(points.some(([x,y,z])=>z<DEPTH&&index.overMaterial(x,y))){count++;if(!first){const q=points.find(([x,y,z])=>z<DEPTH&&index.overMaterial(x,y))!;first={file,line:path.lines[i]+1,count:0,x:q[0],y:q[1]}}}
@@ -53,23 +53,6 @@ export function outsideContourIssue(path:Toolpath,index:ReturnType<typeof silhou
  return first?{...first,count}:null;
 }
 
-const individualOutside=/^sheet-(\d+)-\d{2,4}-outside-contours-t\d+\.nc$/,onePath=/^sheet-(\d+)-one-path-t\d+\.nc$/;
-
-/** Check every outside-contour NC file of a frozen job. Files the viewer cannot
- * read are skipped here (the viewer reports them separately). */
-export function outsideContourIssues(snapshot:any,files:{name:string,text:string}[]):SideIssue[]{
- const issues:SideIssue[]=[],indexes=new Map<number,ReturnType<typeof silhouetteIndex>>();
- for(const f of files){
-  const m=individualOutside.exec(f.name)||onePath.exec(f.name);if(!m)continue;
-  const sheet=Number(m[1]);
-  if(!indexes.has(sheet))indexes.set(sheet,silhouetteIndex((snapshot.placed||[]).filter((p:any)=>p.sheet===sheet).flatMap((p:any)=>{const g=(snapshot.parts||[]).find((part:any)=>part.id===p.part)?.geometry;return g?[{x:p.x,y:p.y,rot:p.rot,geometry:g}]:[]})));
-  const index=indexes.get(sheet)!;if(index.empty)continue;
-  let path:Toolpath;try{path=parseToolpath(f.text)}catch{continue}
-  const issue=outsideContourIssue(path,index,f.name,individualOutside.test(f.name));if(issue)issues.push(issue);
- }
- return issues;
-}
-
 export function describeSideIssue(i:SideIssue){
- return `${i.file} line ${i.line}: the outside contour's tool centre runs over the part (${i.count} cutting moves, first near X${i.x.toFixed(2)} Y${i.y.toFixed(2)} mm). The contour is on the wrong side and would cut into the part.`;
+ return `${i.file} line ${i.line}: the outside contour's tool centre runs over the part (${i.count} move${i.count===1?'':'s'}, first near X${i.x.toFixed(2)} Y${i.y.toFixed(2)} mm). The contour is on the wrong side and would cut into the part.`;
 }
