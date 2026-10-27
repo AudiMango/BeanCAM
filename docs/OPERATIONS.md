@@ -150,9 +150,9 @@ npm run build
 
 | Check | Coverage / prerequisites |
 |---|---|
-| `npm test` | Twelve JS test scripts; layouts, API/queue, readiness, library/profiles, recipe/output evidence, runner link, NC toolpath reader, toolpath viewer data/placement parity, removal; temporary stores for route tests |
+| `npm test` | Sixteen JS test scripts; orientation, layouts, API/queue, readiness, library/profiles, recipe/output evidence, runner link, NC toolpath reader, toolpath viewer data/placement parity, outside side check, gouge check, crash recovery/retry, removal, combined output; temporary stores for route tests |
 | `BEANCAM_SAMPLE_NC=<file> node scripts/test-nc-toolpath.cjs` | Optional: also reads a real local NC output (never commit real outputs; only synthetic fixtures in `scripts/fixtures/` are tracked) |
-| `npm run test:runner` | Ten Python scripts; placement, stock/WCS, XML profiles, output grouping, feature fit/adapter, Bore, pockets, event/cancellation/document cleanup; no live Autodesk kernel |
+| `npm run test:runner` | Eleven Python scripts; placement, stock/WCS, XML profiles, output grouping, feature fit/adapter, Bore, pockets, event/cancellation/document cleanup, retry classification; no live Autodesk kernel |
 | `node scripts/test-upload.cjs` | Optional real STEP atomic upload test; ignored `data/test-parts/1833-26-P-4001.step` required; isolated temp DB |
 | `node scripts/test-real-layout.cjs` | Optional three copies per saved source; reads local `data/beancam.sqlite` |
 | `node scripts/test-viewer.cjs` | Optional saved-mesh viewer regression with stub GPU; local DB required; not proof of native WebGL rendering |
@@ -180,7 +180,8 @@ F3D reopening, physical cutting and general geometry coverage remain unverified.
 | Cancel then next job stalls | Confirm current cancellation/BUSY-release and stale-event source loaded; reload add-in after updates |
 | Import bounds/WCS mismatch | Source axes/import transform, mm↔cm conversion and exact stock origin; do not bypass with arbitrary offsets |
 | No machinable faces / empty selections | Verify mapped BEAN profile and correct source indices; imported template alone is insufficient |
-| Outside contour cuts into the part | Job fails at completion with the file/line; the viewer warns on older jobs. Check the runner loaded the explicit-side outside sketch selection (reload the add-in after updating); never bypass the check |
+| Toolpath cuts into the part | Job fails at completion with the file, line, tool and position; the viewer warns on older jobs. For outside contours check the runner loaded the explicit-side sketch selection (reload the add-in after updating); for pockets check the recognized boundary/depth. Never bypass the check |
+| Job requeued / "Attempt 2 of 3" | The runner stopped responding or reported a temporary failure; the job restarts from the beginning automatically. After 3 attempts it fails; fix the runner, then use Retry |
 | Pockets clear external stock | Check explicit inside sketch selection; old complete files may predate the correction; see history |
 | Profiles conflict | Reload saved profiles; revision conflict is intentional, avoid overwriting another window |
 | Removal forbidden | Local flag or separate admin credential; no shared role resolver exists; UI never bypasses server checks |

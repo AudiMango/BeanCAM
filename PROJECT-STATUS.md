@@ -3,6 +3,26 @@
 Updated October 26, 2026. This current checkpoint supersedes older host/status
 claims below; dated sections retain their original verification scope.
 
+## Toolpath gouge check and retries — October 27, 2026
+
+**Gouge check:** completion is now rejected when any posted NC cuts into a part,
+for every stage: a cutting move whose flat-end-mill footprint (radius minus 0.5 mm)
+contains part material above the tool tip, on a 0.5 mm height map of the placed
+source meshes. Catches wrong-side contours, pockets cleared outside their opening,
+cuts below CAD floors and wall gouges deeper than about 0.5 mm. The toolpath viewer
+shows the same results for older jobs. Sheets whose source mesh was removed fall
+back to the outline-only outside check. Tests cover all four rotations, blind
+pockets, through cutouts and 4 mm bores in 5.004/4.04 mm holes; not yet run
+against real Fusion output on the desktop, so watch for false rejections.
+
+**Crash recovery and retry:** an expired runner lease now requeues the job (restart
+from the beginning) up to 3 attempts with an attempt log, instead of failing. The
+runner flags temporary failures (network, server 5xx, add-in stopped, Fusion busy)
+as retryable; geometry/validation/Fusion API failures still fail at once. Failed
+and cancelled jobs have a Retry button that queues a linked copy and keeps the
+failed attempt. Server changes work with older runners; the retry flag needs the
+updated add-in. Sixteen JS and eleven Python test scripts, TypeScript and build pass.
+
 ## Outside contour side fix — October 26, 2026 (needs native verification)
 
 Root cause of outside contours sometimes cutting inside the part: the runner
@@ -443,7 +463,7 @@ with its through Bore; this is not general countersink machining support.
 Arbitrarily oriented plates and assemblies are outside the current runner scope.
 Counterbores remain in intended scope, but general stepped-pocket machining is
 not established by the through-feature Part 48 test. No explicit blind-Bore web
-editor, crash resume or automatic retry of failed jobs.
+editor. Crash recovery restarts a job from the beginning; there is no mid-job resume.
 No BeanParts integration, external part/revision IDs, shared login, host-role
 checks, writeback, production storage adapter or production hosting deployment.
 

@@ -76,7 +76,8 @@ These are unresolved, not instructions to invent a final product contract:
    today; a separate file store must preserve equivalent visibility guarantees.
 8. Submission is not idempotent. Repeated generate requests create distinct jobs.
    Cancellation prevents later publication, but does not instantly kill a running
-   native Fusion computation. No crash resume or auto retry exists.
+   native Fusion computation. Runner disconnects and temporary failures restart a
+   job from the beginning (3 attempts); Retry creates a new linked job.
 
 ## Suggested implementation sequence (proposal)
 

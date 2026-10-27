@@ -61,7 +61,7 @@ runner.request=dispatch_request
 runner.APP=types.SimpleNamespace(fireCustomEvent=lambda event,job:events.append(job) or False)
 runner.STOP=TimedStop();runner.TASK_ENTERED.clear();runner.polling()
 assert len(events)>1 and set(events)=={'dispatch-test'}
-assert any(a=='fail' and '60 seconds' in d['error'] for a,d in actions)
+assert any(a=='fail' and '60 seconds' in d['error'] and d.get('retryable') is True for a,d in actions),'a busy Fusion is a temporary failure'
 assert not runner.BUSY.is_set() and runner.CURRENT is None
 runner.time=real_time
 print('PASS: unstarted dispatch retries and times out without blocking later claims.')

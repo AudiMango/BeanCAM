@@ -40,6 +40,8 @@ or BeanParts runtime is required for the standalone app.
 | Persistence | `lib/store.ts`, `profile-store.ts`, `job-progress.ts` | SQLite, profiles, templates and progress metadata |
 | Machining contracts | `lib/cam-profiles.ts`, `plate-recipe.ts`, `job-artifacts.ts` | Resolve/freeze recipe, candidates, output validation |
 | UI preflight | `lib/cam-readiness.ts` | Actionable selection/stock/config checks |
+| Toolpath safety check | `lib/gouge-check.ts`, `lib/toolpath-check.ts`, `lib/side-check.ts` | Publish-time and viewer gouge check of posted NC against placed meshes; outline fallback |
+| Crash recovery / retry | `lib/job-recovery.ts` | Lease-expiry and temporary-failure requeue (3 attempts), attempt log, manual Retry |
 | NC reader | `lib/nc-toolpath.ts`, `workers/nc-toolpath.ts`, `lib/toolpath-client.ts` | Posted moves → 3D mm segments with kinds, lines, sections, pauses and time estimates; rejects unsupported modes; runs in a worker |
 | Toolpath viewer logic | `lib/toolpath-timeline.ts`, `lib/toolpath-scene.ts`, `lib/placement.ts`, `lib/rapid-rates.ts` | Sheet/program grouping, timeline, Three.js scene, runner-matching placement, rapid-limit setting |
 | HTTP handlers | `app/src/app/api/*/route.ts` | [API reference](API-AND-DATA.md) |
