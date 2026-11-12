@@ -53,6 +53,7 @@ Server variables go in the environment or in `app/.env.local` (ignored by Git; s
 | `BEANCAM_ALLOWED_HOSTS` | Comma-separated extra names (port optional) BeanCAM may be opened by: a DNS name, reverse proxy or port-forward. This computer's hostname, `.local` name, IP addresses and localhost are always allowed |
 | `BEANCAM_LOCAL_DELETE=true` | Lets everyone who can open the app remove stored files; the Remove buttons appear only then |
 | `BEANCAM_ADMIN_KEY` | Separate key for removal through the API (`x-beancam-admin-key` on `POST /api/remove`) when the setting above is off. The page has no field for it |
+| `BEANCAM_ALLOW_UNCHECKED=true` | Allows jobs with no operation template. Their programs are not safety-checked. Off unless set |
 | `PYTHON` | Development only: path to the Python 3.9+ used by `npm run test:runner` and one check in `npm test` |
 
 The add-in's own `config.json` (`url`, `key`, `runner`, `connectionOnly`,
@@ -88,8 +89,10 @@ In Settings:
    viewer's time estimate.
 
 An incomplete draft can be saved; Create CAM refuses a job whose needed values are
-missing. With no recipe selected, a job uses the template's operations as they
-are: no geometry recognition and no safety check. Your post is your responsibility;
+missing. With no operation template selected, Create CAM is refused, because a job
+made straight from the Fusion template has no geometry recognition and cannot be
+safety-checked. A server owner who accepts that can allow it with
+`BEANCAM_ALLOW_UNCHECKED=true`. Your post is your responsibility;
 BeanCAM does not know your controller.
 
 `scripts/import-local-post.cjs` and `scripts/import-local-tools.cjs` are developer

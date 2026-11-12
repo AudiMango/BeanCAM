@@ -1,6 +1,6 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict'),ts=require('typescript');
 require.extensions['.ts']=(m,file)=>m._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,file);
-const folder=fs.mkdtempSync(path.join(os.tmpdir(),'beancam-test-'));process.env.BEANCAM_DATA_DIR=folder;process.env.BEANCAM_RUNNER_KEY='test-only-key';
+const folder=fs.mkdtempSync(path.join(os.tmpdir(),'beancam-test-'));process.env.BEANCAM_DATA_DIR=folder;process.env.BEANCAM_ALLOW_UNCHECKED='true';process.env.BEANCAM_RUNNER_KEY='test-only-key';
 const workspace=require('../src/app/api/workspace/route.ts'),processing=require('../src/app/api/processing/route.ts'),runner=require('../src/app/api/runner/route.ts'),{db}=require('../src/lib/store.ts'),{problems,arrange}=require('../src/lib/domain.ts');
 const mesh=[{positions:[0,0,0,20,0,0,20,10,0,0,10,0,0,0,3,20,0,3,20,10,3,0,10,3],indices:[0,1,2,0,2,3,4,5,6,4,6,7]}],source={id:'part',name:'test.step',meshes:mesh};let d=db();d.prepare('INSERT INTO parts VALUES(?,?,?,?)').run('part','test.step',Buffer.from('test geometry'),JSON.stringify(mesh));d.close();
 const stock={w:100,h:100,t:3,gap:5,margin:5,material:'test'},setup={qty:{part:1},stock,placed:arrange([source],{part:1},stock).placed,machining:{template:'',post:'',origin:'lower-left-top'}};

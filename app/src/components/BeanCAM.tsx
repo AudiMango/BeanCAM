@@ -154,6 +154,7 @@ export default function BeanCAM() {
     }>({ template: '', post: '', origin: 'lower-left-top' }),
     [processing, PS] = useState<{
       online: boolean;
+      runnerOutdated?: boolean;
       connectionOnly?: boolean;
       removalAllowed?: boolean;
       assets: { id: string; name: string; kind: string }[];
@@ -212,7 +213,8 @@ export default function BeanCAM() {
   const setup = { qty, placed, stock, sheetCount, machining };
   const preferencesLoaded = useRef(false),
     polled = useRef<Record<string, string>>({});
-  const nestingTask = useRef<ReturnType<typeof startNesting> | null>(null);
+  const nestingTask = useRef<ReturnType<typeof startNesting> | null>(null),
+    stopRequested = useRef(false);
   useEffect(() => () => nestingTask.current?.cancel(), []);
   // The last automatic nest (by array identity) and the settings it was made for; any other arrangement was edited by hand.
   const lastNest = useRef<{ placed: Placement[]; key: string } | null>(null),
@@ -235,6 +237,7 @@ export default function BeanCAM() {
     if (
       !same('processing', [
         d.online,
+        d.runnerOutdated,
         d.connectionOnly,
         d.removalAllowed,
         d.assets,
@@ -244,6 +247,7 @@ export default function BeanCAM() {
     )
       PS({
         online: d.online,
+        runnerOutdated: d.runnerOutdated,
         connectionOnly: d.connectionOnly,
         removalAllowed: d.removalAllowed,
         assets: d.assets || [],
@@ -340,7 +344,9 @@ export default function BeanCAM() {
           ? `Uploaded ${d.asset.name}.`
           : d.recipe
             ? 'Settings saved. Plate recipe added.'
-            : (doneMessages[body instanceof FormData ? '' : body.action] ?? 'Saved.'),
+            : d.needsRecipe
+              ? 'Settings saved. Add a plate recipe under Operation templates.'
+              : (doneMessages[body instanceof FormData ? '' : body.action] ?? 'Saved.'),
       );
       return true;
     } catch (e) {
@@ -495,6 +501,7 @@ export default function BeanCAM() {
     }
     B(true);
     Phase('arranging');
+    stopRequested.current = false;
     M('Arranging parts…');
     const key = nestKey(qty, stock);
     let arranged: typeof setup;
@@ -510,6 +517,8 @@ export default function BeanCAM() {
       nestingTask.current = running;
       const result = await running.promise;
       nestingTask.current = null;
+      const stopped = stopRequested.current;
+      stopRequested.current = false;
       arranged = { ...setup, placed: result.placed, sheetCount: result.sheetCount };
       lastNest.current = { placed: result.placed, key };
       dispatch({ type: 'arrange', placed: result.placed, sheetCount: result.sheetCount });
@@ -517,6 +526,10 @@ export default function BeanCAM() {
         throw Error(`${result.unplaced.length} copies cannot fit the stock. Increase stock size.`);
       const errors = problems(arranged, parts, geo);
       if (errors.length) throw Error(errors.join(' '));
+      if (stopped) {
+        M('Arranging stopped. Layout kept.');
+        return;
+      }
       if (!queue) {
         M(
           `Layout ready: ${result.placed.length} ${result.placed.length === 1 ? 'copy' : 'copies'} on ${result.sheetCount} ${result.sheetCount === 1 ? 'sheet' : 'sheets'}.`,
@@ -677,9 +690,11 @@ export default function BeanCAM() {
   const queueVisible = queue.filter(matchesSearch);
   const runnerLabel = !processing.online
     ? 'Offline'
-    : queue.some((j) => j.status === 'running')
-      ? 'Busy'
-      : 'Ready';
+    : processing.runnerOutdated
+      ? 'Add-in needs update'
+      : queue.some((j) => j.status === 'running')
+        ? 'Busy'
+        : 'Ready';
   function partList(included: IncludedPart[]) {
     return (
       <ul className="included-parts" aria-label="Included parts and quantities">
@@ -817,6 +832,7 @@ export default function BeanCAM() {
         )}
         {j.checked === false && <p role="status">Checking files…</p>}
         {j.screws?.held && <button onClick={() => ScrewJob(j.id)}>Review screws</button>}
+        {j.screws?.status === 'unchecked' && <p>Screw holes not checked.</p>}
         <button onClick={() => PreviewJob(j.id)}>View toolpaths</button>
         {files.length > 0 && (
           <details className="job-files">
@@ -993,9 +1009,11 @@ export default function BeanCAM() {
           <span
             className={`fusion-status ${processing.online ? 'online' : 'offline'}`}
             title={
-              processing.online
-                ? 'The Fusion runner is connected'
-                : 'Start the BeanCAM add-in in Fusion'
+              processing.runnerOutdated
+                ? 'Install the current BeanCAM add-in in Fusion; this one cannot generate the waiting jobs'
+                : processing.online
+                  ? 'The Fusion runner is connected'
+                  : 'Start the BeanCAM add-in in Fusion'
             }
           >
             <i aria-hidden="true" />
@@ -1333,7 +1351,14 @@ export default function BeanCAM() {
                         : 'Create CAM'}
                   </button>
                   {nestingTask.current && (
-                    <button onClick={() => nestingTask.current?.stop()}>Stop arranging</button>
+                    <button
+                      onClick={() => {
+                        stopRequested.current = true;
+                        nestingTask.current?.stop();
+                      }}
+                    >
+                      Stop arranging
+                    </button>
                   )}
                 </section>
               </div>

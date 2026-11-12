@@ -82,6 +82,13 @@ export async function POST(req: Request) {
             .all() as { r: number }[])
             if ((job = fits.get(r, ...has))) break;
         if (!job) {
+          // Jobs are waiting but this add-in lacks what they need: let the page say so.
+          const waiting = d.prepare("SELECT 1 FROM jobs WHERE status='queued' LIMIT 1").get();
+          if (waiting)
+            d.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(
+              'runner-outdated:' + b.runner,
+              String(now),
+            );
           d.exec('COMMIT');
           return Response.json({ job: null });
         }

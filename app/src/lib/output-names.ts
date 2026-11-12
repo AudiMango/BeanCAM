@@ -1,8 +1,9 @@
-/** Download names for posted NC programs: `<Job>-T<tool>_<diameter>mm-op<n>.nc`
- * (e.g. IntakeSillyBatch-T1_4mm-op1.nc). Stored artifact names keep the internal
+/** Download names for posted NC programs: `<Job>-sheet<n>-T<tool>_<diameter>mm-op<n>.nc`
+ * (e.g. IntakeSillyBatch-sheet1-T1_4mm-op1.nc). Every sheet has its own programs, so the sheet
+ * is always part of the name. Stored artifact names keep the internal
  * `sheet-…` form that validation and the toolpath viewer parse. */
-const individual = /^sheet-\d+-(\d{2,4})-[a-z-]+-t(\d+)\.nc$/,
-  onePath = /^sheet-\d+-one-path-t(\d+)\.nc$/;
+const individual = /^sheet-(\d+)-(\d{2,4})-[a-z-]+-t(\d+)\.nc$/,
+  onePath = /^sheet-(\d+)-one-path-t(\d+)\.nc$/;
 
 const jobPart = (jobName: string) =>
   jobName
@@ -27,9 +28,9 @@ export function outputDownloadName(fileName: string, jobName: string, snapshot: 
   let m = individual.exec(fileName),
     op: string,
     tool: number;
-  if (m) ((tool = +m[2]), (op = 'op' + +m[1]));
-  else if ((m = onePath.exec(fileName))) ((tool = +m[1]), (op = 'one-path'));
+  if (m) ((tool = +m[3]), (op = 'op' + +m[2]));
+  else if ((m = onePath.exec(fileName))) ((tool = +m[2]), (op = 'one-path'));
   else return `${job}-${fileName.replace(/[^\w.-]+/g, '-')}`;
   const d = toolDiameter(snapshot, tool);
-  return `${job}-T${tool}${d ? `_${mm(d)}mm` : ''}-${op}.nc`;
+  return `${job}-sheet${+m[1]}-T${tool}${d ? `_${mm(d)}mm` : ''}-${op}.nc`;
 }

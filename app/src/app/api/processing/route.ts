@@ -48,6 +48,11 @@ const configRevision = (d: ReturnType<typeof db>) =>
     .digest('hex')
     .slice(0, 16);
 const flagged = 'This output failed the safety check. Do not run it.';
+/** Programs made straight from a Fusion template cannot be safety-checked (unknown cutter
+ * shapes), so they are refused unless the server owner opts in. */
+const uncheckedAllowed = () => process.env.BEANCAM_ALLOW_UNCHECKED === 'true';
+const needsRecipe =
+  'Choose an operation template in Settings. Programs made without one cannot be safety-checked.';
 const held = 'Review this job’s screws and workholding risks, then approve or cancel it.';
 const inTransaction = <T>(d: ReturnType<typeof db>, work: () => T) => {
   d.exec('BEGIN IMMEDIATE');
@@ -181,6 +186,10 @@ export async function GET(req: Request) {
       connectionOnly:
         !!active.length && active.every((r) => setting(d, 'runner-mode:' + r.id) === 'true'),
       online: !!active.length,
+      // A connected add-in too old for the waiting jobs (see the runner claim).
+      runnerOutdated: active.some(
+        (r) => Number(setting(d, 'runner-outdated:' + r.id) || 0) > Date.now() - 30000,
+      ),
     });
   } finally {
     d.close();
@@ -293,7 +302,9 @@ export async function POST(req: Request) {
         // A first template gets the plate recipe, so cutting values come from the profiles.
         return ensureDefaultRecipe(d);
       });
-      return Response.json({ ok: true, recipe });
+      // Tell the person when cutting values still have no recipe to go through.
+      const selected = JSON.parse(setting(d, 'machine')!).machining.profile;
+      return Response.json({ ok: true, recipe, needsRecipe: !selected && !uncheckedAllowed() });
     }
     if (b.action === 'generate') {
       validSetup(b.setup);
@@ -314,6 +325,7 @@ export async function POST(req: Request) {
             m.onePathManufacturing === true,
           )
         : null;
+      if (!profile && !uncheckedAllowed()) throw Error(needsRecipe);
       if (profile && profile.base !== m.template)
         throw Error('Operation profile does not match selected base template');
       if (profile)
@@ -348,6 +360,10 @@ export async function POST(req: Request) {
     }
     if (b.action === 'retry') {
       if (typeof b.id !== 'string') throw Error('Choose a job to retry');
+      const old = d
+        .prepare("SELECT json_extract(snapshot,'$.camProfile') AS profile FROM jobs WHERE id=?")
+        .get(b.id) as { profile: string | null } | undefined;
+      if (old && old.profile === null && !uncheckedAllowed()) throw Error(needsRecipe);
       d.exec('BEGIN IMMEDIATE');
       try {
         const id = retryJob(d, b.id);

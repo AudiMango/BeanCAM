@@ -1,6 +1,6 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict'),ts=require('typescript');
 require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
-const folder=fs.mkdtempSync(path.join(os.tmpdir(),'beancam-profiles-'));process.env.BEANCAM_DATA_DIR=folder;process.env.BEANCAM_RUNNER_KEY='profile-test';
+const folder=fs.mkdtempSync(path.join(os.tmpdir(),'beancam-profiles-'));process.env.BEANCAM_DATA_DIR=folder;process.env.BEANCAM_ALLOW_UNCHECKED='true';process.env.BEANCAM_RUNNER_KEY='profile-test';
 const route=require('../src/app/api/profiles/route.ts'),processing=require('../src/app/api/processing/route.ts'),runner=require('../src/app/api/runner/route.ts'),{db}=require('../src/lib/store.ts'),{validateProfiles,resolveProfile,profileClearance}=require('../src/lib/cam-profiles.ts');
 const post=(r,body,auth=false)=>r.POST(new Request('http://localhost/api/test',{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer profile-test'}:{})},body:JSON.stringify(body)}));
 async function run(){

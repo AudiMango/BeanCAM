@@ -244,7 +244,10 @@ test('downloads: NC of a job held for screw review is refused until approved; th
   }
   const allowed = await get('');
   assert.equal(allowed.status, 200);
-  assert.match(allowed.headers.get('content-disposition') || '', /filename="Heldjob-T1-op1\.nc"/);
+  assert.match(
+    allowed.headers.get('content-disposition') || '',
+    /filename="Heldjob-sheet1-T1-op1\.nc"/,
+  );
 });
 
 test('Team 1833 feeds: an optional preset for single-flute 4/5/6 mm tools; nothing else changes', async () => {
@@ -328,4 +331,68 @@ test('Team 1833 feeds: an optional preset for single-flute 4/5/6 mm tools; nothi
   const again = withBeanFeeds(first.profiles, () => 'x');
   assert.equal(again.changed, 0);
   assert.equal(again.profiles, first.profiles);
+});
+
+test('jobs without an operation template are refused; an outdated add-in is reported', async () => {
+  const { POST: post, GET: get } = await import('../src/app/api/processing/route');
+  const send = (body: unknown) =>
+    post(
+      new Request('http://localhost/api/processing', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          host: 'localhost',
+          origin: 'http://localhost',
+        },
+        body: JSON.stringify(body),
+      }),
+    );
+  const setup = {
+    qty: { part: 1 },
+    placed: [],
+    sheetCount: 1,
+    stock: { w: 100, h: 100, t: 3, gap: 6, margin: 5, material: '6061 aluminum' },
+    machining: { template: 'good', post: 'post', origin: 'lower-left-top' },
+  };
+  delete process.env.BEANCAM_ALLOW_UNCHECKED;
+  const refused = await send({ action: 'generate', name: 'No recipe', setup });
+  assert.equal(refused.status, 400);
+  assert.match((await refused.json()).error, /cannot be safety-checked/);
+  // The small-helix job from the previous test is running; queue state for the notice.
+  const d = db();
+  try {
+    insertJob(
+      d,
+      'waiting',
+      'Waiting',
+      {
+        qty: {},
+        placed: [],
+        parts: [],
+        machining: { template: 'good', post: 'post' },
+        camProfile: { entryFallback: '4mm-quarter-helix-v1' },
+      },
+      new Date().toISOString(),
+    );
+  } finally {
+    d.close();
+  }
+  const state = async () =>
+    (
+      await get(new Request('http://localhost/api/processing', { headers: { host: 'localhost' } }))
+    ).json();
+  await runner(
+    new Request('http://localhost/api/runner', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer standalone-test' },
+      body: JSON.stringify({
+        action: 'claim',
+        runner: 'old-addin',
+        capabilities: ['cam-profiles-v1'],
+      }),
+    }),
+  );
+  const after = await state();
+  assert.equal(after.online, true);
+  assert.equal(after.runnerOutdated, true);
 });

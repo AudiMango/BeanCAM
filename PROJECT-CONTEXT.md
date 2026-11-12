@@ -148,7 +148,7 @@ Changes to anything in this section need the owner's approval.
   outside contours last) and a run-order JSON. The run order marks the stop for
   installing screws after the last bore file. Split output has no combined program.
 - NC downloads are named after the job, cutter and step, for example
-  `MyJob-T1_4mm-op1.nc`.
+  `MyJob-sheet1-T1_4mm-op1.nc`.
 - Posted NC is checked against the placed parts before a job completes. A program
   that cuts into a part, or cannot be fully checked, is never offered for download.
 - **One path manufacturing** (optional, off by default): only when one cutter is

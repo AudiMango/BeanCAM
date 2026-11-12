@@ -2,7 +2,7 @@
 // temporary runner failures requeue, others fail; manual Retry adds a linked job.
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict'),ts=require('typescript');
 require.extensions['.ts']=(m,f)=>m._compile(ts.transpileModule(fs.readFileSync(f,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,f);
-const folder=fs.mkdtempSync(path.join(os.tmpdir(),'beancam-recovery-test-'));process.env.BEANCAM_DATA_DIR=folder;process.env.BEANCAM_RUNNER_KEY='test-only-key';
+const folder=fs.mkdtempSync(path.join(os.tmpdir(),'beancam-recovery-test-'));process.env.BEANCAM_DATA_DIR=folder;process.env.BEANCAM_ALLOW_UNCHECKED='true';process.env.BEANCAM_RUNNER_KEY='test-only-key';
 const {db}=require('../src/lib/store.ts'),runner=require('../src/app/api/runner/route.ts'),processing=require('../src/app/api/processing/route.ts');
 const post=(route,body,auth=false)=>route.POST(new Request('http://localhost/api/test',{method:'POST',headers:{'Content-Type':'application/json',...(auth?{Authorization:'Bearer test-only-key'}:{})},body:JSON.stringify(body)}));
 const call=async(action,data={})=>{const r=await post(runner,{runner:'recovery-test',action,...data},true);return {status:r.status,body:await r.json()}};

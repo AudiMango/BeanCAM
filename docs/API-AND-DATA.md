@@ -259,7 +259,7 @@ What the server requires of it is listed under
 ### Download names
 
 Stored names never change. NC downloads are renamed by `lib/output-names.ts` to
-`<Job>-T<tool>_<diameter>mm-op<sequence>.nc` (for example `MyJob-T1_4mm-op1.nc`)
+`<Job>-sheet<n>-T<tool>_<diameter>mm-op<sequence>.nc` (for example `MyJob-sheet1-T1_4mm-op1.nc`)
 and `<Job>-T<tool>_<diameter>mm-one-path.nc`; other files become
 `<Job>-<stored name>`. Spaces are removed from the job name.
 

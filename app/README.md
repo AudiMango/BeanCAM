@@ -65,7 +65,7 @@ alternative to the individual files; never run both. See
 
 **Completed jobs** provide one F3D per sheet, one NC file per stage and cutter, and
 a run-order file. NC files download under the job's name, for example
-`MyJob-T1_4mm-op1.nc`. Two checks decide whether the NC files are offered:
+`MyJob-sheet1-T1_4mm-op1.nc`. Two checks decide whether the NC files are offered:
 
 - **Safety check.** Posted NC is checked against the placed parts before a job
   completes. A job whose program cuts into a part fails. An older completed job
