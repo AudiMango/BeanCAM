@@ -74,6 +74,11 @@ Changes to anything in this section need the owner's approval.
 - **One 4 mm cutter** stays selectable: 4 mm for every operation.
 - If no normal cutter can enter a small pocket, a 4 mm cutter that fits may retry
   with a 1 mm minimum helix. There is no plunge and no smaller-tool fallback.
+- **Team 1833 feeds and speeds** are an optional preset (Settings → Material
+  profiles → Use Team 1833 feeds and speeds). It fills 6061, 7075 and polycarbonate
+  values for single-flute 4, 5 and 6 mm tools as an unsaved draft the user checks
+  and saves; it is never applied automatically. The values are that team's
+  starting values for its own cutters and router, not a recommendation for others.
 - Never invent cutting values. Missing tool geometry or cutting values for a needed
   cutter and material stop the job with a message. When tools are copied from a
   library that has 6061 values but none for 7075, the 6061 values are copied to
@@ -123,8 +128,10 @@ Changes to anything in this section need the owner's approval.
   before posting.
 - Parts with partial-depth features are turned feature-side up using the geometry,
   not bounding-box guesses. Parts are never mirrored.
-- Toe clamps hold the stock. Wood screws through bored holes hold the parts to the
-  wasteboard, installed after the bore program.
+- The stock is fixed to the machine bed by the user's own method. Screws through
+  bored holes hold the parts to the spoilboard, installed after the bore program.
+  The screw check can be turned off in Settings by a shop that holds parts another
+  way; the programs themselves do not change.
 - **Screw check:** after generation BeanCAM tests every bored hole against all later
   moves, using the screw head size from Settings. A hole a cutter would reach, and
   every counterbored hole, is no-go. BeanCAM selects a spread-out set of screws per

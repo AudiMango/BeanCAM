@@ -2,8 +2,8 @@ import { parseToolpath, MOVE_RAPID, type Toolpath } from './nc-toolpath';
 import { CHECK_SEGMENTS, toolDiameters } from './toolpath-check';
 import { selectScrews, type ScrewPlan } from './screw-selection';
 
-/** Screw workholding check. After the bore files, wood screws go through bored part holes into
- * the wasteboard. Counterbored holes are always no-go and cannot be selected. Other holes
+/** Screw workholding check. After the bore files, screws go through bored part holes into
+ * the spoilboard. Counterbored holes are always no-go and cannot be selected. Other holes
  * are no-go when any later move (cut or
  * rapid) brings the cutter into a screw head standing on the part there. Selection is separate:
  * selected no-go holes or insufficient distributed support need one run acknowledgement.

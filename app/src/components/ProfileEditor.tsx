@@ -13,6 +13,7 @@ import {
   type MaterialProfile,
   type OperationTemplate,
 } from '../lib/cam-profiles';
+import { BEAN_FEEDS_NOTE, withBeanFeeds } from '../lib/bean-feeds';
 import { currentPlateStages, stageLabels, stageStrategies } from '../lib/plate-recipe';
 import type { ToolCatalog } from './ToolLibraryPanel';
 const blankFinishing = {
@@ -333,6 +334,31 @@ export default function ProfileEditor({
               Duplicate tool and material profiles
             </button>
           </>
+        )}
+        {tab === 'materials' && tool && (
+          <button
+            title={BEAN_FEEDS_NOTE}
+            onClick={() => {
+              const result = withBeanFeeds(draft, newId);
+              if (result.changed) change(result.profiles);
+              M(
+                [
+                  result.changed
+                    ? `${result.changed} material profile(s) set to Team 1833 values. Check them for your machine, then save.`
+                    : result.skipped.length
+                      ? ''
+                      : 'Team 1833 values apply to single-flute 4, 5 and 6 mm tools. Add one first, or these values are already set.',
+                  result.skipped.length
+                    ? `Left unchanged (not single-flute): ${result.skipped.join(', ')}.`
+                    : '',
+                ]
+                  .filter(Boolean)
+                  .join(' '),
+              );
+            }}
+          >
+            Use Team 1833 feeds and speeds
+          </button>
         )}
         {tab === 'materials' && tool && (
           <div className="material-profiles">

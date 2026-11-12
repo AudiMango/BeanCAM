@@ -130,7 +130,7 @@ export function buildTimeline(entries: { file: ProgramFile; path: Toolpath }[]) 
       markers.push({
         time: offset,
         kind: 'pause',
-        label: 'Install wood screws through part holes before the next file',
+        label: 'Install workholding screws through part holes before the next file',
         program: index,
       });
   });

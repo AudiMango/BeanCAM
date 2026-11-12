@@ -3,8 +3,8 @@ import { useEffect, useState, useMemo, useReducer, useRef } from 'react';
 import { geometry, problems, thicknessTolerance } from '../lib/domain';
 import type { IncludedPart } from '../lib/setup-parts';
 import { DEFAULT_CUTTER_STRATEGY, type Part, type Placement, type Stock } from '../lib/model';
-import { defaultScrewSettings, type ScrewSettings } from '../lib/screw-check';
-import type { ScrewSummary } from '../lib/screw-workholding';
+import { defaultScrewSettings } from '../lib/screw-check';
+import type { ScrewSummary, ScrewWorkholding } from '../lib/screw-workholding';
 import ScrewRiskDialog from './ScrewRiskDialog';
 import { camReadiness } from '../lib/cam-readiness';
 import { cadThumbnail } from '../lib/cad-thumbnail';
@@ -74,7 +74,10 @@ export default function BeanCAM() {
     [editorNesting, EditorNesting] = useState(false),
     [clock, Clock] = useState(0);
   const [rapid, Rapid] = useState<RapidRates>(defaultRapidRates),
-    [screwSettings, ScrewSettingsDraft] = useState<ScrewSettings>(defaultScrewSettings),
+    [screwSettings, ScrewSettingsDraft] = useState<ScrewWorkholding>({
+      ...defaultScrewSettings,
+      enabled: true,
+    }),
     [screwJob, ScrewJob] = useState(''),
     [laterScrews, LaterScrews] = useState<string[]>([]),
     rapidLoaded = useRef(false);
@@ -1503,27 +1506,41 @@ export default function BeanCAM() {
                 </label>
               ))}
               <h3>Screw workholding</h3>
-              {(
-                [
-                  ['headDiameter', 'Screw head diameter', (n: number) => n >= 0.5 && n <= 50],
-                  ['headHeight', 'Screw head height', (n: number) => n >= 0 && n <= 50],
-                  ['clearance', 'Extra clearance', (n: number) => n >= 0 && n <= 25],
-                ] as const
-              ).map(([k, label, valid]) => (
-                <label key={k}>
-                  {label} ({unit})
-                  <NumberField
-                    min="0"
-                    value={screwSettings[k]}
-                    scale={unitScale(unit)}
-                    digits={inputDigits(unit)}
-                    valid={valid}
-                    onValue={(n) => {
-                      if (n !== null) ScrewSettingsDraft({ ...screwSettings, [k]: n });
-                    }}
-                  />
-                </label>
-              ))}
+              <label
+                className="checkbox-label"
+                title="Checks that later cuts clear the screws installed after the bore files, and picks screw holes for each part"
+              >
+                <input
+                  type="checkbox"
+                  checked={screwSettings.enabled}
+                  onChange={(e) =>
+                    ScrewSettingsDraft({ ...screwSettings, enabled: e.target.checked })
+                  }
+                />
+                Check screw holes
+              </label>
+              {screwSettings.enabled &&
+                (
+                  [
+                    ['headDiameter', 'Screw head diameter', (n: number) => n >= 0.5 && n <= 50],
+                    ['headHeight', 'Screw head height', (n: number) => n >= 0 && n <= 50],
+                    ['clearance', 'Extra clearance', (n: number) => n >= 0 && n <= 25],
+                  ] as const
+                ).map(([k, label, valid]) => (
+                  <label key={k}>
+                    {label} ({unit})
+                    <NumberField
+                      min="0"
+                      value={screwSettings[k]}
+                      scale={unitScale(unit)}
+                      digits={inputDigits(unit)}
+                      valid={valid}
+                      onValue={(n) => {
+                        if (n !== null) ScrewSettingsDraft({ ...screwSettings, [k]: n });
+                      }}
+                    />
+                  </label>
+                ))}
               <h3>Nesting & cutter clearance</h3>
               {(['gap', 'margin', 'minimumWeb'] as const).map((k, i) => (
                 <label key={k}>

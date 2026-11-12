@@ -246,3 +246,86 @@ test('downloads: NC of a job held for screw review is refused until approved; th
   assert.equal(allowed.status, 200);
   assert.match(allowed.headers.get('content-disposition') || '', /filename="Heldjob-T1-op1\.nc"/);
 });
+
+test('Team 1833 feeds: an optional preset for single-flute 4/5/6 mm tools; nothing else changes', async () => {
+  const { withBeanFeeds, beanFeeds } = await import('../src/lib/bean-feeds');
+  const { validateProfiles } = await import('../src/lib/cam-profiles');
+  const tool = (id: string, diameter: number, flutes = 1) => ({
+    id,
+    name: id,
+    number: Number(id.slice(1)),
+    diameter,
+    flutes,
+    fluteLength: 12,
+    overallLength: 50,
+    shaftDiameter: diameter,
+    bodyLength: 38,
+    shoulderLength: 12,
+    gaugeLength: 38,
+  });
+  const finishing = { rpm: 1, feed: 2, plunge: 3, ramp: 4, stepdown: 5, stepover: 6 };
+  const profiles = {
+    revision: 3,
+    tools: [tool('t1', 4), tool('t2', 6), tool('t3', 3.175), tool('t4', 5, 2)],
+    materials: [
+      {
+        id: 'own',
+        tool: 't1',
+        material: '6061' as const,
+        rpm: 10000,
+        feed: 100,
+        plunge: 50,
+        ramp: 50,
+        stepdown: 1,
+        stepover: 1,
+        coolant: 'mist' as const,
+        finishing,
+      },
+      {
+        id: 'eighth',
+        tool: 't3',
+        material: '6061' as const,
+        rpm: 9000,
+        feed: 90,
+        plunge: 40,
+        ramp: 40,
+        stepdown: 1,
+        stepover: 1,
+        coolant: 'disabled' as const,
+      },
+    ],
+    templates: [],
+  };
+  let n = 0;
+  const first = withBeanFeeds(profiles, () => 'new' + ++n);
+  assert.equal(first.changed, 6, 'three materials for each of the two eligible tools');
+  assert.deepEqual(first.skipped, ['t4']);
+  const own = first.profiles.materials.find((p) => p.id === 'own')!;
+  assert.deepEqual(
+    { ...own, id: 0, tool: 0, material: 0, finishing: 0 },
+    {
+      ...beanFeeds['6061'][4],
+      id: 0,
+      tool: 0,
+      material: 0,
+      finishing: 0,
+    },
+  );
+  assert.deepEqual(own.finishing, finishing, 'finishing values are kept');
+  assert.deepEqual(
+    first.profiles.materials.find((p) => p.id === 'eighth'),
+    profiles.materials[1],
+    'other diameters are untouched',
+  );
+  assert.equal(first.profiles.materials.filter((p) => p.tool === 't4').length, 0);
+  assert.equal(
+    first.profiles.materials.find((p) => p.tool === 't2' && p.material === 'polycarbonate')!.feed,
+    2400,
+  );
+  assert.equal(profiles.materials.length, 2, 'the input is not modified');
+  assert.equal(validateProfiles(first.profiles, []).materials.length, 7);
+  // Applying it again changes nothing.
+  const again = withBeanFeeds(first.profiles, () => 'x');
+  assert.equal(again.changed, 0);
+  assert.equal(again.profiles, first.profiles);
+});

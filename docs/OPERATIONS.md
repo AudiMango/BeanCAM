@@ -83,8 +83,9 @@ In Settings:
    Contour operations, a **Plate recipe** is added and selected. Otherwise add a
    plate recipe and map its stages (bores, pocket roughing, pocket wall finishing,
    outside contours) to the template's operations yourself.
-4. Set the screw head size under **Screw workholding** and the rapid limits used
-   for the viewer's time estimate.
+4. Set the screw head size under **Screw workholding** (or untick **Check screw
+   holes** if you hold parts another way) and the rapid limits used for the
+   viewer's time estimate.
 
 An incomplete draft can be saved; Create CAM refuses a job whose needed values are
 missing. With no recipe selected, a job uses the template's operations as they

@@ -8,13 +8,22 @@ import {
 } from './screw-check';
 import { putSetting, setting } from './store';
 
-/** Screw head size and extra clearance used by the screw check (mm). */
-export function readScrewSettings(d: DatabaseSync): ScrewSettings {
+/** Screw head size and extra clearance used by the screw check (mm), and whether the check
+ * runs at all: a shop that holds parts another way turns it off. */
+export type ScrewWorkholding = ScrewSettings & { enabled: boolean };
+export function readScrewSettings(d: DatabaseSync): ScrewWorkholding {
   const saved = setting(d, 'screw-workholding');
-  return saved ? { ...defaultScrewSettings, ...JSON.parse(saved) } : { ...defaultScrewSettings };
+  return { ...defaultScrewSettings, enabled: true, ...(saved ? JSON.parse(saved) : {}) };
 }
 export function writeScrewSettings(d: DatabaseSync, input: unknown) {
-  putSetting(d, 'screw-workholding', JSON.stringify(validScrewSettings(input)));
+  const enabled = (input as { enabled?: unknown } | null)?.enabled;
+  if (enabled !== undefined && typeof enabled !== 'boolean')
+    throw Error('Invalid screw check setting.');
+  putSetting(
+    d,
+    'screw-workholding',
+    JSON.stringify({ ...validScrewSettings(input), enabled: enabled !== false }),
+  );
 }
 
 export type ScrewDecision = { at: string };
@@ -33,12 +42,15 @@ export function computeJobScrews(
   files: { name: string; bytes: Uint8Array }[],
 ): JobScrews {
   try {
+    const { enabled, ...settings } = readScrewSettings(d);
+    if (!enabled)
+      return { status: 'unchecked', reason: 'The screw check is turned off in Settings.' };
     return screwCheck(
       snapshot,
       files
         .filter((f) => f.name.endsWith('.nc') || f.name.endsWith('-run-order.json'))
         .map((f) => ({ name: f.name, text: Buffer.from(f.bytes).toString('utf8') })),
-      readScrewSettings(d),
+      settings,
     );
   } catch (e) {
     return {

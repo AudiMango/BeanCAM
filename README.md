@@ -75,7 +75,10 @@ once and then `npm run start:lan`. See [Operations](docs/OPERATIONS.md).
    profiles (4 mm always; 5 and 6 mm as well for the default "Largest cutter that
    fits" strategy on aluminum) and enter speeds, feeds, stepdown and stepover for
    each material you cut. BeanCAM never guesses them; a job with missing values is
-   refused.
+   refused. As a starting point you can press **Use Team 1833 feeds and speeds**
+   under Material profiles: it fills in Team 1833's own values for single-flute
+   4, 5 and 6 mm cutters (set for their Sienci AltMill, cutting dry). Check them
+   against your machine and cutters before saving.
 5. **Upload STEP files** and set quantities, stock size and material.
 6. **Create CAM.** BeanCAM arranges the parts and queues the job; Fusion generates it.
 7. **Review before cutting:** open **View toolpaths**, answer any screw review, open

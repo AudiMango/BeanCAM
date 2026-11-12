@@ -59,7 +59,7 @@ any other database error 500. Always read the status and the error body.
 | Same, JSON | `{action:"settings",stock,machining}` | Saves `machine` = `{machining,clearance:{gap,margin,minimumWeb,cutterStrategy,rotations,operations}}`; origin must be `lower-left-top` and the post and template must exist. Adds the default plate recipe when it applies. `{ok:true,recipe:boolean}` |
 | Same, JSON | `{action:"tool-numbers",library,numbers}` | Unique integers 1–999 for every 4/5/6 mm tool in that library |
 | Same, JSON | `{action:"rapid-rates",rapid:{xy,z}}` | Viewer-only rapid limits, mm/min, 60–100000; default `{xy:5080,z:2540}`; never changes posted NC |
-| Same, JSON | `{action:"screw-workholding",screws:{headDiameter,headHeight,clearance}}` | Screw head used by the screw check, mm: diameter 0.5–50, height 0–50, clearance 0–25. Default 0.37 in × 0.25 in, clearance 0. Applies to jobs completed afterwards |
+| Same, JSON | `{action:"screw-workholding",screws:{headDiameter,headHeight,clearance,enabled?}}` | Screw head used by the screw check, mm: diameter 0.5–50, height 0–50, clearance 0–25. Default 0.37 in × 0.25 in, clearance 0. `enabled:false` turns the screw check off (jobs are then `unchecked` and never held). Applies to jobs completed afterwards |
 | Same, JSON | `{action:"generate",name,setup}` | Validates, freezes and queues a job (name cut to 100 characters); `{id}` |
 | Same, JSON | `{action:"retry",id}` | Failed or cancelled job → new queued job with the same snapshot plus `retryOf`; `{id}` |
 | Same, JSON | `{action:"cancel",id}` | Queued or running → cancelled |

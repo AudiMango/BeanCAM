@@ -34,8 +34,11 @@ material. When you save a first template and no recipe exists, BeanCAM adds a
 **Plate recipe** if the template has a Bore, a 2D Adaptive (with stock to leave) and
 two 2D Contour operations; otherwise use **Add plate recipe**. **Save settings**
 also saves unsaved profile edits. Nothing here is included with BeanCAM, and it
-never fills in cutting values for you, except that tools copied from a library with
+never fills in cutting values on its own, except that tools copied from a library with
 6061 values and no 7075 values get the 6061 values as a 7075 starting point.
+**Use Team 1833 feeds and speeds** (Material profiles) is an optional starting point:
+it sets Team 1833's values for single-flute 4, 5 and 6 mm tools as a draft you check
+and save. They were chosen for that team's cutters and Sienci AltMill, cutting dry.
 
 **Create CAM.** Upload STEP files (each file is reported as added, already in the
 library, or why it failed), set quantities, stock and material, then **Create CAM**.
