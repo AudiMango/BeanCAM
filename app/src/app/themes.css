@@ -1,4 +1,4 @@
-/* Theme tokens, matched to BEANParts. Dark is the default; data-theme="light" opts in.
+/* Theme tokens. Dark is the default; data-theme="light" opts in.
    Host integration boundary: a host may set data-theme on the document element. */
 :root,
 :root[data-theme='dark'] {

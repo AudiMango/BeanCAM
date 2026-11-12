@@ -1,7 +1,7 @@
-// @ts-nocheck -- shared with the BEANParts CAM module's test of the same name.
+// @ts-nocheck
 import test from 'node:test';
 
-test('CAM: BEAN plate recipe resolution and output contracts', () => {
+test('CAM: plate recipe resolution and output contracts', () => {
   const fs = require('node:fs'),
     assert = require('node:assert/strict');
   const { validateProfiles, resolveProfile, profileClearance } = require('../src/lib/cam-profiles'),

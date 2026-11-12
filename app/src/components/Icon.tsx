@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-/** Line icons matching BEANParts (24-unit grid, 1.6 stroke, currentColor). */
+/** Line icons (24-unit grid, 1.6 stroke, currentColor). */
 const paths: Record<string, ReactNode> = {
   create: <path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5" />,
   queue: <path d="M4 6h16M4 12h16M4 18h10m3-2 3 2-3 2" />,

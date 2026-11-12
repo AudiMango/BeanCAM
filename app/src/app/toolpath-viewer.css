@@ -360,3 +360,49 @@
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+.screw-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+  margin: 0 0 4px;
+  font-size: 12px;
+}
+.screw-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.screw-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: #c9d1d4;
+  border: 1px solid var(--line);
+}
+.no-go-swatch,
+.toolpath-sections .no-go-swatch {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+  border: 1px solid var(--error-line);
+  border-radius: 50%;
+  color: var(--error-text);
+  font-size: 8px;
+  font-style: normal;
+  line-height: 1;
+}
+.toolpath-sections .no-go-swatch {
+  background: var(--error-bg);
+  margin-right: 4px;
+}
+.toolpath-side .text-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--teal-strong);
+  text-decoration: underline;
+  font-size: 12px;
+}

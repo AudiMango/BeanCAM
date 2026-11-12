@@ -2,7 +2,10 @@
 import { useEffect, useState, useMemo, useReducer, useRef } from 'react';
 import { geometry, problems, thicknessTolerance } from '../lib/domain';
 import type { IncludedPart } from '../lib/setup-parts';
-import type { Part, Placement, Stock } from '../lib/model';
+import { DEFAULT_CUTTER_STRATEGY, type Part, type Placement, type Stock } from '../lib/model';
+import { defaultScrewSettings, type ScrewSettings } from '../lib/screw-check';
+import type { ScrewSummary } from '../lib/screw-workholding';
+import ScrewRiskDialog from './ScrewRiskDialog';
 import { camReadiness } from '../lib/cam-readiness';
 import { cadThumbnail } from '../lib/cad-thumbnail';
 import JobProgress from './JobProgress';
@@ -48,7 +51,7 @@ const nestKey = (qty: Record<string, number>, s: Stock) =>
     s.minimumWeb || 0,
     s.rotations || [0, 90, 180, 270],
     s.operations || [],
-    s.cutterStrategy || 'minimise-tool-changes',
+    s.cutterStrategy || DEFAULT_CUTTER_STRATEGY,
   ]);
 const isNc = (a: { name: string; kind?: string }) => a.kind === 'nc' || /\.nc$/i.test(a.name);
 export default function BeanCAM() {
@@ -71,6 +74,9 @@ export default function BeanCAM() {
     [editorNesting, EditorNesting] = useState(false),
     [clock, Clock] = useState(0);
   const [rapid, Rapid] = useState<RapidRates>(defaultRapidRates),
+    [screwSettings, ScrewSettingsDraft] = useState<ScrewSettings>(defaultScrewSettings),
+    [screwJob, ScrewJob] = useState(''),
+    [laterScrews, LaterScrews] = useState<string[]>([]),
     rapidLoaded = useRef(false);
   useEffect(() => {
     try {
@@ -163,6 +169,7 @@ export default function BeanCAM() {
         retryOf?: string | null;
         checked?: boolean;
         checks?: string[];
+        screws?: ScrewSummary;
       }[];
       artifacts: { id: string; job: string; name: string; kind?: string }[];
     }>({ online: false, removalAllowed: false, assets: [], jobs: [], artifacts: [] });
@@ -173,8 +180,10 @@ export default function BeanCAM() {
         w: 24 * 25.4,
         h: 24 * 25.4,
         t: 0.25 * 25.4,
-        gap: 0.3125 * 25.4,
+        gap: 6,
         margin: 0.5 * 25.4,
+        rotations: Array.from({ length: 24 }, (_, i) => i * 15),
+        cutterStrategy: DEFAULT_CUTTER_STRATEGY,
         material: '6061 aluminum',
       } as Stock,
       placed: [],
@@ -255,6 +264,7 @@ export default function BeanCAM() {
     if (!rapidLoaded.current && d.rapidRates) {
       rapidLoaded.current = true;
       Rapid(d.rapidRates);
+      if (d.screwWorkholding) ScrewSettingsDraft(d.screwWorkholding);
     }
     if (!preferencesLoaded.current) {
       preferencesLoaded.current = true;
@@ -296,6 +306,9 @@ export default function BeanCAM() {
     settings: 'Settings saved.',
     'tool-numbers': 'Tool numbers saved.',
     'rapid-rates': '',
+    'screw-workholding': '',
+    'approve-screws': 'Screw risk approved.',
+    'cancel-screws': 'Job cancelled.',
     generate: 'CAM queued.',
   };
   async function process(body: any) {
@@ -309,9 +322,11 @@ export default function BeanCAM() {
           [d.asset.kind]: d.asset.id,
           ...(d.asset.kind === 'template' ? { profile: '' } : {}),
         }));
+      // A first template gets the plate recipe: select it here as the server did.
+      if (d.recipe) MC((m) => ({ ...m, profile: 'bean-plate-recipe' }));
       await loadProcessing(
         body instanceof FormData ||
-          ['settings', 'tool-numbers', 'rapid-rates'].includes(body.action),
+          ['settings', 'tool-numbers', 'rapid-rates', 'screw-workholding'].includes(body.action),
       );
       if (d.id) {
         ActiveJob(d.id);
@@ -320,7 +335,9 @@ export default function BeanCAM() {
       M(
         d.asset
           ? `Uploaded ${d.asset.name}.`
-          : (doneMessages[body instanceof FormData ? '' : body.action] ?? 'Saved.'),
+          : d.recipe
+            ? 'Settings saved. Plate recipe added.'
+            : (doneMessages[body instanceof FormData ? '' : body.action] ?? 'Saved.'),
       );
       return true;
     } catch (e) {
@@ -342,7 +359,10 @@ export default function BeanCAM() {
         return;
       }
     }
-    if (await process({ action: 'rapid-rates', rapid }))
+    if (
+      (await process({ action: 'rapid-rates', rapid })) &&
+      (await process({ action: 'screw-workholding', screws: screwSettings }))
+    )
       await process({ action: 'settings', stock, machining });
   }
   async function load() {
@@ -476,11 +496,14 @@ export default function BeanCAM() {
     const key = nestKey(qty, stock);
     let arranged: typeof setup;
     try {
-      const running = startNesting({
-        parts: parts.map((p) => ({ id: p.id, shape: geo[p.id] })),
-        qty,
-        stock,
-      });
+      const running = startNesting(
+        {
+          parts: parts.map((p) => ({ id: p.id, shape: geo[p.id] })),
+          qty,
+          stock,
+        },
+        (result) => M(`Arranging parts… ${result.search.iterations} layouts tried.`),
+      );
       nestingTask.current = running;
       const result = await running.promise;
       nestingTask.current = null;
@@ -753,22 +776,23 @@ export default function BeanCAM() {
   }
   // A finished job whose NC fails today's check is "Do not run": its NC files stay hidden, as they do until the check has run.
   function badge(j: (typeof processing.jobs)[number]) {
-    const flagged = !!j.checks?.length;
+    const flagged = !!j.checks?.length,
+      held = !flagged && j.status === 'complete' && !!j.screws?.held;
     return (
-      <span className={`badge ${flagged ? 'failed' : j.status}`}>
-        {flagged ? 'Do not run' : statusLabel[j.status] || j.status}
+      <span className={`badge ${flagged ? 'failed' : held ? 'queued' : j.status}`}>
+        {flagged ? 'Do not run' : held ? 'Review screws' : statusLabel[j.status] || j.status}
       </span>
     );
   }
   async function download(a: { id: string; name: string }) {
     try {
-      const blob = await (
-          await request('/api/processing?download=' + encodeURIComponent(a.id))
-        ).blob(),
+      const response = await request('/api/processing?download=' + encodeURIComponent(a.id)),
+        blob = await response.blob(),
         url = URL.createObjectURL(blob),
         link = document.createElement('a');
+      const sent = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') || '');
       link.href = url;
-      link.download = a.name;
+      link.download = sent?.[1] || a.name;
       document.body.append(link);
       link.click();
       link.remove();
@@ -779,7 +803,7 @@ export default function BeanCAM() {
   }
   function outputs(j: (typeof processing.jobs)[number], alert = false) {
     if (j.status !== 'complete') return null;
-    const hold = !!j.checks?.length || j.checked === false,
+    const hold = !!j.checks?.length || j.checked === false || !!j.screws?.held,
       files = processing.artifacts.filter((a) => a.job === j.id && !(hold && isNc(a)));
     return (
       <>
@@ -789,6 +813,7 @@ export default function BeanCAM() {
           </p>
         )}
         {j.checked === false && <p role="status">Checking files…</p>}
+        {j.screws?.held && <button onClick={() => ScrewJob(j.id)}>Review screws</button>}
         <button onClick={() => PreviewJob(j.id)}>View toolpaths</button>
         {files.length > 0 && (
           <details className="job-files">
@@ -816,6 +841,16 @@ export default function BeanCAM() {
     );
   }
   const canRemove = processing.removalAllowed !== false;
+  // Open the screw review for a newly held job once; "Decide later" leaves its button on the job.
+  const heldJobs = processing.jobs.filter((j) => j.status === 'complete' && j.screws?.held),
+    heldKey = heldJobs.map((j) => j.id).join('|');
+  useEffect(() => {
+    const held = heldKey ? heldKey.split('|') : [];
+    if (!screwJob && held.includes(activeJob) && !laterScrews.includes(activeJob))
+      ScrewJob(activeJob);
+    if (screwJob && !held.includes(screwJob)) ScrewJob('');
+  }, [heldKey, laterScrews, screwJob, activeJob]);
+  const heldJob = heldJobs.find((j) => j.id === screwJob);
   function jobCard(j: (typeof processing.jobs)[number]) {
     return (
       <article key={j.id}>
@@ -872,6 +907,26 @@ export default function BeanCAM() {
           removed={removed}
         />
       )}{' '}
+      {heldJob && !previewJob && (
+        <ScrewRiskDialog
+          key={heldJob.id}
+          name={heldJob.name}
+          screws={heldJob.screws!}
+          busy={busy}
+          view={() => PreviewJob(heldJob.id)}
+          later={() => {
+            LaterScrews((ids) => [...ids, heldJob.id]);
+            ScrewJob('');
+          }}
+          decide={(approve) =>
+            process(
+              approve
+                ? { action: 'approve-screws', id: heldJob.id, acknowledged: true }
+                : { action: 'cancel-screws', id: heldJob.id },
+            )
+          }
+        />
+      )}
       {previewJob && (
         <ToolpathViewer
           key={previewJob}
@@ -1213,7 +1268,7 @@ export default function BeanCAM() {
                           editorNesting ||
                           !profiles.templates.find((p) => p.id === machining.profile)?.usePlateRules
                         }
-                        value={stock.cutterStrategy || 'minimise-tool-changes'}
+                        value={stock.cutterStrategy || DEFAULT_CUTTER_STRATEGY}
                         onChange={(e) =>
                           changeStock({
                             ...stock,
@@ -1225,13 +1280,13 @@ export default function BeanCAM() {
                           value="minimise-tool-changes"
                           title="4 mm cutter for every operation"
                         >
-                          Minimize tool changes (4 mm)
+                          One 4 mm cutter
                         </option>
                         <option
                           value="maximum-diameter"
-                          title="6 mm, then 5 mm where fit requires; bores and polycarbonate use 4 mm"
+                          title="Largest cutter that fits each feature (6, 5 or 4 mm); bores use 4 mm; polycarbonate uses one 5 or 4 mm cutter"
                         >
-                          Use maximum cutter diameter
+                          Largest cutter that fits
                         </option>
                       </select>
                     </label>
@@ -1275,7 +1330,7 @@ export default function BeanCAM() {
                         : 'Create CAM'}
                   </button>
                   {nestingTask.current && (
-                    <button onClick={() => nestingTask.current?.cancel()}>Stop arranging</button>
+                    <button onClick={() => nestingTask.current?.stop()}>Stop arranging</button>
                   )}
                 </section>
               </div>
@@ -1443,6 +1498,28 @@ export default function BeanCAM() {
                     valid={(n) => n > 0}
                     onValue={(n) => {
                       if (n !== null) Rapid({ ...rapid, [k]: n });
+                    }}
+                  />
+                </label>
+              ))}
+              <h3>Screw workholding</h3>
+              {(
+                [
+                  ['headDiameter', 'Screw head diameter', (n: number) => n >= 0.5 && n <= 50],
+                  ['headHeight', 'Screw head height', (n: number) => n >= 0 && n <= 50],
+                  ['clearance', 'Extra clearance', (n: number) => n >= 0 && n <= 25],
+                ] as const
+              ).map(([k, label, valid]) => (
+                <label key={k}>
+                  {label} ({unit})
+                  <NumberField
+                    min="0"
+                    value={screwSettings[k]}
+                    scale={unitScale(unit)}
+                    digits={inputDigits(unit)}
+                    valid={valid}
+                    onValue={(n) => {
+                      if (n !== null) ScrewSettingsDraft({ ...screwSettings, [k]: n });
                     }}
                   />
                 </label>
@@ -1785,7 +1862,7 @@ export default function BeanCAM() {
           )}
         </div>
         <footer>
-          <span>BEANCAM / 0.1.0-alpha.1</span>
+          <span>BeanCAM by Team 1833 · 0.2.0-alpha.1</span>
         </footer>
       </main>
       {viewed && <StepViewer key={viewed.id} part={viewed} close={() => View(null)} unit={unit} />}

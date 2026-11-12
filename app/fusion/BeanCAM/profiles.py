@@ -81,7 +81,7 @@ def patch_template(path, frozen):
                 existing=ramp_limit.get('expression')
                 if not existing: raise ValueError('Base template has an empty ramp depth limit')
                 setparam('maximumRampZStepdown','Math.min(('+existing+'); '+fmt(limit)+' mm)')
-        # Author-approved BEAN strategy: 4 mm keeps its protective depth passes;
+        # Default strategy: 4 mm keeps its protective depth passes;
         # 5/6 mm Adaptive enters helically, then clears at full feature depth.
         # A person's explicit pocket stepdown still takes precedence.
         if (frozen.get('recipe') and spec.get('stage')=='pocket-roughing'
@@ -94,7 +94,7 @@ def patch_template(path, frozen):
             setparam('helicalRampDiameter','tool_diameter * 0.8',True)
         if frozen.get('recipe') and spec.get('stage') in ('pocket-finishing','outside-contours'):
             # These run after the workholding screws are installed: retract above the heads
-            # (team direction 2026-11-05) and fully retract between passes. Clearance height
+            # and fully retract between passes. Clearance height
             # stays relative to this retract height in the base template.
             setparam('retractHeight_mode',"'from stock top'",True)
             setparam('retractHeight_offset',CONTOUR_RETRACT,True)

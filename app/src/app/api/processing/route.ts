@@ -303,7 +303,7 @@ export async function POST(req: Request) {
       for (const kind of ['template', 'post'] as const)
         if (assetMissing(d, m, kind)) throw Error(selectAsset[kind]);
       if (m.onePathManufacturing && !m.profile)
-        throw Error('Select a mapped BEAN recipe for one path manufacturing');
+        throw Error('Select a mapped plate recipe for one path manufacturing');
       const profile = m.profile
         ? resolveProfile(
             readProfiles(d),

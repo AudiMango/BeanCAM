@@ -1,4 +1,4 @@
-// @ts-nocheck -- shared with the BEANParts CAM module's test of the same name.
+// @ts-nocheck
 import test from 'node:test';
 
 test('CAM: contour support stays with its solid and only grades profile cuts, preserving timing and source picking', () => {

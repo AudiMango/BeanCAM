@@ -77,7 +77,7 @@ export type TemplateSource = {
   operations: { index: number; name: string; strategy: string; parameters: string[] }[];
 };
 export const emptyProfiles: CamProfiles = { revision: 0, tools: [], materials: [], templates: [] };
-/** The team tool library has no 7075 presets. Team direction (2026-11-05): cut 7075 with the
+/** Tool libraries often have no 7075 presets. BeanCAM's default is to cut 7075 with the
  * same values as 6061. Adds a copy of each listed tool's 6061 profile as 7075 when that tool has
  * no 7075 profile; an existing 7075 profile is never replaced. Pure: returns a new list. */
 export function with7075From6061(
@@ -363,7 +363,7 @@ export function resolveProfile(
     throw Error('Add a pocket finishing stage or turn off Finishing pass for pockets');
   if (template.usePlateRules) {
     if (new Set(active.map((o) => o.stage)).size !== active.length)
-      throw Error('Use one source operation per BEAN recipe stage');
+      throw Error('Use one source operation per plate recipe stage');
     for (const stage of ['pocket-roughing', 'outside-contours'])
       if (!active.some((o) => o.stage === stage))
         throw Error('Add the required ' + stage + ' stage for automatic geometry recognition');
@@ -440,7 +440,7 @@ export function resolveProfile(
         throw Error('Adaptive source must support axial stock to leave');
       overrides.verticalStockToLeave = 0;
     }
-    // Bored holes are cut to size (team direction, 2026-11-05).
+    // Bored holes are cut to size.
     if (template.usePlateRules && op.stage === 'bores' && base.parameters.includes('stockToLeave'))
       overrides.stockToLeave = 0;
     if (
@@ -484,7 +484,7 @@ export function resolveProfile(
         new Set(operations.flatMap((o) => (o.candidates || [o]).map((c) => c.tool.number))).size !==
           1))
   )
-    throw Error('One path manufacturing requires one cutter throughout a mapped BEAN recipe');
+    throw Error('One path manufacturing requires one cutter throughout a mapped plate recipe');
   return {
     revision: config.revision,
     id: template.id,

@@ -61,11 +61,38 @@ export function jobScrewsHeld(d: DatabaseSync, job: string) {
   return screwsHeld(jobScrews(d, job));
 }
 /** What the queue shows of a completed job's screws; the viewer reads the hole list. */
-export function screwSummary(d: DatabaseSync, job: string) {
+export type ScrewSummary = {
+  status: 'checked' | 'unchecked';
+  held: boolean;
+  approved: boolean;
+  unsafeParts: {
+    placement: string;
+    name: string;
+    sheet: number;
+    holes: number;
+    plan?: { selected: number; fallback: number; issues: string[] };
+  }[];
+};
+export function screwSummary(d: DatabaseSync, job: string): ScrewSummary {
   const s = jobScrews(d, job);
-  return s.status === 'checked'
-    ? { status: s.status, held: screwsHeld(s), unsafe: s.unsafe, approved: !!s.approval }
-    : { status: s.status, held: false, unsafe: [], approved: false };
+  if (s.status !== 'checked')
+    return { status: s.status, held: false, approved: false, unsafeParts: [] };
+  return {
+    status: s.status,
+    held: screwsHeld(s),
+    approved: !!s.approval,
+    unsafeParts: s.parts
+      .filter((p) => s.unsafe.includes(p.placement))
+      .map(({ placement, name, sheet, holes, plan }) => ({
+        placement,
+        name,
+        sheet,
+        holes,
+        ...(plan
+          ? { plan: { selected: plan.selected, fallback: plan.fallback, issues: plan.issues } }
+          : {}),
+      })),
+  };
 }
 
 function heldJob(d: DatabaseSync, job: string) {

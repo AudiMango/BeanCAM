@@ -786,7 +786,7 @@ export default function ToolpathViewer({
                         .filter((p) => p.sheet === sheet)
                         .map((p) => (
                           <li key={p.placement}>
-                            {p.name} · {p.plan?.selected ?? 0} screws
+                            {p.name.replace(/\.(step|stp)$/i, '')} · {p.plan?.selected ?? 0} screws
                             {!!p.plan?.issues.length && <small>{p.plan.issues.join(' ')}</small>}
                           </li>
                         ))}

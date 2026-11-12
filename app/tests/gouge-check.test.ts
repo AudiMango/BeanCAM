@@ -1,4 +1,4 @@
-// @ts-nocheck -- shared with the BEANParts CAM module's test of the same name.
+// @ts-nocheck
 import test from 'node:test';
 
 test('CAM: posted-NC gouge check against placed part meshes', () => {

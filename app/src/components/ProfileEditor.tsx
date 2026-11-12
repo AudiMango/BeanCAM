@@ -416,7 +416,7 @@ export default function ProfileEditor({
                     ...draft.templates,
                     {
                       id,
-                      name: 'BEAN plate operations',
+                      name: 'Plate operations',
                       base: sources[0]?.id || '',
                       usePlateRules: true,
                       radialStock: null,
@@ -433,7 +433,7 @@ export default function ProfileEditor({
                 MT(id);
               }}
             >
-              Add BEAN plate recipe
+              Add plate recipe
             </button>
             <button
               disabled={!sources.length}

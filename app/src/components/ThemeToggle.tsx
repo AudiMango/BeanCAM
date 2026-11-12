@@ -16,7 +16,7 @@ function subscribe(update: () => void) {
     window.removeEventListener('storage', storage);
   };
 }
-/** Dark by default, like BEANParts. A host can supply theme/onThemeChange when embedded in BEANParts. */
+/** Dark by default. A host page can supply theme/onThemeChange. */
 export default function ThemeToggle({
   theme,
   onThemeChange,

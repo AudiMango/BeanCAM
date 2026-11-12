@@ -390,7 +390,7 @@ button + button {
     grid-template-columns: 1fr;
   }
 }
-/* BEANParts reference: compact technical typography, tables and light surfaces. */
+/* Compact technical typography, tables and light surfaces. */
 :root {
   --bg: #f5f7f7;
   --panel: #fff;
@@ -993,4 +993,12 @@ summary:focus-visible,
 section > article:first-child {
   border-top: 0;
   padding-top: 0;
+}
+.screw-risk-parts {
+  display: grid;
+  gap: 8px;
+  margin: 16px 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
 }

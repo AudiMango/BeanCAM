@@ -5,6 +5,7 @@ import type { Part, Placement, Stock } from '../lib/model';
 import type { geometry } from '../lib/domain';
 import { rotated } from '../lib/shapes';
 import { length, type Unit } from '../lib/units';
+import { minimumStock } from '../lib/minimum-stock';
 type Props = {
   parts: Part[];
   placed: Placement[];
@@ -31,6 +32,12 @@ export default function LayoutPreview({
     [selected, Select] = useState('');
   const sheet = Math.min(active, sheets),
     picked = placed.find((p) => p.id === selected);
+  // The smallest blank this sheet's layout needs, measured from the lower-left origin.
+  const blank = minimumStock(
+    stock,
+    placed,
+    parts.filter((p) => geo[p.id]).map((p) => ({ id: p.id, geometry: geo[p.id] })),
+  )?.find((b) => b.sheet === sheet);
   const name = (id: string) =>
     parts.find((p) => p.id === id)?.name.replace(/\.(step|stp)$/i, '') || id;
   return (
@@ -123,6 +130,11 @@ export default function LayoutPreview({
               </g>
             </svg>
           </div>
+          {blank && (
+            <p>
+              Smallest blank: {length(blank.widthMm, unit)} × {length(blank.heightMm, unit)} {unit}
+            </p>
+          )}
           {picked && (
             <p className="notice">
               {name(picked.part)} · X {length(picked.x, unit)} · Y {length(picked.y, unit)} {unit} ·{' '}
