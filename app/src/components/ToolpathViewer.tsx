@@ -223,7 +223,7 @@ export default function ToolpathViewer({
       : null;
   const partName = (placement: string) => {
     const part = data?.placed.find((p) => p.id === placement)?.part;
-    return data?.parts.find((p) => p.id === part)?.name || 'Part';
+    return (data?.parts.find((p) => p.id === part)?.name || 'Part').replace(/\.(step|stp)$/i, '');
   };
   /** Jumps to the first move of an NC line in the loaded programs. */
   function seekLine(file: string, line: number) {

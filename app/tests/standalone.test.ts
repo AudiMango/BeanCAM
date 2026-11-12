@@ -23,7 +23,8 @@ import {
   templateRoughingStock,
 } from '../src/lib/default-recipe';
 import { readProfiles } from '../src/lib/profile-store';
-import { jobScrews } from '../src/lib/screw-workholding';
+import { approveScrews, jobScrews, storeJobScrews } from '../src/lib/screw-workholding';
+import { GET as processing } from '../src/app/api/processing/route';
 import { POST as runner } from '../src/app/api/runner/route';
 
 const template = (strategies: string[], roughingStock = '0.02in') =>
@@ -199,4 +200,49 @@ test('runner: small-helix jobs wait for a runner that supports them; old jobs st
     job.assets.map((a: { kind: string }) => a.kind),
     ['post', 'template'],
   );
+});
+
+test('downloads: NC of a job held for screw review is refused until approved; the viewer still reads it', async () => {
+  const d = db();
+  try {
+    insertJob(d, 'held', 'Held job', { qty: {}, placed: [], parts: [] }, new Date().toISOString());
+    d.prepare("UPDATE jobs SET status='complete',stage='Complete' WHERE id='held'").run();
+    putSetting(d, 'job-checks:held', '[]');
+    d.prepare('INSERT INTO artifacts VALUES(?,?,?,?,?,?)').run(
+      'nc',
+      'held',
+      'sheet-1-01-bores-t1.nc',
+      'nc',
+      Buffer.from('G0 X0\n'),
+      'h',
+    );
+    storeJobScrews(d, 'held', {
+      status: 'checked',
+      settings: { headDiameter: 9.398, headHeight: 6.35, clearance: 0 },
+      sheets: [],
+      parts: [],
+      unsafe: ['placement'],
+    });
+  } finally {
+    d.close();
+  }
+  const get = (query: string) =>
+    processing(
+      new Request('http://localhost/api/processing?download=nc' + query, {
+        headers: { host: 'localhost', origin: 'http://localhost' },
+      }),
+    );
+  const refused = await get('');
+  assert.equal(refused.status, 409);
+  assert.match((await refused.json()).error, /screws/);
+  assert.equal((await get('&view=1')).status, 200);
+  const d2 = db();
+  try {
+    approveScrews(d2, 'held', true);
+  } finally {
+    d2.close();
+  }
+  const allowed = await get('');
+  assert.equal(allowed.status, 200);
+  assert.match(allowed.headers.get('content-disposition') || '', /filename="Heldjob-T1-op1\.nc"/);
 });
