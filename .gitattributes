@@ -1,5 +1,4 @@
-# Keep LF line endings on every platform so Windows checkouts hash-match
-# SOURCE-CHECKPOINT.json and scripts run unchanged.
+# Keep LF line endings on every platform so scripts run unchanged.
 * text=auto eol=lf
 *.png binary
 *.wasm binary

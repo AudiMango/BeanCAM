@@ -172,7 +172,7 @@ export function contourOwners(
  * force. Multiply the cubic distance demand by that bound, then return a length
  * ratio for sampling/coloring. This is a qualitative combination, NOT an elastic
  * solution, friction/preload capacity, inferred cutter force or predicted slip.
- * See the load/stiffness trend checks and sources in docs/iteration-1.md. */
+ */
 export function contourSupportRatio(part: ContourSupport, x: number, y: number) {
   const n = part.screws.length;
   let cx = 0,

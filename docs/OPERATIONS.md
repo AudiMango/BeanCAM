@@ -1,199 +1,139 @@
-# Operations and verification
+# Operations
 
-Current standalone instructions, updated October 27, 2026. Run commands from `app/`
-unless specified. This guide does not authorize production migration or changes to
-BeanParts.
+Running, configuring, backing up, upgrading and testing BeanCAM. Run commands from
+`app/` unless stated.
 
-## Fresh local setup
+## Install and start
 
-Use Node.js 24+ (`node --version`) and pnpm, then:
+Use Node.js 24+ (`node --version`) and pnpm.
 
 ```sh
 pnpm install --frozen-lockfile
-npm run typecheck
-npm test
+npm run setup:runner
 npm run build
 npm run start:lan
 ```
 
-The repository has `pnpm-lock.yaml` and no `package-lock.json`, so `npm ci` fails.
-`start:lan` serves `0.0.0.0:3002`; only use on the intended trusted test network.
-Open it by this computer's hostname or IP (`0.0.0.0` itself is refused); other names
-need `BEANCAM_ALLOWED_HOSTS`. For loopback development use `npm run dev`
-(127.0.0.1:3002). `npm start` runs its `prestart` build and starts loopback
-production; `start:lan` does not build. To start an already-built loopback server
-without rebuilding: `node node_modules/next/dist/bin/next start --hostname 127.0.0.1 --port 3002`.
-There is no separate npm workspace install or reference-checkout prerequisite.
+- The repository has `pnpm-lock.yaml` and no `package-lock.json`, so `npm ci` fails.
+- `npm run start:lan` serves every network interface on port 3002 and does not
+  build. Use it only on a network you trust: there is no login.
+- `npm start` builds and serves this computer only (127.0.0.1:3002).
+  `npm run dev` is the development server on the same address.
+- Open BeanCAM by this computer's hostname or IP address. `0.0.0.0` and any other
+  name are refused unless listed in `BEANCAM_ALLOWED_HOSTS`.
+- Your firewall must allow port 3002 for other computers to reach it.
 
-A fresh checkout intentionally lacks source CAD, machine assets, profiles, saved
-jobs, outputs and private config. The app can start without a runner; generation
-requires a reviewed layout, material, template/post and applicable cutting values.
-A fresh install starts in round inches: 24 × 24 × 0.25 in stock, 5/16 in spacing,
-1/2 in margin, 1/16 in snap; spacing and margin saved in Settings win over these.
-Do not run seeding/import helpers on an existing host unless their mutations are intended.
+A fresh install has no parts, machine files, profiles or jobs. The app starts
+without a runner; generating needs Fusion with the add-in connected, a template, a
+post and complete cutting values. Defaults on a fresh install: 24 × 24 × 0.25 in
+stock, 6 mm part spacing, 0.5 in edge margin, 15° rotation steps, "Largest cutter
+that fits". Values saved in Settings win over these.
 
-## Configuration inventory
+To keep the server running after you close the terminal on macOS or Linux:
 
-Server variables go in the server environment or the ignored `app/.env.local`
-(see `app/.env.example`). Restart the server after changing them.
+```sh
+nohup node node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port 3002 > beancam-server.log 2>&1 < /dev/null &
+```
 
-| Setting | Location / behavior |
+Then check it answers, rather than trusting the process ID:
+
+```sh
+curl --fail --silent --output /dev/null http://127.0.0.1:3002/api/processing && echo ok
+```
+
+## Configuration
+
+Server variables go in the environment or in `app/.env.local` (ignored by Git; see
+`app/.env.example`). Restart the server after changing them.
+
+| Setting | Meaning |
 |---|---|
-| `BEANCAM_DATA_DIR` | Server env; default `app/data` when cwd is app; contains `beancam.sqlite` |
-| `BEANCAM_RUNNER_KEY` | Server env / ignored `.env.local`; separate runner bearer credential |
-| `BEANCAM_ALLOWED_HOSTS` | Server env; comma-separated extra names (port optional) BeanCAM may be opened by, such as a DNS name, reverse proxy or port-forward; this computer's hostname, `.local` name, IP addresses and localhost are always allowed; other names get 403 |
-| `BEANCAM_LOCAL_DELETE=true` | Server-only local-test exception allowing confirmed removal for all local users; only then does the UI show Remove buttons |
-| `BEANCAM_ADMIN_KEY` | Server-only separate deletion key when local exception is off; `x-beancam-admin-key` header on `POST /api/remove`; no UI; not shared login |
-| `PYTHON` | Developer machine only; path to the Python 3.9+ used by `npm run test:runner` and the viewer parity check in `npm test` |
-| `url` | Installed add-in `config.json`; base server URL, no `/api/runner` suffix; its host must be an allowed name |
-| `key` | Installed private runner key; must match server runner key |
-| `runner` | Stable name used for heartbeat availability |
-| `connectionOnly` | Boolean; true reports connectivity without claiming queued jobs |
-| `keepFailedDocuments` | Boolean; true retains runner-created failed docs for debugging; default false |
+| `BEANCAM_RUNNER_KEY` | Key the Fusion add-in must present. Without it the runner route answers 503 |
+| `BEANCAM_DATA_DIR` | Folder for `beancam.sqlite`; default `app/data` |
+| `BEANCAM_ALLOWED_HOSTS` | Comma-separated extra names (port optional) BeanCAM may be opened by: a DNS name, reverse proxy or port-forward. This computer's hostname, `.local` name, IP addresses and localhost are always allowed |
+| `BEANCAM_LOCAL_DELETE=true` | Lets everyone who can open the app remove stored files; the Remove buttons appear only then |
+| `BEANCAM_ADMIN_KEY` | Separate key for removal through the API (`x-beancam-admin-key` on `POST /api/remove`) when the setting above is off. The page has no field for it |
+| `PYTHON` | Development only: path to the Python 3.9+ used by `npm run test:runner` and one check in `npm test` |
 
-Run `npm run setup:runner` only for a new/config-reviewed host. It preserves an
-existing server key and creates source `fusion/BeanCAM/config.json` only if absent;
-it fails if existing keys disagree. It does not install/synchronize a different
-installed add-in directory or enable connection-only mode automatically. Review
-that mode before starting a runner against an existing queue. Restart the server
-after environment changes; never print keys to logs, chat, screenshots or docs.
+The add-in's own `config.json` (`url`, `key`, `runner`, `connectionOnly`,
+`keepFailedDocuments`) is described in the [add-in guide](../app/fusion/README.md).
 
-## Fusion configuration and setup
+`npm run setup:runner` keeps an existing server key, creates
+`fusion/BeanCAM/config.json` only if it is absent, and stops without changing
+anything if an existing config holds a different key. It does not copy anything
+into a separately installed add-in folder. Never put keys in logs, screenshots,
+chat or a shared ZIP.
 
-See [runner guide](../app/fusion/README.md). Fusion must be installed/running with
-the add-in loaded. No Node or separately installed Python is required on a machine
-that runs only Fusion. The web host requires Node; Python 3.9+ is needed for
-developer runner tests and packaging, not a separate runtime daemon.
+## Fusion and machine files
 
-Use Settings to upload reviewed `.f3dhsm-template`, `.cps` and `.tools`/`.json`
-assets (a template must contain operations; a post must contain `function onOpen(`).
-Copy complete 4/5/6 mm tools into app profiles, configure explicit material
-profiles, map Bore/Adaptive/pocket Contour/outside Contour source operations and
-select the mapped BEAN recipe. The current initial test disables pocket finishing.
-Saving an incomplete draft is allowed; generation blocks missing required values.
-Original Fusion-template mode does not activate the BEAN geometry recognizer.
-**Save settings** also saves unsaved CAM profile edits.
+Install the add-in with the [setup guide](../app/fusion/WINDOWS-SETUP.md). A
+computer that only runs Fusion needs no Node or Python. To hand the add-in to
+another computer, `npm run package:runner` writes `data/BeanCAM-Runner.zip` (no
+keys or user files inside). To prefill the server address, run
+`python3 scripts/package-runner.py --server-url http://HOST:3002` instead.
 
-The active test host uses V1perations.f3dhsm-template, grblHAL.cps and the imported
-BEAN tool library. These are local assets, not bundled ready-to-cut defaults.
-The post is not blanket approval for another router/controller. Local helpers
-`import-local-post.cjs`, `import-local-tools.cjs`, `seed-plate-recipe.cjs` mutate
-the selected local DB; inspect them before use, do not use them as migrations.
+In Settings:
 
-## Upgrading an existing install
+1. Upload your template (`.f3dhsm-template`, must contain operations), post (`.cps`)
+   and tool library (`.tools` or `.json`). Uploaded templates and posts are selected
+   automatically.
+2. Copy your 4, 5 and 6 mm cutters into the tool profiles and complete a material
+   profile for each cutter and material you will cut.
+3. Save. If the template has a Bore, a 2D Adaptive with stock to leave and two 2D
+   Contour operations, a **Plate recipe** is added and selected. Otherwise add a
+   plate recipe and map its stages (bores, pocket roughing, pocket wall finishing,
+   outside contours) to the template's operations yourself.
+4. Set the screw head size under **Screw workholding** and the rapid limits used
+   for the viewer's time estimate.
 
-For a host on an older build (for example the 1366fe7 checkpoint). In order:
+An incomplete draft can be saved; Create CAM refuses a job whose needed values are
+missing. With no recipe selected, a job uses the template's operations as they
+are: no geometry recognition and no safety check. Your post is your responsibility;
+BeanCAM does not know your controller.
 
-1. **No job running.** Check the Queue and wait for a running job to finish, or
-   cancel it. A job left running whose lease expires is now requeued and run again
-   from the start (older builds failed it); queued jobs wait for the runner.
-2. **Stop the server**: only the verified listener PID (see below); wait until the
-   port is free.
-3. **Back up** all of `data/` (or `BEANCAM_DATA_DIR`) including SQLite `-wal`/`-shm`
-   files, `.env.local`, and the installed add-in `config.json` and `BeanCAM.manifest`
-   (see [Backups and restore](#backups-and-restore)).
-4. **Update the source** to the intended commit; keep `.env.local` and `data/`.
-5. **Install dependencies:** `pnpm install --frozen-lockfile`.
-6. **Build:** `npm run build`.
-7. **Start:** `npm run start:lan` or the `nohup` command below (neither builds), then
-   check the `curl` commands below.
-8. **Other names:** if the team opens BeanCAM by a name other than this computer's
-   hostname or IP (DNS name, reverse proxy, port-forward), add it to
-   `BEANCAM_ALLOWED_HOSTS` in `.env.local` and restart; otherwise every API request
-   gets 403 "Open BeanCAM at this computer’s address."
-9. **Spacing:** saved settings keep winning over the new round-inch defaults. If
-   Settings shows 8 mm spacing / 12 mm margin and 5/16 in / 1/2 in are wanted,
-   enter them and **Save settings**.
-10. **Reload open browser tabs.** Dark is now the default; a saved light choice is kept.
-11. **Update the Fusion add-in** while idle: copy all nine `.py` files and
-    `BeanCAM.manifest` from `app/fusion/BeanCAM/` over the installed folder; keep the
-    installed `config.json`; if the old manifest had `"runOnStartup": true`, set it
-    to true again. Fully quit and restart Fusion, Run the add-in, and confirm
-    `BeanCAM-runner.log` shows `Runner starting (version 0.5.0) from …`.
-12. **Run one real job** and watch for false safety rejections: the check now
-    covers rapids and moves after `G53`/`G28` on a finer 0.25 mm raster.
-13. **Expect older results to change:** each older completed job is checked once
-    ("Checking files…", one per poll) and may then show **Do not run** with its NC
-    downloads hidden; regenerate those. `python3 scripts/verify-source-checkpoint.py`
-    reports mismatches on any commit other than 1366fe7; that is expected
-    ([checkpoint notes](../VERSION-CHECKPOINT.md)).
-
-## Current desktop and remote maintenance
-
-Known October 25 host: `adityameduri@10.0.0.222`.
-App: `/Users/adityameduri/Documents/ChatGPT/BeanCAM/app`.
-Installed add-in: `/Users/adityameduri/Documents/BeanCAM-Windows/BeanCAM`.
-Runner connects locally to `http://127.0.0.1:3002`.
-Host/IP availability is time-dependent: verify before deployment.
-
-```sh
-ssh adityameduri@10.0.0.222
-cd /Users/adityameduri/Documents/ChatGPT/BeanCAM/app
-lsof -nP -iTCP:3002 -sTCP:LISTEN
-```
-
-Obtain SSH credentials privately; none belong in source/docs. Before updating:
-inspect `/api/processing` for active/queued jobs, confirm target directories, save
-source/config backups, and preserve all DB/user files. Do not overwrite
-`.env.local`, `data/` or the installed `config.json`. Copy the new
-`BeanCAM.manifest` with the `.py` files (it carries the version the runner logs),
-but keep the installed startup choice: the source manifest has
-`runOnStartup:false`, so if the installed one had `true`, set it to `true` again.
-
-Stop only the listener PID just verified (never reuse a PID from old notes).
-Wait until the port is free, deploy the intended source files, then build:
-
-```sh
-npm run build
-nohup node node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port 3002 > /tmp/beancam-server.log 2>&1 < /dev/null &
-disown
-```
-
-The desktop previously used `/usr/local/bin/node`; verify the actual Node 24 binary
-on the destination. Do not assume a shell's PATH is the same as the interactive
-terminal. Disown the background job so SSH termination does not stop the server.
-Check HTTP after launch rather than treating a spawned PID as successful startup:
-
-```sh
-curl --fail --silent --output /dev/null http://127.0.0.1:3002/
-curl --fail --silent --output /dev/null http://127.0.0.1:3002/api/workspace
-curl --fail --silent --output /dev/null http://127.0.0.1:3002/api/processing
-```
-
-Fusion source updates require reloading its add-in: fully quit and restart Fusion,
-since Stop/Run alone can keep the old Python code loaded, then check the version
-in `BeanCAM-runner.log`. For this desktop the user explicitly allowed
-force-closing/reopening Fusion over SSH without saving documents.
-Identify the actual Fusion process and installed app path before acting; no fixed
-PID/app path is promised here. That permission is not a blanket instruction to
-close other users' unsaved Fusion work on future hosts. Review pending jobs before
-starting/restarting a processing runner.
-
-Deploy only the intended app/add-in source and dependencies. A successful local
-build does not update the desktop, and a desktop web restart does not reload
-Fusion's Python modules. No deployment is performed merely by editing docs.
+`scripts/import-local-post.cjs` and `scripts/import-local-tools.cjs` are developer
+helpers that write directly to the local database. Read them before use.
 
 ## Backups and restore
 
-All DB metadata, source meshes/bytes and artifacts live in SQLite. SQLite WAL may
-contain committed data not yet in the main DB file. Do not copy only a live
-`beancam.sqlite` and call it a consistent backup.
+Everything (parts, settings, jobs, outputs) is in SQLite under `data/` (or
+`BEANCAM_DATA_DIR`). SQLite's `-wal` file can hold committed data that is not yet
+in the main file, so do not copy only `beancam.sqlite` while the server runs.
 
-For a simple maintenance backup, stop runner writes and web writes, then copy the
-entire `data/` directory with associated SQLite files. Preserve private `.env.local`
-and **installed** `config.json` / manifest separately with restricted access.
-Alternatively use a tested SQLite online backup tool; no backup/migration helper
-is implemented by this handoff. Store backups outside the deployed source tree.
+- **Back up:** stop the server and wait for running jobs to finish, then copy the
+  whole data folder. Keep `.env.local` and the installed add-in's `config.json`
+  separately and privately. Store backups outside the source folder.
+- **Restore:** with the server stopped, put the folder back, start the server, and
+  check parts, settings, a completed job's viewer and its downloads before
+  generating again.
 
-Restore only while writers are stopped. Restore data/config from a matching
-checkpoint; verify counts, representative bytes/hashes, selected asset/profile
-references, source dependencies and completed preview/downloads before enabling
-processing. Git, runner ZIPs and source-only deployment archives omit user data
-and secrets. Keep them separate from a recoverable data backup.
+Git, the add-in ZIP and a copy of the source contain none of your data.
 
-## Verification
+## Upgrading
 
-Standard source checks:
+1. Wait until no job is queued or running (or cancel them).
+2. Stop the server and wait until port 3002 is free.
+3. Back up the data folder, `.env.local` and the installed add-in's `config.json`.
+4. Update the source. Keep `.env.local` and `data/`.
+5. `pnpm install --frozen-lockfile`, then `npm run build`, then start the server.
+6. Reload open browser tabs.
+7. Update the add-in as described in the
+   [add-in guide](../app/fusion/README.md#updating): copy every `.py` file and
+   `BeanCAM.manifest`, keep `config.json`, quit and restart Fusion, and confirm the
+   log says `Runner starting (version 0.8.0)`.
+
+What to expect after upgrading from a version before 0.2.0:
+
+- Saved spacing, margin, rotations and cutter strategy are kept. To use the new
+  defaults (6 mm spacing, 15° rotation steps, "Largest cutter that fits"), enter
+  them in Settings and save.
+- Existing recipes are kept as they are, including pocket wall finishing.
+- Older completed jobs are checked once against today's safety check and may then
+  show **Do not run**; regenerate those. Their screws show as not checked.
+- An add-in older than 0.8.0 is not given jobs made with a plate recipe, because it
+  lacks the `4mm-quarter-helix-v1` capability. Update it.
+
+## Tests
 
 ```sh
 npm run typecheck
@@ -202,73 +142,72 @@ npm run test:runner
 npm run build
 ```
 
-| Check | Coverage / prerequisites |
+| Command | What it covers |
 |---|---|
-| `npm test` | Nineteen JS test scripts; orientation, request limits (`test-request-limit.cjs`), layouts, API/queue (light poll, summaries, stored checks, flagged downloads, repeated claims), readiness, library/profiles, recipe/output evidence, runner link (busy database 503), NC toolpath reader, toolpath viewer data/placement parity, outside side check, gouge check, crash recovery/retry, removal, combined output, Host allow-list and Origin (`test-host-check.cjs`), per-file STEP upload results (`test-step-upload.cjs`); temporary stores for route tests. The parity check runs `placement.py` with the Python found by `scripts/run-python.cjs`; without Python it prints SKIP, and with `CI` set it fails |
-| `BEANCAM_SAMPLE_NC=<file> node scripts/test-nc-toolpath.cjs` | Optional: also reads a real local NC output (never commit real outputs; only synthetic fixtures in `scripts/fixtures/` are tracked) |
-| `npm run test:runner` | Eleven Python scripts via `scripts/run-python.cjs` (first Python 3.9+ among `python3`, `py -3`, `python`; `PYTHON` overrides); placement, stock/WCS, XML profiles, output grouping, feature fit/adapter, Bore, pockets, event/cancellation/document cleanup, retry classification; no live Autodesk kernel |
-| `node scripts/test-upload.cjs` | Optional real STEP upload test (per-file results, duplicate skip); ignored `test-parts/1833-26-P-4001.step` in `BEANCAM_DATA_DIR` or `app/data` required; isolated temp DB |
-| `node scripts/test-real-layout.cjs` | Optional three copies per saved source; reads `beancam.sqlite` from `BEANCAM_DATA_DIR` or `app/data` (upload parts first) |
-| `node scripts/test-viewer.cjs` | Optional saved-mesh viewer regression with stub GPU; at least three saved parts in that database; not proof of native WebGL rendering |
-| `python3 scripts/package-runner.py` | Builds ignored `app/data/BeanCAM-Windows-Runner.zip` (optional `--server-url`); syntax/credential exclusion checks; not installation or generation |
-| `python3 scripts/verify-source-checkpoint.py` | Compares listed files with SOURCE-CHECKPOINT.json; zero mismatches only at commit 1366fe7 |
+| `npm test` | `tsx --test tests/*.test.ts`: layout and nesting, plate orientation, recipes and cutter choice, completion evidence, NC reading, safety checks, screw check, output names, minimum blank, workspace and default recipe. Then `scripts/test-*.cjs`: request limits, API and queue, tool library, profiles, runner link, toolpath viewer data, job recovery, removal, host check, STEP upload. Route tests use temporary databases |
+| `npm run test:runner` | Twelve Python scripts through `scripts/run-python.cjs` (first Python 3.9+ among `python3`, `py -3`, `python`, or `PYTHON`): placement, stock and origin, profile patching, output grouping, cutter fit, bore and pocket recognition, connection, retry, one-path post hooks (needs Node), packaging. Uses stand-ins for the Fusion API |
+| `python3 scripts/package-runner.py --check` | Confirms `data/BeanCAM-Runner.zip` matches the current source |
 
-Do not add the optional CAD checks to a clean-checkout CI command without provisioning
-the private fixture. Test API artifacts are explicit dummy fixtures, not real CAM.
-Pure/SDK-shaped tests cannot establish Fusion kernel behavior or exported F3D editability.
+The viewer placement check inside `npm test` runs the add-in's `placement.py`;
+without Python it prints SKIP, and with `CI` set it fails instead.
 
-For live regression, use a clearly named disposable setup/generation. Test save,
-reopen, units, cutter strategy, queue/progress, supported geometry, preview and
-all downloads; remove only your own test data with checkbox confirmation. Record
-which host, part/material/recipe, job ID and output checks were used. Preserve
-pre-existing user records. The October 25 review used Part 48 and passed; the
-October 26 native tests reopened exported F3D for the tested parts (see status).
-Physical cutting and general geometry coverage remain unverified.
+Optional checks that need your own files (never commit real CAD or NC):
+
+| Command | Needs |
+|---|---|
+| `BEANCAM_SAMPLE_NC=<file> npm test` | Also reads a real NC file in the NC reader test |
+| `node scripts/test-upload.cjs` | A STEP file at `data/test-parts/1833-26-P-4001.step` |
+| `node scripts/test-real-layout.cjs` | Parts already uploaded to the local database |
+| `node scripts/test-viewer.cjs` | At least three parts in the local database |
+
+No automated test runs Fusion. To verify in Fusion, generate a clearly named test
+job, reopen the F3D, check stock, origin, selections, tools and depths, compare the
+NC in the viewer, and record what you tested in
+[PROJECT-STATUS.md](../PROJECT-STATUS.md).
 
 ## Troubleshooting
 
-| Symptom | Check / interpretation |
+| Symptom | What to check |
 |---|---|
-| App missing after restart | Listener, Node version/PATH, build result, `/tmp/beancam-server.log`, HTTP status; a closed browser tab is not a stopped server |
-| "Open BeanCAM at this computer’s address." / HTTP 403 | The browser or runner `url` uses a name that is not this computer's hostname, `.local` name or IP (DNS alias, reverse proxy, port-forward, `0.0.0.0`). Use the IP/hostname, or add the name to `BEANCAM_ALLOWED_HOSTS` and restart the server |
-| "Invalid request origin" | The browser's Origin names a different host/port than the request's Host: a reverse proxy that rewrites Host (forward the original Host), or a page opened from another address or a sandboxed frame; open BeanCAM directly at one address |
-| `EADDRINUSE` | Inspect actual listener; stop that process and wait before starting another |
-| Fusion online but job waits | Connection-only flag, advertised capabilities, stage, then dedicated add-in log; heartbeat is not handler entry |
-| Waiting for Fusion task handler | Main thread/dialog/command may block dispatch; inspect log for actual handler entry; unstarted tasks time out after 60 seconds |
-| Cancel then next job stalls | Confirm current cancellation/BUSY-release and stale-event source loaded; reload add-in after updates |
-| Old runner code still running | No `Runner starting (version 0.5.0)` line in `BeanCAM-runner.log`; fully quit and restart Fusion after copying the add-in files |
-| Import bounds/WCS mismatch | Source axes/import transform, mm↔cm conversion and exact stock origin; do not bypass with arbitrary offsets |
-| No machinable faces / empty selections | Verify mapped BEAN profile and correct source indices; imported template alone is insufficient |
-| Thickness message before Create CAM | With an operation template selected, stock must match the part within 0.01 mm (0.15 mm otherwise); use the part thickness |
-| Toolpath cuts into the part | Job fails at completion with the file, line, tool and position. Older completed jobs show **Do not run** and their NC downloads are hidden; the viewer shows the problem. For outside contours check the runner loaded the explicit-side sketch selection (reload the add-in after updating); for pockets check the recognized boundary/depth. Never bypass the check |
-| "Checking files…" on a completed job | It finished before checks were stored; one older job is checked per poll, NC downloads appear once it passes |
-| Job requeued / "Attempt 2 of 3" | The runner stopped responding ("The Fusion runner stopped responding.") or reported a temporary failure; the job restarts from the beginning automatically. After 3 attempts it fails; fix the runner, then use Retry |
-| Pockets clear external stock | Check explicit inside sketch selection; old complete files may predate the correction; see history |
-| Profiles conflict | Reload saved profiles; revision conflict is intentional, avoid overwriting another window |
-| No Remove buttons / removal forbidden | Remove is shown only with `BEANCAM_LOCAL_DELETE=true`; otherwise only the API with `BEANCAM_ADMIN_KEY`; no shared role resolver exists; UI never bypasses server checks |
-| Removal blocked by dependencies | Remove saved setup first or cancel active job ("Cancel the job before removing it."); do not delete sources beneath queued claims |
+| App not reachable | Is the server listening (`curl` above)? Node version, build result, server log, firewall |
+| "Open BeanCAM at this computer’s address." / 403 | The browser or the add-in's `url` uses a name that is not this computer's hostname, `.local` name or IP. Use those, or add the name to `BEANCAM_ALLOWED_HOSTS` and restart |
+| "Invalid request origin" | The page was opened at a different address than the one requests go to, or a reverse proxy rewrites Host. Open BeanCAM at one address; make the proxy forward the original Host |
+| `EADDRINUSE` | Another process is on port 3002; stop it and wait |
+| "Invalid runner credential" (401) | The add-in's `key` differs from `BEANCAM_RUNNER_KEY` |
+| "Set BEANCAM_RUNNER_KEY on the server" (503) | Run `npm run setup:runner` and restart the server |
+| Fusion connected but a job waits | Connection-test mode is on, or the add-in is older than the job needs; check `BeanCAM-runner.log` |
+| "Waiting for Fusion task handler" | A dialog or active command blocks Fusion; close it. Unstarted jobs time out after 60 s |
+| Old add-in still running | The log has no `Runner starting (version 0.8.0)` line: quit Fusion completely and start it again |
+| Thickness message before Create CAM | With a recipe selected the stock must match the part within 0.01 mm; use **Use part thickness** |
+| No cutter fits a feature | The job fails and lists each cutter's reason. Check the feature size against your cutters and tool profiles |
+| Job fails at completion: toolpath cuts into the part | The message names the file, line, tool and position. Open the F3D and check the selection and depth. Never bypass the check |
+| **Do not run** on an older job | Today's safety check found a problem; open the viewer to see it, then regenerate |
+| "Checking files…" | An older job is being checked; one job per poll |
+| **Review screws** | A part needs a no-go hole or lacks support. Open the viewer, then Approve or Cancel job. Adding holes to the part or changing the screw head size in Settings changes later jobs |
+| "Attempt 2 of 3" | The add-in stopped responding or reported a temporary failure; the job restarts from the beginning. After 3 attempts it fails; fix the cause and use Retry |
+| Profiles conflict | Another window saved profiles first; reload and repeat the edit |
+| No Remove buttons | Removal is off unless the server has `BEANCAM_LOCAL_DELETE=true` |
+| Removal blocked | Remove the saved setup that uses the part first, or cancel the job |
 
-Runner log is `BeanCAM-runner.log` beside the installed `BeanCAM.py`; logs redact
-configured runner key/current job token. Review for private filenames before sharing.
+The add-in log is `BeanCAM-runner.log` beside the installed `BeanCAM.py`. It never
+contains the runner key, but may contain file names.
 
-## One-path operation pauses
+## One path manufacturing
 
-Enable One path manufacturing in Create CAM only for single-cutter jobs. It adds
-an alternative combined program per sheet while retaining the individual programs.
-Use one alternative, never both. Pauses occur between stage/tool groups, not every
-individual pocket. Z retracts and spindle stops at every pause; XY also parks at
-G53 X0 Y0 only after bores. Resume restores modes/G54, retracts Z again, returns
-pre-pause XY at machine-home Z, starts spindle with configured delay, then begins
-the next operation. Machine must already be homed and G53 X0/Y0/Z0 must be the
-established home, as confirmed for this AltMill. This is a positioning move, not
-a `$H` homing cycle. Do not change tools or work offsets during a combined pause.
+Tick **One path manufacturing** in Create CAM for a single-cutter job. It adds one
+combined program per sheet and keeps the individual programs. Run one or the
+other, never both.
 
-Support currently requires the compatible reviewed grblHAL CPS. Unsupported posts
-fail instead of concatenating NC or guessing post semantics. `test-combined-post.py`
-uses Python plus Node to exercise modal-aware JS post hooks; app development
-already requires Node. The October 25 native Fusion test produced a valid combined
-file, but the machine/sender pause/return sequence still needs an air test before
-cutting. Account for any gSender pause/resume automations on that machine. Sienci
-notes that spindle pause/resume needs explicit commands or configured automation:
-[spindle guide](https://resources.sienci.com/view/spindlevfd-quickstart/). This post
-explicitly emits M5, M0 and then S/M3 plus the existing configured spin-up dwell.
+- Pauses come between stage groups, not after every pocket.
+- At every pause Z retracts to machine home and the spindle stops. After the bores,
+  XY also moves to `G53 X0 Y0` so you can install screws.
+- On resume the program restores modes and G54, retracts Z, returns to the earlier
+  XY while raised, starts the spindle with the configured dwell and continues.
+- The machine must be homed, and `G53 X0 Y0 Z0` must be a safe position on your
+  machine. This is a positioning move, not a homing cycle.
+- Do not change tools or work offsets during a pause.
+- It needs a compatible grblHAL post; other posts fail instead of guessing.
+- Check how your sender handles `M0`, spindle stop and resume before relying on it.
+
+The pause and resume sequence has been read back from Fusion output but has not
+been run on a machine. Do an air test first.

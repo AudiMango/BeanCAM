@@ -29,7 +29,7 @@ BeanCAM-source-backups/
 # Synthetic NC test fixtures only; real outputs stay local.
 !app/scripts/fixtures/*.nc
 *.zip
-# Separate upstream reference checkouts; local changes are saved as patches.
+# Separate upstream reference checkouts, if present.
 /Website/
 /Runner/
 /local-services/
