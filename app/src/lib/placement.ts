@@ -27,7 +27,14 @@ export function placementMatrix(placement: PlacedCopy, geometry: PlacementGeomet
   };
   if (geometry.triangles?.length)
     for (const t of geometry.triangles) for (let i = 0; i < 6; i += 2) visit(t[i], t[i + 1]);
-  else for (const [x, y] of [[0, 0], [geometry.w, 0], [0, geometry.h], [geometry.w, geometry.h]]) visit(x, y);
+  else
+    for (const [x, y] of [
+      [0, 0],
+      [geometry.w, 0],
+      [0, geometry.h],
+      [geometry.w, geometry.h],
+    ])
+      visit(x, y);
   const rows = [0, 1, 2, 3].map(() => [0, 0, 0, 0]);
   rows[3][3] = 1;
   rows[0][a] = co;
@@ -42,7 +49,11 @@ export function placementMatrix(placement: PlacedCopy, geometry: PlacementGeomet
 }
 
 /** Same placement in NC work coordinates: origin at the lower-left stock top. */
-export function workMatrix(placement: PlacedCopy, geometry: PlacementGeometry, stockThickness: number) {
+export function workMatrix(
+  placement: PlacedCopy,
+  geometry: PlacementGeometry,
+  stockThickness: number,
+) {
   const m = placementMatrix(placement, geometry);
   m[11] -= stockThickness;
   return m;

@@ -1,152 +1,685 @@
 /* BEANParts look: warm dark surfaces, coral accent, teal actions, Segoe/Inter type.
    Loaded last; colours come only from the tokens in themes.css. */
-:root body{margin:0;background:var(--bg);color:var(--text);font-family:var(--sans);font-size:14px;line-height:1.5;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}
-:root ::selection{background:#235b63;color:#f4feff}
-:root button,:root input,:root select,:root textarea{font-family:inherit}
-:root h1{font:600 26px/1.2 var(--sans);letter-spacing:-.035em;color:var(--text)}
-:root h2{font:650 17px/1.3 var(--sans);letter-spacing:-.02em;color:var(--text)}
-:root h3{font:600 14px/1.4 var(--sans);color:var(--text)}
-:root p{color:var(--muted)}
-:root a{color:var(--cyan)}
-:root code,:root pre,:root .readout-code,:root kbd{font-family:var(--mono)}
-:root pre{background:var(--control);color:var(--text);border:1px solid var(--line);border-radius:6px}
-:root small{color:var(--muted)}
+:root body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  line-height: 1.5;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+}
+:root ::selection {
+  background: #235b63;
+  color: #f4feff;
+}
+:root button,
+:root input,
+:root select,
+:root textarea {
+  font-family: inherit;
+}
+:root h1 {
+  font: 600 26px/1.2 var(--sans);
+  letter-spacing: -0.035em;
+  color: var(--text);
+}
+:root h2 {
+  font: 650 17px/1.3 var(--sans);
+  letter-spacing: -0.02em;
+  color: var(--text);
+}
+:root h3 {
+  font: 600 14px/1.4 var(--sans);
+  color: var(--text);
+}
+:root p {
+  color: var(--muted);
+}
+:root a {
+  color: var(--cyan);
+}
+:root code,
+:root pre,
+:root .readout-code,
+:root kbd {
+  font-family: var(--mono);
+}
+:root pre {
+  background: var(--control);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+:root small {
+  color: var(--muted);
+}
 
 /* Header: coral accent line, icon tabs, icon buttons. */
-:root .app-header{background:var(--panel);color:var(--text);border-top:3px solid var(--brand);border-bottom:1px solid var(--line);box-shadow:none;min-height:68px;padding:0 30px;gap:42px}
-:root .brand{display:flex;align-items:center;gap:10px;color:var(--text)}
-:root .brand-logo{width:49px;height:36px;object-fit:contain}
-:root .brand-wordmark{font:650 23px/1 var(--sans);letter-spacing:-.055em;color:var(--text)}
-:root .brand-light{font-weight:350;color:var(--text)}
-:root .app-header nav{display:flex;align-items:center;gap:6px;align-self:center}
-:root .app-header nav button{display:inline-flex;align-items:center;gap:9px;background:transparent;border:0;border-radius:7px;color:var(--nav);font:500 13px/1.5 var(--sans);padding:10px 15px;margin:0;white-space:nowrap}
-:root .app-header nav button:hover:not(:disabled){background:var(--panel2);color:var(--text)}
-:root .app-header nav button[aria-current=page]{background:var(--brand-surface);color:var(--brand);font-weight:500;border:0}
-:root .app-header nav .count{background:transparent;color:inherit;opacity:.75;font:500 11px var(--sans);padding:0;border:0;min-width:0}
-:root .app-header nav button[aria-current=page] .count{opacity:1}
-:root .header-utilities{display:flex;align-items:center;gap:6px;margin-left:auto}
-:root .icon-button{display:inline-grid;place-items:center;min-width:36px;min-height:36px;padding:6px;background:transparent;border:1px solid transparent;border-radius:7px;color:var(--nav);line-height:1}
-:root .icon-button:hover:not(:disabled){background:var(--panel2);color:var(--text)}
-:root .icon-button[aria-current=page]{background:var(--brand-surface);color:var(--brand)}
-:root .fusion-status{display:inline-flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);white-space:nowrap;margin-right:6px}
-:root .fusion-status i{width:7px;height:7px;border-radius:50%;background:var(--amber)}
-:root .fusion-status.online i{background:var(--green)}
+:root .app-header {
+  background: var(--panel);
+  color: var(--text);
+  border-top: 3px solid var(--brand);
+  border-bottom: 1px solid var(--line);
+  box-shadow: none;
+  min-height: 68px;
+  padding: 0 30px;
+  gap: 42px;
+}
+:root .brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text);
+}
+:root .brand-logo {
+  width: 49px;
+  height: 36px;
+  object-fit: contain;
+}
+:root .brand-wordmark {
+  font: 650 23px/1 var(--sans);
+  letter-spacing: -0.055em;
+  color: var(--text);
+}
+:root .brand-light {
+  font-weight: 350;
+  color: var(--text);
+}
+:root .app-header nav {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  align-self: center;
+}
+:root .app-header nav button {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  background: transparent;
+  border: 0;
+  border-radius: 7px;
+  color: var(--nav);
+  font: 500 13px/1.5 var(--sans);
+  padding: 10px 15px;
+  margin: 0;
+  white-space: nowrap;
+}
+:root .app-header nav button:hover:not(:disabled) {
+  background: var(--panel2);
+  color: var(--text);
+}
+:root .app-header nav button[aria-current='page'] {
+  background: var(--brand-surface);
+  color: var(--brand);
+  font-weight: 500;
+  border: 0;
+}
+:root .app-header nav .count {
+  background: transparent;
+  color: inherit;
+  opacity: 0.75;
+  font: 500 11px var(--sans);
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+:root .app-header nav button[aria-current='page'] .count {
+  opacity: 1;
+}
+:root .header-utilities {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+}
+:root .icon-button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 36px;
+  min-height: 36px;
+  padding: 6px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  color: var(--nav);
+  line-height: 1;
+}
+:root .icon-button:hover:not(:disabled) {
+  background: var(--panel2);
+  color: var(--text);
+}
+:root .icon-button[aria-current='page'] {
+  background: var(--brand-surface);
+  color: var(--brand);
+}
+:root .fusion-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+  margin-right: 6px;
+}
+:root .fusion-status i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--amber);
+}
+:root .fusion-status.online i {
+  background: var(--green);
+}
 
 /* Surfaces. */
-:root .app-main{max-width:1400px}
-:root section,:root .optional-layout,:root .source-library>.tool-library-panel{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;box-shadow:none}
-:root section section,:root .arrangement section{border-radius:8px}
-:root .optional-layout>summary,:root .source-library>summary{background:transparent;color:var(--text);font-weight:600}
-:root .optional-layout{padding:0}
-:root .optional-layout>summary{padding:14px 20px;margin:0;border-radius:10px;cursor:pointer}
-:root .optional-layout[open]>summary{border-bottom:1px solid var(--line);border-radius:10px 10px 0 0}
-:root .optional-layout>fieldset{padding:16px 20px 20px}
-:root article{border-color:var(--line)}
-:root .current-generation{border-left:3px solid var(--teal-strong)}
-:root :is(.profile-editor,.source-library,.settings-panel){max-width:1000px}
-:root footer{color:var(--muted);font-size:11px}
+:root .app-main {
+  max-width: 1400px;
+}
+:root section,
+:root .optional-layout,
+:root .source-library > .tool-library-panel {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  box-shadow: none;
+}
+:root section section,
+:root .arrangement section {
+  border-radius: 8px;
+}
+:root .optional-layout > summary,
+:root .source-library > summary {
+  background: transparent;
+  color: var(--text);
+  font-weight: 600;
+}
+:root .optional-layout {
+  padding: 0;
+}
+:root .optional-layout > summary {
+  padding: 14px 20px;
+  margin: 0;
+  border-radius: 10px;
+  cursor: pointer;
+}
+:root .optional-layout[open] > summary {
+  border-bottom: 1px solid var(--line);
+  border-radius: 10px 10px 0 0;
+}
+:root .optional-layout > fieldset {
+  padding: 16px 20px 20px;
+}
+:root article {
+  border-color: var(--line);
+}
+:root .current-generation {
+  border-left: 3px solid var(--teal-strong);
+}
+:root :is(.profile-editor, .source-library, .settings-panel) {
+  max-width: 1000px;
+}
+:root footer {
+  color: var(--muted);
+  font-size: 11px;
+}
 
 /* Controls. */
-:root button,:root .button,:root a.button{background:transparent;color:var(--text);border:1px solid var(--line);border-radius:7px;font:500 14px/1.5 var(--sans);padding:8px 13px;box-shadow:none}
-:root button:hover:not(:disabled),:root .button:hover{background:var(--panel2);border-color:var(--line)}
-:root button:disabled{opacity:.5;cursor:default}
-:root button.primary,:root .primary,:root a.primary{background:var(--teal-strong);border-color:var(--teal-strong);color:#fff}
-:root button.primary:hover:not(:disabled),:root a.primary:hover{background:var(--teal-hover);border-color:var(--teal-hover)}
-:root button.danger{background:var(--error-bg);border-color:var(--error-line);color:var(--error-text)}
-:root button.danger:hover:not(:disabled){background:var(--failed-bg);border-color:var(--danger)}
-:root input,:root select,:root textarea{background:var(--control);color:var(--text);border:1px solid var(--line);border-radius:4px;font-size:13px}
-:root input[type=checkbox],:root input[type=radio]{accent-color:var(--teal-strong)}
-:root input[type=file]{padding:8px 10px}
-:root input[type=file]::file-selector-button{background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:4px;padding:3px 8px;margin-right:10px;font:inherit}
-:root label{color:var(--muted)}
-:root .checkbox-label{color:var(--text)}
-:root ::placeholder{color:var(--placeholder);opacity:1}
-:root button:focus-visible,:root a:focus-visible,:root input:focus-visible,:root select:focus-visible,:root summary:focus-visible,:root [tabindex]:focus-visible{outline:2px solid var(--cyan);outline-offset:2px}
-:root :is(input,select,textarea):is(.invalid,[aria-invalid=true]){border-color:var(--danger);box-shadow:0 0 0 1px var(--danger)}
+:root button,
+:root .button,
+:root a.button {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  font: 500 14px/1.5 var(--sans);
+  padding: 8px 13px;
+  box-shadow: none;
+}
+:root button:hover:not(:disabled),
+:root .button:hover {
+  background: var(--panel2);
+  border-color: var(--line);
+}
+:root button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+:root button.primary,
+:root .primary,
+:root a.primary {
+  background: var(--teal-strong);
+  border-color: var(--teal-strong);
+  color: #fff;
+}
+:root button.primary:hover:not(:disabled),
+:root a.primary:hover {
+  background: var(--teal-hover);
+  border-color: var(--teal-hover);
+}
+:root button.danger {
+  background: var(--error-bg);
+  border-color: var(--error-line);
+  color: var(--error-text);
+}
+:root button.danger:hover:not(:disabled) {
+  background: var(--failed-bg);
+  border-color: var(--danger);
+}
+:root input,
+:root select,
+:root textarea {
+  background: var(--control);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  font-size: 13px;
+}
+:root input[type='checkbox'],
+:root input[type='radio'] {
+  accent-color: var(--teal-strong);
+}
+:root input[type='file'] {
+  padding: 8px 10px;
+}
+:root input[type='file']::file-selector-button {
+  background: var(--panel2);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 8px;
+  margin-right: 10px;
+  font: inherit;
+}
+:root label {
+  color: var(--muted);
+}
+:root .checkbox-label {
+  color: var(--text);
+}
+:root ::placeholder {
+  color: var(--placeholder);
+  opacity: 1;
+}
+:root button:focus-visible,
+:root a:focus-visible,
+:root input:focus-visible,
+:root select:focus-visible,
+:root summary:focus-visible,
+:root [tabindex]:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 2px;
+}
+:root :is(input, select, textarea):is(.invalid, [aria-invalid='true']) {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 1px var(--danger);
+}
 /* Buttons and file links side by side keep an 8 px gap, also when they wrap. */
-:root :is(article,.current-generation,.settings-panel,.profile-editor fieldset)>:is(button,a.download),:root td:last-child>:is(button,a.download){margin:4px 8px 4px 0}
-:root .stock-panel section>.primary+button{margin-top:8px}
-:root summary{cursor:pointer}
-:root :is(article,.current-generation)>details{margin:6px 0}
-:root .job-files>a.download{display:block;width:fit-content;padding:4px 0 4px 18px}
+:root
+  :is(article, .current-generation, .settings-panel, .profile-editor fieldset)
+  > :is(button, a.download),
+:root td:last-child > :is(button, a.download) {
+  margin: 4px 8px 4px 0;
+}
+:root .stock-panel section > .primary + button {
+  margin-top: 8px;
+}
+:root summary {
+  cursor: pointer;
+}
+:root :is(article, .current-generation) > details {
+  margin: 6px 0;
+}
+:root .job-files > a.download {
+  display: block;
+  width: fit-content;
+  padding: 4px 0 4px 18px;
+}
 
 /* Tables and lists. */
-:root table{color:var(--text)}
-:root th{background:transparent;color:var(--muted);font:500 13px var(--sans);border-color:var(--line);text-transform:none;letter-spacing:0}
-:root td{border-color:var(--line)}
-:root tbody tr:hover,:root tbody tr:focus-within{background:var(--panel2)}
-:root .selected-row,:root .parts-table tr.selected-row{background:var(--selected)}
-:root .parts-table tr.selected-row:hover,:root .parts-table tr.selected-row:focus-within{background:var(--selected-hover)}
-:root .part-thumbnail,:root .cad-thumbnail{background:var(--thumb-bg);border-color:var(--line)}
-:root .part-thumbnail path{fill:var(--thumb-fill)}
-:root .part-preview-name{background:transparent;border:0;color:var(--text);padding:0}
-:root .included-parts strong{background:transparent;color:var(--text)}
-:root .empty-state{color:var(--muted)}
-:root .table-footer{color:var(--muted);border-color:var(--line)}
+:root table {
+  color: var(--text);
+}
+:root th {
+  background: transparent;
+  color: var(--muted);
+  font: 500 13px var(--sans);
+  border-color: var(--line);
+  text-transform: none;
+  letter-spacing: 0;
+}
+:root td {
+  border-color: var(--line);
+}
+:root tbody tr:hover,
+:root tbody tr:focus-within {
+  background: var(--panel2);
+}
+:root .selected-row,
+:root .parts-table tr.selected-row {
+  background: var(--selected);
+}
+:root .parts-table tr.selected-row:hover,
+:root .parts-table tr.selected-row:focus-within {
+  background: var(--selected-hover);
+}
+:root .part-thumbnail,
+:root .cad-thumbnail {
+  background: var(--thumb-bg);
+  border-color: var(--line);
+}
+:root .part-thumbnail path {
+  fill: var(--thumb-fill);
+}
+:root .part-preview-name {
+  background: transparent;
+  border: 0;
+  color: var(--text);
+  padding: 0;
+}
+:root .included-parts strong {
+  background: transparent;
+  color: var(--text);
+}
+:root .empty-state {
+  color: var(--muted);
+}
+:root .table-footer {
+  color: var(--muted);
+  border-color: var(--line);
+}
 
 /* Pills, badges, notices. */
-:root .count{background:var(--panel2);color:var(--cyan);border:0;border-radius:3px;font:500 10px var(--sans)}
-:root .badge{background:var(--badge-bg);color:var(--badge-text);border:0;border-radius:999px;font:500 11px var(--sans);text-transform:none;letter-spacing:0}
-:root .badge.complete{background:var(--complete-bg);color:var(--complete-text)}
-:root .badge.queued{background:var(--queued-bg);color:var(--queued-text)}
-:root .badge.running{background:var(--running-bg);color:var(--running-text)}
-:root .badge.failed,:root .badge.cancelled{background:var(--failed-bg);color:var(--failed-text)}
-:root .notice{background:var(--notice-bg);border:1px solid var(--notice-line);color:var(--notice-text);border-radius:6px}
-:root .notice.error,:root .layout-issue{background:var(--error-bg);border-color:var(--error-line);color:var(--error-text)}
-:root .job-error{color:var(--error-text)}
-:root .toast-banner{background:var(--panel);color:var(--text);border:1px solid var(--line);border-left:3px solid var(--teal-strong);border-radius:8px;box-shadow:0 8px 24px #0004}
-:root .toast-banner p{color:var(--text)}
-:root .toast-error{border-left-color:var(--danger)}
-:root .toast-error strong{color:var(--error-text)}
-:root .toast-banner>button{border:0;background:transparent;color:var(--muted)}
+:root .count {
+  background: var(--panel2);
+  color: var(--cyan);
+  border: 0;
+  border-radius: 3px;
+  font: 500 10px var(--sans);
+}
+:root .badge {
+  background: var(--badge-bg);
+  color: var(--badge-text);
+  border: 0;
+  border-radius: 999px;
+  font: 500 11px var(--sans);
+  text-transform: none;
+  letter-spacing: 0;
+}
+:root .badge.complete {
+  background: var(--complete-bg);
+  color: var(--complete-text);
+}
+:root .badge.queued {
+  background: var(--queued-bg);
+  color: var(--queued-text);
+}
+:root .badge.running {
+  background: var(--running-bg);
+  color: var(--running-text);
+}
+:root .badge.failed,
+:root .badge.cancelled {
+  background: var(--failed-bg);
+  color: var(--failed-text);
+}
+:root .notice {
+  background: var(--notice-bg);
+  border: 1px solid var(--notice-line);
+  color: var(--notice-text);
+  border-radius: 6px;
+}
+:root .notice.error,
+:root .layout-issue {
+  background: var(--error-bg);
+  border-color: var(--error-line);
+  color: var(--error-text);
+}
+:root .job-error {
+  color: var(--error-text);
+}
+:root .toast-banner {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--teal-strong);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px #0004;
+}
+:root .toast-banner p {
+  color: var(--text);
+}
+:root .toast-error {
+  border-left-color: var(--danger);
+}
+:root .toast-error strong {
+  color: var(--error-text);
+}
+:root .toast-banner > button {
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
 
 /* Tabs and segmented choices. */
-:root .sheet-tabs button,:root .profile-tabs button{background:transparent;border:1px solid var(--line);color:var(--nav);border-radius:7px}
-:root .sheet-tabs button[aria-pressed=true],:root .profile-tabs button[aria-pressed=true]{background:var(--panel2);color:var(--cyan);border-color:var(--line)}
-:root .sheet-tabs small{color:var(--muted);opacity:1}
+:root .sheet-tabs button,
+:root .profile-tabs button {
+  background: transparent;
+  border: 1px solid var(--line);
+  color: var(--nav);
+  border-radius: 7px;
+}
+:root .sheet-tabs button[aria-pressed='true'],
+:root .profile-tabs button[aria-pressed='true'] {
+  background: var(--panel2);
+  color: var(--cyan);
+  border-color: var(--line);
+}
+:root .sheet-tabs small {
+  color: var(--muted);
+  opacity: 1;
+}
 
 /* Upload zone. */
-:root .upload-zone{background:var(--control);border:1px dashed var(--line);border-radius:8px;color:var(--text)}
-:root .upload-zone small,:root .upload-zone span{color:var(--muted)}
-:root .upload-zone strong{color:var(--text)}
-:root .upload-icon{background:var(--panel2);color:var(--text)}
-:root .browse-button{background:transparent;color:var(--text);border:1px solid var(--line);border-radius:7px}
-:root .drag-over{background:var(--selected);border-color:var(--cyan)}
+:root .upload-zone {
+  background: var(--control);
+  border: 1px dashed var(--line);
+  border-radius: 8px;
+  color: var(--text);
+}
+:root .upload-zone small,
+:root .upload-zone span {
+  color: var(--muted);
+}
+:root .upload-zone strong {
+  color: var(--text);
+}
+:root .upload-icon {
+  background: var(--panel2);
+  color: var(--text);
+}
+:root .browse-button {
+  background: transparent;
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 7px;
+}
+:root .drag-over {
+  background: var(--selected);
+  border-color: var(--cyan);
+}
 
 /* Layout canvases. */
-:root .sheet,:root .layout-preview-canvas{background:var(--control);border-color:var(--line)}
+:root .sheet,
+:root .layout-preview-canvas {
+  background: var(--control);
+  border-color: var(--line);
+}
 /* A selected or keyboard-focused copy gets a ring, not only a darker fill. The silhouette path is a union of
    triangles, so the stroke is painted under the fill: only the outer and hole edges show. */
-:root .placed-copy:is([aria-pressed=true],:focus-visible) path,:root .layout-preview-canvas g[role=button]:is([aria-pressed=true],:focus-visible) path{stroke:var(--cyan);stroke-width:5px;stroke-linejoin:round;vector-effect:non-scaling-stroke;paint-order:stroke}
-:root .placed-copy:focus-visible{outline:none}
+:root .placed-copy:is([aria-pressed='true'], :focus-visible) path,
+:root .layout-preview-canvas g[role='button']:is([aria-pressed='true'], :focus-visible) path {
+  stroke: var(--cyan);
+  stroke-width: 5px;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+  paint-order: stroke;
+}
+:root .placed-copy:focus-visible {
+  outline: none;
+}
 
 /* Dialogs and viewers. */
-:root dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:14px}
-:root dialog::backdrop{background:var(--backdrop)}
-:root .remove-dialog,:root .step-viewer,:root .toolpath-viewer{background:var(--panel);color:var(--text);border-color:var(--line)}
-:root .viewer-header,:root .toolpath-side,:root .toolpath-transport,:root .toolpath-readout{border-color:var(--line)}
-:root .cad-view-controls button{background:var(--panel);color:var(--text);border:1px solid var(--line)}
-:root .readout-code li{background:transparent;color:var(--muted)}
-:root .readout-code li.current{background:var(--panel2);color:var(--text)}
-:root .toolpath-sections button{background:transparent;color:var(--text);border-color:transparent}
-:root .toolpath-sections button:hover{background:var(--panel2)}
-:root .toolpath-side .toolpath-alert{background:var(--error-bg);border:1px solid var(--error-line);color:var(--error-text);border-radius:8px}
-:root .toolpath-side .toolpath-alert h3{color:var(--error-text)}
-:root .toolpath-notice{background:var(--warn-bg);border-color:var(--warn-line);color:var(--warn-text)}
-:root .toolpath-error{color:var(--error-text)}
+:root dialog {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+:root dialog::backdrop {
+  background: var(--backdrop);
+}
+:root .remove-dialog,
+:root .step-viewer,
+:root .toolpath-viewer {
+  background: var(--panel);
+  color: var(--text);
+  border-color: var(--line);
+}
+:root .viewer-header,
+:root .toolpath-side,
+:root .toolpath-transport,
+:root .toolpath-readout {
+  border-color: var(--line);
+}
+:root .cad-view-controls button {
+  background: var(--panel);
+  color: var(--text);
+  border: 1px solid var(--line);
+}
+:root .readout-code li {
+  background: transparent;
+  color: var(--muted);
+}
+:root .readout-code li.current {
+  background: var(--panel2);
+  color: var(--text);
+}
+:root .toolpath-sections button {
+  background: transparent;
+  color: var(--text);
+  border-color: transparent;
+}
+:root .toolpath-sections button:hover {
+  background: var(--panel2);
+}
+:root .toolpath-side .toolpath-alert {
+  background: var(--error-bg);
+  border: 1px solid var(--error-line);
+  color: var(--error-text);
+  border-radius: 8px;
+}
+:root .toolpath-side .toolpath-alert h3 {
+  color: var(--error-text);
+}
+:root .toolpath-notice {
+  background: var(--warn-bg);
+  border-color: var(--warn-line);
+  color: var(--warn-text);
+}
+:root .toolpath-error {
+  color: var(--error-text);
+}
 
 /* Viewer sidebars and readouts are plain areas inside the dialog, not cards. */
-:root .toolpath-side section,:root .toolpath-readout,:root .viewer-body section{background:transparent;border:0;border-radius:0}
-:root .toolpath-side section+section{border-top:1px solid var(--line)}
-:root .toolpath-side .toolpath-alert{border:1px solid var(--error-line)}
-:root .optional-layout>summary{border:0;box-shadow:none}
+:root .toolpath-side section,
+:root .toolpath-readout,
+:root .viewer-body section {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+:root .toolpath-side section + section {
+  border-top: 1px solid var(--line);
+}
+:root .toolpath-side .toolpath-alert {
+  border: 1px solid var(--error-line);
+}
+:root .optional-layout > summary {
+  border: 0;
+  box-shadow: none;
+}
 
-@media(max-width:1100px){:root .app-header{flex-wrap:wrap;height:auto;padding:12px 16px;gap:12px}:root .app-header nav{order:3;flex-basis:100%;min-width:0;overflow-x:auto}}
-@media(max-width:600px){:root .app-header nav{display:grid;grid-template-columns:1fr 1fr;overflow:visible}:root .app-header nav button{justify-content:center;padding:9px 10px}:root .fusion-status{font-size:10px}}
+@media (max-width: 1100px) {
+  :root .app-header {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 12px 16px;
+    gap: 12px;
+  }
+  :root .app-header nav {
+    order: 3;
+    flex-basis: 100%;
+    min-width: 0;
+    overflow-x: auto;
+  }
+}
+@media (max-width: 600px) {
+  :root .app-header nav {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    overflow: visible;
+  }
+  :root .app-header nav button {
+    justify-content: center;
+    padding: 9px 10px;
+  }
+  :root .fusion-status {
+    font-size: 10px;
+  }
+}
 /* Long names wrap; on small screens low-value columns (saved copies/date/parts, part size) give way so actions stay on screen. */
-:root .part-preview-name,:root td>strong{overflow-wrap:anywhere}
-:root .app-main>section>.table-scroll>table:has(th:nth-child(6)) th:first-child{width:30%}:root td:last-child>a.download{white-space:nowrap}:root td:last-child>:is(button,a.download):last-child{margin-right:0}
-@media(max-width:900px){:root .app-main>section>.table-scroll>table:has(th:nth-child(6)) :is(th,td):is(:nth-child(4),:nth-child(5)){display:none}}
-@media(max-width:600px){:root .part-cell{min-width:0}:root .app-main>section>.table-scroll>table :is(th,td){padding-inline:8px}:root .app-main>section>.table-scroll>table:has(th:nth-child(6)) :is(th,td):nth-child(3){display:none}}
-@media(max-width:480px){:root .parts-table :is(th,td):nth-child(3){display:none}}
-:root .cad-heading strong{font-family:var(--sans)}
+:root .part-preview-name,
+:root td > strong {
+  overflow-wrap: anywhere;
+}
+:root .app-main > section > .table-scroll > table:has(th:nth-child(6)) th:first-child {
+  width: 30%;
+}
+:root td:last-child > a.download {
+  white-space: nowrap;
+}
+:root td:last-child > :is(button, a.download):last-child {
+  margin-right: 0;
+}
+@media (max-width: 900px) {
+  :root
+    .app-main
+    > section
+    > .table-scroll
+    > table:has(th:nth-child(6))
+    :is(th, td):is(:nth-child(4), :nth-child(5)) {
+    display: none;
+  }
+}
+@media (max-width: 600px) {
+  :root .part-cell {
+    min-width: 0;
+  }
+  :root .app-main > section > .table-scroll > table :is(th, td) {
+    padding-inline: 8px;
+  }
+  :root .app-main > section > .table-scroll > table:has(th:nth-child(6)) :is(th, td):nth-child(3) {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  :root .parts-table :is(th, td):nth-child(3) {
+    display: none;
+  }
+}
+:root .cad-heading strong {
+  font-family: var(--sans);
+}

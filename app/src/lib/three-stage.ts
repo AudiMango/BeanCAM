@@ -18,7 +18,10 @@ export type Stage = {
   perPixel: () => number;
   pointer: (event: PointerEvent) => THREE.Vector2;
   listen: {
-    <K extends keyof HTMLElementEventMap>(type: K, handler: (event: HTMLElementEventMap[K]) => void): void;
+    <K extends keyof HTMLElementEventMap>(
+      type: K,
+      handler: (event: HTMLElementEventMap[K]) => void,
+    ): void;
     (type: string, handler: (event: Event) => void): void;
   };
   dispose: () => void;
@@ -49,10 +52,7 @@ export function createStage(container: HTMLElement, options: Options): Stage | n
   }
   const radius = Math.max(options.radius, 0.001);
   const outer = options.outer,
-    reach = Math.max(
-      radius,
-      outer ? Math.hypot(...outer.center) + outer.radius : 0,
-    );
+    reach = Math.max(radius, outer ? Math.hypot(...outer.center) + outer.radius : 0);
   renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
   renderer.setClearColor(0x111718, 0);
   renderer.domElement.setAttribute('aria-label', options.label);

@@ -1,25 +1,114 @@
 /* Theme tokens, matched to BEANParts. Dark is the default; data-theme="light" opts in.
    Host integration boundary: a host may set data-theme on the document element. */
-:root,:root[data-theme=dark]{color-scheme:dark;
- --bg:#111714;--panel:#1a211d;--panel2:#242e27;--control:#141c17;--line:#3a493f;--text:#f0f2e9;--muted:#aebcaf;--nav:#b0c0c4;
- --brand:#ffa48b;--brand-surface:#312923;--cyan:#74cbc4;--teal:#74cbc4;--teal-strong:#247c76;--teal-hover:#1d6a65;--amber:#eab875;--green:#93d1aa;--danger:#e0675a;--placeholder:#8a9394;
- --selected:#1b2c27;--selected-hover:#22362f;--thumb-bg:#141c17;--thumb-fill:#9ac9c2;
- --notice-bg:#17312f;--notice-line:#365b55;--notice-text:#b4d6c9;
- --error-bg:#332a28;--error-line:#674b45;--error-text:#f3c2b6;
- --warn-bg:#3a2c14;--warn-line:#7a5a24;--warn-text:#f3d8a4;
- --badge-bg:#242e27;--badge-text:#c3cec4;--complete-bg:#1f3a2c;--complete-text:#93d1aa;--queued-bg:#3a3127;--queued-text:#eab875;
- --running-bg:#17312f;--running-text:#74cbc4;--failed-bg:#412b2b;--failed-text:#f0aba6;
- --canvas-bg:#141c17;--canvas-line:#5a7066;--viewer-center:#203330;--viewer-edge:#101516;--viewer-status:#121a1cee;--backdrop:#050807bb;
- --sans:'Segoe UI',Inter,system-ui,sans-serif;--mono:'Cascadia Code','SFMono-Regular',Consolas,monospace}
-:root[data-theme=light]{color-scheme:light;
- --bg:#f6f4ed;--panel:#ffffff;--panel2:#f6f8f8;--control:#ffffff;--line:#d3dadb;--text:#161a1b;--muted:#5a6466;--nav:#3b4b4f;
- --brand:#a83e28;--brand-surface:#f5e8da;--cyan:#1f7a73;--teal:#1f7a73;--teal-strong:#247c76;--teal-hover:#1d6a65;--amber:#8a5a12;--green:#2e7a4c;--danger:#a52c32;--placeholder:#585f60;
- --selected:#eaf3f1;--selected-hover:#dcece7;--thumb-bg:#edf0f0;--thumb-fill:#397d71;
- --notice-bg:#eaf2f0;--notice-line:#c4d8d2;--notice-text:#365e54;
- --error-bg:#faeeea;--error-line:#e6c7bc;--error-text:#8b4134;
- --warn-bg:#fdf3e1;--warn-line:#e0b46a;--warn-text:#5a3d0d;
- --badge-bg:#ecefef;--badge-text:#546163;--complete-bg:#e8f1ec;--complete-text:#326746;--queued-bg:#f5eddf;--queued-text:#805c29;
- --running-bg:#e5eff3;--running-text:#346579;--failed-bg:#f7e7e5;--failed-text:#943f36;
- --canvas-bg:#f4f7f6;--canvas-line:#a7b9b6;--viewer-center:#f9fcfc;--viewer-edge:#dce6e3;--viewer-status:#edf3f2ee;--backdrop:#16232688}
-.cad-stage{background:radial-gradient(ellipse at 50% 45%,var(--viewer-center),var(--viewer-edge))}.cad-status{background:var(--viewer-status)}
-tbody tr{transition:background-color .15s ease}
+:root,
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #111714;
+  --panel: #1a211d;
+  --panel2: #242e27;
+  --control: #141c17;
+  --line: #3a493f;
+  --text: #f0f2e9;
+  --muted: #aebcaf;
+  --nav: #b0c0c4;
+  --brand: #ffa48b;
+  --brand-surface: #312923;
+  --cyan: #74cbc4;
+  --teal: #74cbc4;
+  --teal-strong: #247c76;
+  --teal-hover: #1d6a65;
+  --amber: #eab875;
+  --green: #93d1aa;
+  --danger: #e0675a;
+  --placeholder: #8a9394;
+  --selected: #1b2c27;
+  --selected-hover: #22362f;
+  --thumb-bg: #141c17;
+  --thumb-fill: #9ac9c2;
+  --notice-bg: #17312f;
+  --notice-line: #365b55;
+  --notice-text: #b4d6c9;
+  --error-bg: #332a28;
+  --error-line: #674b45;
+  --error-text: #f3c2b6;
+  --warn-bg: #3a2c14;
+  --warn-line: #7a5a24;
+  --warn-text: #f3d8a4;
+  --badge-bg: #242e27;
+  --badge-text: #c3cec4;
+  --complete-bg: #1f3a2c;
+  --complete-text: #93d1aa;
+  --queued-bg: #3a3127;
+  --queued-text: #eab875;
+  --running-bg: #17312f;
+  --running-text: #74cbc4;
+  --failed-bg: #412b2b;
+  --failed-text: #f0aba6;
+  --canvas-bg: #141c17;
+  --canvas-line: #5a7066;
+  --viewer-center: #203330;
+  --viewer-edge: #101516;
+  --viewer-status: #121a1cee;
+  --backdrop: #050807bb;
+  --sans: 'Segoe UI', Inter, system-ui, sans-serif;
+  --mono: 'Cascadia Code', 'SFMono-Regular', Consolas, monospace;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #f6f4ed;
+  --panel: #ffffff;
+  --panel2: #f6f8f8;
+  --control: #ffffff;
+  --line: #d3dadb;
+  --text: #161a1b;
+  --muted: #5a6466;
+  --nav: #3b4b4f;
+  --brand: #a83e28;
+  --brand-surface: #f5e8da;
+  --cyan: #1f7a73;
+  --teal: #1f7a73;
+  --teal-strong: #247c76;
+  --teal-hover: #1d6a65;
+  --amber: #8a5a12;
+  --green: #2e7a4c;
+  --danger: #a52c32;
+  --placeholder: #585f60;
+  --selected: #eaf3f1;
+  --selected-hover: #dcece7;
+  --thumb-bg: #edf0f0;
+  --thumb-fill: #397d71;
+  --notice-bg: #eaf2f0;
+  --notice-line: #c4d8d2;
+  --notice-text: #365e54;
+  --error-bg: #faeeea;
+  --error-line: #e6c7bc;
+  --error-text: #8b4134;
+  --warn-bg: #fdf3e1;
+  --warn-line: #e0b46a;
+  --warn-text: #5a3d0d;
+  --badge-bg: #ecefef;
+  --badge-text: #546163;
+  --complete-bg: #e8f1ec;
+  --complete-text: #326746;
+  --queued-bg: #f5eddf;
+  --queued-text: #805c29;
+  --running-bg: #e5eff3;
+  --running-text: #346579;
+  --failed-bg: #f7e7e5;
+  --failed-text: #943f36;
+  --canvas-bg: #f4f7f6;
+  --canvas-line: #a7b9b6;
+  --viewer-center: #f9fcfc;
+  --viewer-edge: #dce6e3;
+  --viewer-status: #edf3f2ee;
+  --backdrop: #16232688;
+}
+.cad-stage {
+  background: radial-gradient(ellipse at 50% 45%, var(--viewer-center), var(--viewer-edge));
+}
+.cad-status {
+  background: var(--viewer-status);
+}
+tbody tr {
+  transition: background-color 0.15s ease;
+}

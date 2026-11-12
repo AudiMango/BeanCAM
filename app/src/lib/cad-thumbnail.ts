@@ -1,5 +1,5 @@
 // Adapted from BEANParts' actual mesh thumbnail renderer.
-import type {CadMesh} from './cad-geometry';
+import type { CadMesh } from './cad-geometry';
 type V = [number, number, number];
 const sub = (a: V, b: V): V => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const dot = (a: V, b: V) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
