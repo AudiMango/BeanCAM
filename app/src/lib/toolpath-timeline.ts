@@ -137,6 +137,24 @@ export function buildTimeline(entries: { file: ProgramFile; path: Toolpath }[]) 
   return { programs, markers, total: offset };
 }
 
+/** When the workholding screws are in: the start of the first move after the bores (the
+ * next individual file, or the one-path program's first later section). Null without bores. */
+export function screwInstallTime(programs: Program[]): number | null {
+  let bores = false;
+  for (const p of programs) {
+    if (p.file.stage === 'bores') {
+      bores = true;
+      continue;
+    }
+    if (p.file.stage) return bores ? p.offset : null;
+    for (const s of p.path.sectionList) {
+      if (s.stage === 'bores') bores = true;
+      else if (bores) return p.offset + s.time;
+    }
+  }
+  return null;
+}
+
 /** Active program, segment and tool position at global time t. */
 export function locate(programs: Program[], t: number) {
   if (!programs.length) return null;
@@ -152,6 +170,12 @@ export function locate(programs: Program[], t: number) {
     local = Math.max(0, t - p.offset),
     at = toolAt(p.path, local);
   return at ? { program: index, local, ...at } : null;
+}
+
+/** Animation-frame timestamps can precede the effect's performance.now() on resume.
+ * Never rewind into a program pause that the operator has already acknowledged. */
+export function advancePlaybackTime(time: number, elapsedMs: number, speed: number, total: number) {
+  return Math.min(total, time + (Math.max(0, elapsedMs) / 1000) * speed);
 }
 
 /** First pause marker crossed when moving from a to b (a < b). */

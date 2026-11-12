@@ -23,6 +23,7 @@ export function validateArtifacts(
     return safetyCheck(snapshot, files, meshes); // older recipe snapshots (no split output) are checked too
   }
   const expected = new Set<string>();
+  let singleTool: number | undefined;
   for (const sheet of sheets) {
     const archive = `sheet-${sheet}.f3d`,
       manifest = `sheet-${sheet}-run-order.json`;
@@ -43,7 +44,28 @@ export function validateArtifacts(
     )
       throw Error('Invalid run instructions');
     let operations = snapshot.camProfile.operations;
+    if (snapshot.camProfile.singleTool === 'polycarbonate-5-or-4-v1') {
+      if (
+        snapshot.camProfile.material !== 'polycarbonate' ||
+        snapshot.camProfile.geometrySelection !== 'plate-brep-v1' ||
+        !Number.isInteger(run.singleTool) ||
+        (singleTool !== undefined && singleTool !== run.singleTool)
+      )
+        throw Error('Polycarbonate must use one approved cutter across every sheet');
+      singleTool = run.singleTool;
+      operations = operations.map((op: any) => {
+        const candidate = op.candidates?.find((c: any) => c.tool.number === singleTool);
+        if (!candidate || ![4, 5].includes(candidate.tool.diameter))
+          throw Error('Unapproved polycarbonate single-tool choice');
+        return { ...op, ...candidate, candidates: [candidate] };
+      });
+    } else if (run.singleTool !== undefined) throw Error('Unexpected single-tool policy');
     if (snapshot.camProfile.featureFit) {
+      if (
+        snapshot.camProfile.entryFallback !== undefined &&
+        snapshot.camProfile.entryFallback !== '4mm-quarter-helix-v1'
+      )
+        throw Error('Unknown pocket entry fallback');
       if (
         run.schema !== 2 ||
         !Array.isArray(run.features) ||
@@ -83,24 +105,85 @@ export function validateArtifacts(
         if (parent.stage === 'bores') {
           if (fit.method !== 'fixed-bore-tool-v1' || feature.id !== parent.id)
             throw Error('Invalid bore evidence');
+          if (
+            singleTool !== undefined &&
+            (!Number.isFinite(fit.smallestDiameter) ||
+              fit.smallestDiameter <= candidate.tool.diameter + 1e-6)
+          )
+            throw Error('Bore opening is not verified for the single cutter');
         } else {
+          const nativeCounterbore = fit.nativeToolpath === 'counterbore-v1';
+          if (
+            (fit.nativeToolpath !== undefined && !nativeCounterbore) ||
+            (nativeCounterbore && (parent.stage !== 'pocket-roughing' || fit.outside !== false))
+          )
+            throw Error('Invalid native counterbore verification');
+          const fallbackCandidate =
+            snapshot.camProfile.entryFallback === '4mm-quarter-helix-v1' &&
+            parent.stage === 'pocket-roughing' &&
+            fit.outside === false
+              ? candidates.find((c: any) => c.tool.diameter === 4)
+              : undefined;
           if (
             fit.method !== 'fusion-planar-offset-v1' ||
             !Array.isArray(fit.tests) ||
             !fit.tests.length ||
-            fit.tests.length > candidates.length ||
+            fit.tests.length > candidates.length + (fallbackCandidate ? 1 : 0) ||
+            !Number.isFinite(fit.area) ||
+            fit.area <= 0 ||
             typeof feature.geometryDigest !== 'string' ||
             !/^[0-9a-f]{64}$/.test(feature.geometryDigest)
           )
             throw Error('Invalid geometry fit evidence');
           for (const [i, test] of fit.tests.entries()) {
             if (
-              test.tool !== candidates[i].tool.number ||
-              test.diameter !== candidates[i].tool.diameter
+              test.nativeToolpath !== undefined &&
+              (!nativeCounterbore || !['empty', 'valid'].includes(test.nativeToolpath))
+            )
+              throw Error('Invalid native toolpath result');
+            const fallback = i === candidates.length;
+            const testedCandidate = fallback ? fallbackCandidate : candidates[i];
+            if (
+              !testedCandidate ||
+              test.tool !== testedCandidate.tool.number ||
+              test.diameter !== testedCandidate.tool.diameter
             )
               throw Error('Feature tools were not tested in preference order');
+            if (fallback) {
+              const prior = fit.tests
+                .slice(0, candidates.length)
+                .find((t: any) => t.tool === test.tool);
+              if (
+                test.entry?.fallback !== '4mm-quarter-helix-v1' ||
+                test.entry.minimumDiameter !== 1 ||
+                !prior ||
+                !['helical-entry-clearance', 'helical-entry-unresolved'].includes(prior.reason) ||
+                !(prior.entry?.minimumDiameter > 1) ||
+                test.entry.taper !== prior.entry.taper
+              )
+                throw Error('Invalid small-helix fallback evidence');
+            } else if (test.entry?.fallback !== undefined)
+              throw Error('Pocket entry fallback preceded normal cutter checks');
+            if (test.reason === 'clearing-offset-unresolved') {
+              if (
+                test.fits !== false ||
+                test.offset?.result !== 'offset-failed' ||
+                !['tool-center', 'restoration'].includes(test.offset.phase) ||
+                test.residualArea !== undefined ||
+                test.tolerance !== undefined ||
+                test.entry !== undefined ||
+                test.nativeToolpath !== undefined
+              )
+                throw Error('Invalid unresolved clearing-offset evidence');
+              continue;
+            }
+            if (test.offset !== undefined) throw Error('Unexpected clearing-offset result');
             if (test.reason === 'flute-length') {
-              if (test.fits !== false || fit.depth <= candidates[i].tool.fluteLength + 0.001)
+              if (
+                test.fits !== false ||
+                fit.depth <= testedCandidate.tool.fluteLength + 0.001 ||
+                test.nativeToolpath !== undefined
+              )
                 throw Error('Invalid flute-length rejection');
               continue;
             }
@@ -109,12 +192,66 @@ export function validateArtifacts(
               test.residualArea < 0 ||
               !Number.isFinite(test.tolerance) ||
               test.tolerance < 0 ||
-              !Number.isFinite(fit.area) ||
-              fit.area <= 0 ||
-              test.tolerance !== Math.max(0.00001, fit.area * 1e-9) ||
-              test.fits !== test.residualArea <= test.tolerance
+              test.tolerance !== Math.max(0.00001, fit.area * 1e-9)
             )
               throw Error('Invalid offset comparison');
+            const clears = test.residualArea <= test.tolerance;
+            let enters = true;
+            if (test.entry !== undefined) {
+              const e = test.entry;
+              if (
+                parent.stage !== 'pocket-roughing' ||
+                !clears ||
+                !e ||
+                ![e.minimumDiameter, e.taper, e.sweptDiameter].every(Number.isFinite) ||
+                e.minimumDiameter <= 0 ||
+                e.taper < 0 ||
+                e.taper >= Math.PI / 2 ||
+                Math.abs(
+                  e.sweptDiameter -
+                    (test.diameter + e.minimumDiameter + 2 * fit.depth * Math.tan(e.taper)),
+                ) > 1e-6
+              )
+                throw Error('Invalid helical-entry evidence');
+              if (e.result === 'offset-failed') {
+                // Unknown is a rejected candidate, never a measured zero area.
+                // A later candidate must independently provide positive evidence.
+                if (e.centerArea !== undefined || test.reason !== 'helical-entry-unresolved')
+                  throw Error('Invalid unresolved helical-entry evidence');
+                enters = false;
+              } else {
+                if (
+                  e.result !== undefined ||
+                  !Number.isFinite(e.centerArea) ||
+                  e.centerArea < 0 ||
+                  e.centerArea > fit.area + 0.00001
+                )
+                  throw Error('Invalid helical-entry area');
+                enters = e.centerArea > 0.00001;
+                if (!enters && test.reason !== 'helical-entry-clearance')
+                  throw Error('Missing helical-entry rejection');
+              }
+            } else if (
+              parent.stage === 'pocket-roughing' &&
+              clears &&
+              snapshot.camProfile.entryFit === 'minimum-helix-v1'
+            )
+              throw Error(
+                'Missing helical-entry evidence. Update the Fusion runner to 0.7.1 or newer.',
+              );
+            if (
+              (test.nativeToolpath !== undefined && (!clears || !enters || !test.entry)) ||
+              (test.nativeToolpath === 'valid' && test.reason !== undefined) ||
+              (nativeCounterbore && clears && enters && test.nativeToolpath === undefined) ||
+              (test.nativeToolpath === 'empty') !== (test.reason === 'native-toolpath-empty')
+            )
+              throw Error('Invalid native counterbore result or missing verification');
+            if (
+              test.fits !== (clears && enters && test.nativeToolpath !== 'empty') ||
+              (test.reason === 'helical-entry-clearance' && enters) ||
+              (test.reason === 'helical-entry-unresolved' && test.entry?.result !== 'offset-failed')
+            )
+              throw Error('Invalid offset or entry comparison');
             if (i < fit.tests.length - 1 && test.fits)
               throw Error('A fitting preferred tool was skipped');
           }

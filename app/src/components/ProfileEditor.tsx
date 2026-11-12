@@ -6,6 +6,7 @@ import { api } from '../lib/api-client';
 import {
   materials,
   operationFields,
+  with7075From6061,
   type CamProfiles,
   type TemplateSource,
   type ToolProfile,
@@ -116,8 +117,8 @@ export default function ProfileEditor({
   }
   function importLibrary(catalog: ToolCatalog) {
     const tools = [...draft.tools],
-      profiles = [...draft.materials];
-    let count = 0;
+      profiles = [...draft.materials],
+      added: string[] = [];
     for (const t of catalog.tools.filter(
       (t) => [4, 5, 6].some((d) => Math.abs(t.diameter - d) < 0.01) && t.type === 'flat end mill',
     )) {
@@ -156,12 +157,12 @@ export default function ProfileEditor({
               : 'disabled',
           });
       }
-      count++;
+      added.push(id);
     }
-    change({ ...draft, tools, materials: profiles });
+    change({ ...draft, tools, materials: with7075From6061(profiles, added, newId) });
     TI(tools[0]?.id || '');
     M(
-      `${count} tool(s) copied. Only explicitly named material presets were imported; missing values stay blank.`,
+      `${added.length} tool(s) copied. Only explicitly named material presets were imported (7075 uses the 6061 values); missing values stay blank.`,
     );
   }
   async function save() {

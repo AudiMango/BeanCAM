@@ -2,12 +2,19 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Part, Placement } from '../lib/model';
 import { createToolpathParser } from '../lib/toolpath-client';
-import { createToolpathScene, stageColors, type ToolpathScene } from '../lib/toolpath-scene';
+import {
+  createToolpathScene,
+  stageColors,
+  type SceneScrews,
+  type ToolpathScene,
+} from '../lib/toolpath-scene';
 import {
   sheetOutputs,
   buildTimeline,
   locate,
   pauseBetween,
+  screwInstallTime,
+  advancePlaybackTime,
   formatDuration,
   type OutputFile,
   type ProgramFile,
@@ -19,6 +26,8 @@ import { rotated } from '../lib/shapes';
 import { stageLabels, type PlateStage } from '../lib/plate-recipe';
 import type { StageView } from '../lib/three-stage';
 import { api, request } from '../lib/api-client';
+import type { JobScrews } from '../lib/screw-workholding';
+import { screwSelected } from '../lib/screw-selection';
 
 type Tool = {
   number: number;
@@ -46,6 +55,7 @@ type Data = {
   rapidRates: RapidRates;
   files: OutputFile[];
   checks?: string[];
+  screws?: JobScrews;
 };
 type Loaded = { key: string; entries: { file: ProgramFile; path: Toolpath }[]; failures: string[] };
 /** Viewer reads use view=1: they still load NC that today's check flags (plain downloads of it are refused). */
@@ -83,7 +93,13 @@ export default function ToolpathViewer({
     [speed, Speed] = useState(10),
     [notice, Notice] = useState('');
   const [hidden, Hidden] = useState<Record<string, boolean>>({}),
-    [display, Display] = useState({ rapids: true, remaining: true, parts: true, stock: true });
+    [display, Display] = useState({
+      rapids: true,
+      remaining: true,
+      parts: true,
+      stock: true,
+      screws: true,
+    });
   const timeRef = useRef(0);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null;
@@ -180,6 +196,46 @@ export default function ToolpathViewer({
     [loaded, loadKey],
   );
   const total = timeline?.total || 0;
+  // Screw holes of this sheet, shown from the screw-installation stop onward.
+  const screws = data?.screws?.status === 'checked' ? data.screws : null;
+  const sheetHoles = useMemo(
+    () => screws?.sheets.find((s) => s.sheet === sheet)?.holes || [],
+    [screws, sheet],
+  );
+  const screwFrom = useMemo(
+    () => (timeline ? screwInstallTime(timeline.programs) : null),
+    [timeline],
+  );
+  const sceneScrews: SceneScrews | null =
+    screws && screwFrom !== null && sheetHoles.length
+      ? {
+          from: screwFrom,
+          headDiameter: screws.settings.headDiameter,
+          headHeight: screws.settings.headHeight,
+          holes: sheetHoles,
+          plans: screws.parts
+            .filter((p) => p.sheet === sheet)
+            .map((p) => ({
+              placement: p.placement,
+              supportRadius: p.plan?.supportRadius,
+            })),
+        }
+      : null;
+  const partName = (placement: string) => {
+    const part = data?.placed.find((p) => p.id === placement)?.part;
+    return data?.parts.find((p) => p.id === part)?.name || 'Part';
+  };
+  /** Jumps to the first move of an NC line in the loaded programs. */
+  function seekLine(file: string, line: number) {
+    const index = timeline?.programs.findIndex((p) => p.file.name === file) ?? -1;
+    if (!timeline || index < 0) return;
+    const p = timeline.programs[index],
+      seg = p.path.lines.indexOf(line - 1);
+    if (seg >= 0) {
+      Playing(false);
+      seek(p.offset + p.path.startTimes[seg]);
+    }
+  }
   // Scene for the selected sheet and program set.
   useEffect(() => {
     const container = host.current;
@@ -192,6 +248,7 @@ export default function ToolpathViewer({
       .map((id) => ({
         meshes: meshes.get(id)!,
         matrices: onSheet.filter((p) => p.part === id).map((p) => p.matrix),
+        placements: onSheet.filter((p) => p.part === id).map((p) => p.id),
       }));
     // Parts removed from the library since generation: extrude their saved outline.
     const extrusions = data.parts
@@ -199,6 +256,9 @@ export default function ToolpathViewer({
       .map((p) => ({
         triangles: p.triangles!,
         t: p.t,
+        placements: data.placed
+          .filter((q) => q.sheet === sheet && q.part === p.id)
+          .map((q) => q.id),
         matrices: data.placed
           .filter((q) => q.sheet === sheet && q.part === p.id)
           .map((q) => {
@@ -231,6 +291,8 @@ export default function ToolpathViewer({
       parts,
       extrusions,
       programs: timeline.programs,
+      tools: data.tools,
+      screws: sceneScrews,
       onPick: (t) => seek(t),
       onLost: () => SceneError('3D graphics were interrupted. Close and reopen the viewer.'),
     });
@@ -248,7 +310,7 @@ export default function ToolpathViewer({
       view.dispose();
       scene.current = null;
     };
-  }, [timeline, sheet, data, library]);
+  }, [timeline, sheet, data, library, sceneScrews?.from]);
   useEffect(() => {
     scene.current?.setOptions(display);
   }, [display]);
@@ -291,7 +353,7 @@ export default function ToolpathViewer({
       frame = 0;
     const tick = (now: number) => {
       const previous = timeRef.current;
-      let next = Math.min(total, previous + ((now - last) / 1000) * speed);
+      let next = advancePlaybackTime(previous, now - last, speed, total);
       last = now;
       const stop = pauseBetween(timeline.markers, previous, next);
       if (stop) {
@@ -689,18 +751,105 @@ export default function ToolpathViewer({
                 ))}
             </ul>
           </section>
+          {data?.screws && (
+            <section aria-labelledby="toolpath-screws">
+              <h3 id="toolpath-screws">Screws</h3>
+              {!screws ? (
+                <p className="notice">
+                  Screw holes not checked.{' '}
+                  {data.screws.status === 'unchecked' ? data.screws.reason : ''}
+                </p>
+              ) : !sheetHoles.length ? (
+                <p>No bored holes on this sheet.</p>
+              ) : (
+                <>
+                  <p className="screw-legend">
+                    <span>
+                      <i className="screw-swatch" /> Selected screws ·{' '}
+                      {sheetHoles.filter(screwSelected).length}
+                    </span>
+                    <span>
+                      <i className="no-go-swatch" aria-hidden="true">
+                        ✕
+                      </i>{' '}
+                      No-go · {sheetHoles.filter((h) => !h.safe).length}
+                    </span>
+                  </p>
+                  {!!sheetHoles.filter((h) => screwSelected(h) && !h.safe).length && (
+                    <p className="notice">
+                      Red screws are selected no-go fallbacks; the collision risk remains.
+                    </p>
+                  )}
+                  {screws.selectionVersion && (
+                    <ul className="toolpath-sections" aria-label="Screw placement by part">
+                      {screws.parts
+                        .filter((p) => p.sheet === sheet)
+                        .map((p) => (
+                          <li key={p.placement}>
+                            {p.name} · {p.plan?.selected ?? 0} screws
+                            {!!p.plan?.issues.length && <small>{p.plan.issues.join(' ')}</small>}
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                  {screwFrom !== null && (
+                    <button
+                      className="text-button"
+                      onClick={() => {
+                        Playing(false);
+                        seek(screwFrom);
+                      }}
+                    >
+                      Go to screw installation
+                    </button>
+                  )}
+                  {sheetHoles.some((h) => !h.safe) && (
+                    <ul className="toolpath-sections no-go-holes" aria-label="No-go holes">
+                      {sheetHoles
+                        .filter((h) => !h.safe)
+                        .map((h, i) => (
+                          <li key={i}>
+                            <button
+                              disabled={!h.conflict}
+                              onClick={() =>
+                                h.conflict && seekLine(h.conflict.file, h.conflict.line)
+                              }
+                            >
+                              <i className="no-go-swatch" aria-hidden="true">
+                                ✕
+                              </i>
+                              {screwSelected(h) ? 'Selected no-go' : 'No-go'}:{' '}
+                              {partName(h.placement)} · X {length(h.x)} · Y {length(h.y)}
+                              <small>
+                                {h.counterbored
+                                  ? 'Counterbore · do not install a screw'
+                                  : h.conflict
+                                    ? `${h.conflict.rapid ? 'Rapid' : stageName(h.conflict.stage)} · line ${h.conflict.line}`
+                                    : 'Not checked'}
+                              </small>
+                            </button>
+                          </li>
+                        ))}
+                    </ul>
+                  )}
+                </>
+              )}
+            </section>
+          )}
           <section>
             <h3>Show</h3>
-            {(['rapids', 'parts'] as const).map((k) => (
-              <label key={k} className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={display[k]}
-                  onChange={(e) => Display({ ...display, [k]: e.target.checked })}
-                />
-                {{ rapids: 'Rapid moves', parts: 'Parts' }[k]}
-              </label>
-            ))}
+            {(['rapids', 'parts', 'screws'] as const)
+              .filter((k) => k !== 'screws' || sceneScrews)
+              .map((k) => (
+                <label key={k} className="checkbox-label">
+                  <input
+                    type="checkbox"
+                    checked={display[k]}
+                    onChange={(e) => Display({ ...display, [k]: e.target.checked })}
+                  />
+                  {{ rapids: 'Rapid moves', parts: 'Parts', screws: 'Screws' }[k]}
+                </label>
+              ))}
           </section>
           {stockWarnings.length > 0 && (
             <section>

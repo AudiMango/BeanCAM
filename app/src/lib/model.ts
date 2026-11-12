@@ -9,6 +9,7 @@ export type Placement = {
   sheet: number;
 };
 export type CutterStrategy = 'minimise-tool-changes' | 'maximum-diameter';
+export const DEFAULT_CUTTER_STRATEGY: CutterStrategy = 'maximum-diameter';
 export type Stock = {
   w: number;
   h: number;

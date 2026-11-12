@@ -8,9 +8,12 @@ sys.dont_write_bytecode=True
 adsk=ModuleType('adsk');adsk.core=ModuleType('adsk.core');adsk.fusion=ModuleType('adsk.fusion')
 sys.modules.update({'adsk':adsk,'adsk.core':adsk.core,'adsk.fusion':adsk.fusion})
 adsk.core.Cylinder=S(cast=lambda g:g if getattr(g,'isCylinder',False) else None)
+adsk.core.Plane=S(cast=lambda g:g if getattr(g,'isPlane',False) else None)
 adsk.core.Point3D=S(create=lambda x,y,z:S(x=x,y=y,z=z))
 adsk.fusion.PointContainment=S(PointOutsidePointContainment=0)
-spec=importlib.util.spec_from_file_location('bore_recognition',Path(__file__).resolve().parents[1]/'fusion/BeanCAM/bore_recognition.py')
+root=Path(__file__).resolve().parents[1]/'fusion/BeanCAM'
+package=ModuleType('bore_test');package.__path__=[str(root)];sys.modules['bore_test']=package
+spec=importlib.util.spec_from_file_location('bore_test.bore_recognition',root/'bore_recognition.py')
 mod=importlib.util.module_from_spec(spec);spec.loader.exec_module(mod)
 
 class Collection:
@@ -21,13 +24,19 @@ def body(diameters,lo=0,hi=.6,coverage=1,inside=False,axis=(0,0,1),split=1):
     faces=[]
     for index,d in enumerate(diameters):
         for segment in range(split):
-            faces.append(S(tempId=len(faces)+1,geometry=S(isCylinder=True,radius=d/20,origin=S(x=index*2,y=0,z=0),axis=S(x=axis[0],y=axis[1],z=axis[2])),boundingBox=S(minPoint=S(z=lo),maxPoint=S(z=hi)),area=2*math.pi*d/20*(hi-lo)*coverage/split))
+            faces.append(S(tempId=len(faces)+1,assemblyContext=None,body=S(name='plate'),geometry=S(isCylinder=True,radius=d/20,origin=S(x=index*2,y=0,z=0),axis=S(x=axis[0],y=axis[1],z=axis[2])),boundingBox=S(minPoint=S(z=lo),maxPoint=S(z=hi)),area=2*math.pi*d/20*(hi-lo)*coverage/split))
     return S(faces=Collection(faces),boundingBox=S(minPoint=S(z=0),maxPoint=S(z=.6)),pointContainment=lambda p:1 if inside else 0)
 
 stock={'t':6}
+# Tap-size .159 inch is still a Bore, without rounding it down to the 4 mm tool.
+tap=mod.recognize_bores([body([.159*25.4])],stock)
+assert len(tap['holes'])==1 and math.isclose(tap['holes'][0]['diameter'],4.0386)
 r=mod.recognize_bores([body([4.2,5,7.5,7.5002,10])],stock)
 assert [round(x['diameter'],4) for x in r['holes']]==[4.2,5,7.5]
 assert len(r['larger'])==2
+# Centres are reported in work mm with the source body, so the server can place screws.
+assert [(x['x'],x['y'],x['model']) for x in r['holes']]==[(0,0,0),(20,0,0),(40,0,0)]
+assert [x['model'] for x in mod.recognize_bores([body([5]),body([5])],stock)['holes']]==[0,1]
 assert len(mod.recognize_bores([body([5],split=2)],stock)['holes'])==1
 assert len(mod.recognize_bores([body([5]),body([5])],stock)['holes'])==2
 for unsupported in (body([5],coverage=.5),body([5],inside=True),body([5],axis=(1,0,0))):
@@ -39,6 +48,7 @@ for d in (3,4):
 for fixture in (body([5.004],lo=.2),body([5.105],lo=.3068,hi=.6),body([5],hi=.4)):
     result=mod.recognize_bores([fixture],stock)
     assert result['holes'][0]['depth']==6
+    assert not result['holes'][0].get('counterbored'), 'A shortened countersink throat alone is not a CNC counterbore'
 try:mod.recognize_bores([body([5])],{'t':6.35})
 except RuntimeError:pass
 else:raise AssertionError('Body/stock mismatch accepted')
@@ -61,3 +71,29 @@ for op,_ in (operation(.5),operation(flute=.4)):
     except RuntimeError:pass
     else:raise AssertionError('Wrong/short cutter accepted')
 print('PASS: through Bore recognition, 7.5 mm inclusive cutoff, 4 mm cutter/reach checks, split cylinders, bosses/corners/tilted exclusion, small-hole rejection, explicit through-stock depth for shorter cylinders and explicit face assignment. No live Fusion kernel was exercised.')
+
+op,params=operation(.5)
+selected=mod.assign_bores(op,[body([5.5,7.5])],stock,(4,5))
+assert len(selected['holes'])==2 and len(params['circularFaces'].value.value)==2
+for size in (4.2,5):
+    try:mod.assign_bores(op,[body([size])],stock,(4,5))
+    except mod.BoreToolFitRejected:pass
+    else:raise AssertionError('5 mm cannot bore a hole at or below its diameter')
+op,_=operation(.4)
+assert len(mod.assign_bores(op,[body([4.2,5.5])],stock,(4,5))['holes'])==2
+print('PASS: single-tool polycarbonate may use 5 mm only above its diameter; 4 mm remains the verified fallback and historical jobs still require 4 mm.')
+
+# Even a Bore-size upper counterbore must never be bored through the plate.
+for outer_diameter in (7,10,31.75):
+    stepped=body([5.105],hi=.3)
+    upper=body([outer_diameter],lo=.3).faces.item(0);upper.tempId=2
+    floor=S(geometry=S(isPlane=True,normal=S(z=1)),isParamReversed=False,
+            boundingBox=S(minPoint=S(z=.3),maxPoint=S(z=.3)))
+    floor.loops=Collection([S(isOuter=True,edges=Collection([S(faces=Collection([floor,upper]))])),
+                            S(isOuter=False,edges=Collection([S(faces=Collection([floor,stepped.faces.item(0)]))]))])
+    stepped.faces=Collection([*stepped.faces.values,upper,floor])
+    result=mod.recognize_bores([stepped],stock)
+    assert len(result['faces'])==len(result['holes'])==1
+    assert result['holes'][0]['diameter']==5.105 and result['holes'][0]['counterbored']
+    assert not result['larger']
+print('PASS: stepped upper diameters are never through-bored; recessed throats carry an unconditional counterbore workholding exclusion.')

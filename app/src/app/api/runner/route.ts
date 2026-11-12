@@ -4,17 +4,11 @@ import { validateArtifacts } from '../../../lib/job-artifacts';
 import { db, partMeshes } from '../../../lib/store';
 import { hostDenied } from '../../../lib/host-check';
 import { limitedJson, MB } from '../../../lib/request-limit';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { computeJobScrews, storeJobScrews } from '../../../lib/screw-workholding';
+import { AccessError, runnerWorkspace } from '../../../lib/workspace';
+import { createHash } from 'node:crypto';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
-function auth(req: Request) {
-  const key = process.env.BEANCAM_RUNNER_KEY;
-  if (!key) throw Error('Set BEANCAM_RUNNER_KEY on the server');
-  const actual = req.headers.get('authorization') || '';
-  const a = Buffer.from(actual),
-    b = Buffer.from('Bearer ' + key);
-  if (a.length !== b.length || !timingSafeEqual(a, b)) throw Error('Invalid runner credential');
-}
 /** Only a busy or locked database (SQLite result codes 5 and 6) is worth retrying; other database errors are server faults. */
 const errorStatus = (e: { code?: string; errcode?: number }) =>
   e.code !== 'ERR_SQLITE_ERROR' ? 400 : [5, 6].includes((e.errcode || 0) & 255) ? 503 : 500;
@@ -24,13 +18,22 @@ const capabilities = [
   'feature-fit-v1',
   'plate-recognition-v1',
   'same-tool-pauses-v1',
+  '4mm-quarter-helix-v1',
 ];
 export async function POST(req: Request) {
   const denied = hostDenied(req);
   if (denied) return denied;
-  const d = db();
+  let workspace: string;
   try {
-    auth(req);
+    workspace = runnerWorkspace(req);
+  } catch (e) {
+    return Response.json(
+      { error: (e as Error).message },
+      { status: e instanceof AccessError ? e.status : 400 },
+    );
+  }
+  const d = db(workspace);
+  try {
     const b = await limitedJson(req, 1024 * MB);
     const now = Date.now();
     if (typeof b.runner !== 'string' || !b.runner.length || b.runner.length > 100)
@@ -62,7 +65,7 @@ export async function POST(req: Request) {
           Array.isArray(b.capabilities) && b.capabilities.includes(c) ? 1 : 0,
         );
         const fits = d.prepare(
-          "SELECT * FROM jobs WHERE rowid=? AND (?=1 OR json_extract(snapshot,'$.camProfile') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.output.split') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.featureFit') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.geometrySelection') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.output.combined') IS NULL)",
+          "SELECT * FROM jobs WHERE rowid=? AND (?=1 OR json_extract(snapshot,'$.camProfile') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.output.split') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.featureFit') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.geometrySelection') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.output.combined') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.entryFallback') IS NULL)",
         );
         // A lost claim response: the same runner asks again before reporting anything for its job, so send that job again (new token) instead of spending an attempt.
         let job: any;
@@ -149,6 +152,8 @@ export async function POST(req: Request) {
       });
       const snapshot = JSON.parse(job.snapshot);
       validateArtifacts(snapshot, b.files, () => partMeshes(d, snapshot));
+      // Screw holes never fail a job; a part without a safe hole holds it for a decision.
+      const screws = computeJobScrews(d, snapshot, files);
       d.exec('BEGIN IMMEDIATE');
       try {
         for (const f of files)
@@ -170,6 +175,7 @@ export async function POST(req: Request) {
           throw Error('Lease expired or job cancelled');
         d.prepare('DELETE FROM settings WHERE key=?').run('job-progress:' + job.id);
         d.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run('job-checks:' + job.id, '[]');
+        storeJobScrews(d, job.id, screws);
         d.exec('COMMIT');
       } catch (e) {
         d.exec('ROLLBACK');

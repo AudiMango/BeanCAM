@@ -1,16 +1,18 @@
 """BeanCAM Fusion runner. API work executes on Fusion's custom event thread.
-No automatic installation. Configure config.json beside this add-in first.
+Configure config.json beside this add-in first; the add-in then starts with Fusion.
 """
 import adsk.core, adsk.fusion, adsk.cam
 from .placement import placement_matrix, compose_placement, placed_bounds, validate_bounds
 from .profiles import patch_template
-from .output import group_outputs, stage_for, operation_name
+from .output import group_outputs, stage_for, operation_name, screw_holes
 from .combined import combined_program, prepare_post, MODE as COMBINED_MODE
 from .feature_adapter import expand_recipe
-from .bore_recognition import assign_bores
-import base64, contextlib, http.client, json, os, shutil, socket, threading, time, urllib.request, urllib.error, traceback, tempfile, math, uuid
+from .bore_recognition import assign_bores, recognize_bores, BoreToolFitRejected
+from .feature_fit import GeometryReview, OffsetFailure, CutterFitRejected
+import base64, contextlib, copy, http.client, json, os, shutil, socket, threading, time, urllib.request, urllib.error, traceback, tempfile, math, uuid
 APP = None
 EVENT = 'beanCAM_generation_v1'
+SINGLE_TOOL_MODE = 'polycarbonate-5-or-4-v1'
 HANDLERS = []
 EVENTS = []
 STOP = threading.Event()
@@ -30,6 +32,10 @@ def manifest_version():
     except Exception:return 'unknown'
 # Read at import: Fusion keeps this module across Stop/Run, so the log names the code actually loaded.
 VERSION = manifest_version()
+
+def default_runner():
+    """This computer's name, so each Fusion computer is its own runner without editing config.json."""
+    return socket.gethostname().strip()[:100] or 'fusion-runner'
 
 class TransientError(RuntimeError):
     """A failure worth an automatic retry (server/network trouble, Fusion busy)."""
@@ -70,7 +76,7 @@ def trace(message):
         pass  # A diagnostic write must not prevent processing.
 
 def request(action, **data):
-    payload = dict(action=action, runner=CONFIG['runner'], connectionOnly=bool(CONFIG.get('connectionOnly',False)), capabilities=['cam-profiles-v1','operation-tool-output-v1','feature-fit-v1','plate-recognition-v1','same-tool-pauses-v1'], **data)
+    payload = dict(action=action, runner=CONFIG['runner'], connectionOnly=bool(CONFIG.get('connectionOnly',False)), capabilities=['cam-profiles-v1','operation-tool-output-v1','feature-fit-v1','plate-recognition-v1','same-tool-pauses-v1','4mm-quarter-helix-v1'], **data)
     req = urllib.request.Request(CONFIG['url'].rstrip('/')+'/api/runner', json.dumps(payload).encode(), {'Content-Type':'application/json','Authorization':'Bearer '+CONFIG['key']})
     try:
         with urllib.request.urlopen(req,timeout=COMPLETE_TIMEOUT if action=='complete' else REQUEST_TIMEOUT) as response:
@@ -202,6 +208,40 @@ def temp_folder():
     finally:shutil.rmtree(folder,ignore_errors=True)
 
 def generate(job, documents):
+    profile=job.get('snapshot',{}).get('camProfile') or {}
+    if profile.get('singleTool')!=SINGLE_TOOL_MODE:return generate_attempt(job,documents)
+    if profile.get('material')!='polycarbonate' or profile.get('geometrySelection')!='plate-brep-v1':
+        raise GeometryReview('Invalid single-tool material/geometry policy')
+    operations=profile['operations']
+    choices=[c['tool']['diameter'] for c in operations[0]['candidates']] if operations else []
+    if choices not in ([5,4],[4]) or any([c['tool']['diameter'] for c in op['candidates']]!=choices for op in operations):
+        raise GeometryReview('Polycarbonate requires the same approved 5/4 candidates in every stage')
+    for diameter in choices:
+        if STOP.is_set():raise InterruptedError('Runner stopped during cutter selection')
+        selected=copy.deepcopy(profile)
+        for op in selected['operations']:
+            candidate=next(c for c in op['candidates'] if c['tool']['diameter']==diameter)
+            op.update(candidate);op['candidates']=[candidate]
+        numbers={op['tool']['number'] for op in selected['operations']}
+        if len(numbers)!=1:raise GeometryReview('Single-tool stages must use the same tool number')
+        selected['selectedTool']=next(iter(numbers))
+        attempt={**job,'snapshot':{**job['snapshot'],'camProfile':selected}}
+        owned_start=len(documents)
+        try:return generate_attempt(attempt,documents)
+        except (CutterFitRejected,OffsetFailure,BoreToolFitRejected) as error:
+            if diameter==choices[-1]:raise
+            # All completed sheets still belong to this unuploaded attempt.
+            # The temporary folder/output is discarded by generate_attempt.
+            if not CONFIG.get('keepFailedDocuments',False):
+                for doc in reversed(documents[owned_start:]):
+                    if doc.isValid and doc.close(False) is False:
+                        raise RuntimeError('Cannot close the rejected single-tool attempt') from error
+                    documents.remove(doc)
+            message='5 mm cannot be verified for the entire polycarbonate run; retrying every sheet with 4 mm. '+str(error)
+            trace(message)
+            best_effort('progress',job,stage=message[:350],progress=dict(phase='recognition'))
+
+def generate_attempt(job, documents):
     snapshot=job['snapshot']
     best_effort('progress',job,stage='Preparing files for Fusion',progress=dict(phase='preparing'))
     with temp_folder() as folder:
@@ -276,9 +316,14 @@ def generate(job, documents):
             adsk.doEvents()
             validate_stock_coordinates(setup,stock,stock_body)
             profile=snapshot.get('camProfile');feature_records=[];skipped=[]
+            if profile and profile.get('singleTool')==SINGLE_TOOL_MODE:
+                bore_spec=next(op for op in profile['operations'] if op['stage']=='bores')
+                # Check small bores before spending time on every pocket.
+                recognize_bores(models,stock,bore_spec['tool']['diameter'])
             if profile and profile.get('featureFit')=='fusion-planar-offset-v1':
                 update('Recognizing pockets and checking cutter fit','recognition')
-                profile,feature_records,skipped=expand_recipe(setup,cam,folder,base_template,profile,stock,lambda message:update(message,'recognition'),models=models,root=root)
+                profile,feature_records,skipped=expand_recipe(setup,cam,folder,base_template,profile,stock,lambda message:update(message,'recognition'),models=models,root=root,
+                    generate_pocket=lambda operation:wait_for_toolpaths(cam.generateToolpath(operation),update))
             else:
                 update('Applying operation template','recognition')
                 if profile:
@@ -287,9 +332,18 @@ def generate(job, documents):
                 template=adsk.cam.CreateFromCAMTemplateInput.create();template.camTemplate=adsk.cam.CAMTemplate.createFromFile(assets['template']);setup.createFromCAMTemplate2(template)
             bores=[op for op in cam.allOperations if op.strategy=='bore']
             if len(bores)>1:raise RuntimeError('Automatic Bore recognition currently requires one Bore source operation per sheet')
+            holes=None
             if bores:
                 update('Recognizing bores up to 7.5 mm','recognition')
-                recognition=assign_bores(bores[0],models,stock)
+                single=profile and profile.get('singleTool')==SINGLE_TOOL_MODE
+                recognition=assign_bores(bores[0],models,stock,(4,5) if single else (4,))
+                if single:
+                    bore_spec=next(op for op in profile['operations'] if op['stage']=='bores')
+                    record=next(r for r in feature_records if r['id']==bore_spec['id'])
+                    record['fit']['smallestDiameter']=min(h['diameter'] for h in recognition['holes'])
+                # models follow root.occurrences, which were created in placement order.
+                if root.occurrences.count!=len(placements):raise RuntimeError('Unexpected extra components in the sheet')
+                holes=screw_holes(recognition['holes'],placements)
                 APP.log('BeanCAM: selected '+str(len(recognition['holes']))+' through bores; '+str(len(recognition['larger']))+' larger circular features need Adaptive and finishing')
             best_effort('heartbeat',job)
             update('Starting toolpath generation','toolpaths')
@@ -322,6 +376,8 @@ def generate(job, documents):
                 manifest=group_outputs(sheet,entries,bool(profile.get('recipe')))
                 if profile.get('featureFit'):
                     manifest.update(schema=2,features=feature_records,skipped=skipped)
+                if profile.get('singleTool')==SINGLE_TOOL_MODE:manifest['singleTool']=profile['selectedTool']
+                if holes is not None:manifest['screwHoles']=holes
                 filenames=[f3d]
                 for group in manifest['groups']:
                     update('Posting '+group['file'],'exporting')
@@ -431,8 +487,14 @@ def run(context):
     global APP,CONFIG,EVENT,STOP
     APP=adsk.core.Application.get()
     try:
-        with open(os.path.join(os.path.dirname(__file__),'config.json'),encoding='utf-8-sig') as f:CONFIG=json.load(f)
+        path=os.path.join(os.path.dirname(__file__),'config.json')
+        if not os.path.exists(path):
+            trace('No config.json beside the add-in')
+            APP.userInterface.messageBox('BeanCAM needs config.json beside BeanCAM.py. Make it with Configure-BeanCAM.html, then Run the add-in again.')
+            return
+        with open(path,encoding='utf-8-sig') as f:CONFIG=json.load(f)
         if not CONFIG.get('key'):raise RuntimeError('Set the runner key in config.json')
+        CONFIG['runner']=str(CONFIG.get('runner') or '').strip()[:100] or default_runner()
         trace('Runner starting (version '+VERSION+') from '+os.path.dirname(__file__))
         EVENT='beanCAM_generation_'+uuid.uuid4().hex
         STOP=threading.Event();event=APP.registerCustomEvent(EVENT)

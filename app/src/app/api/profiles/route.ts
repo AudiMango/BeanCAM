@@ -1,5 +1,6 @@
 import { db, guard } from '../../../lib/store';
 import { hostDenied } from '../../../lib/host-check';
+import { requestWorkspace } from '../../../lib/workspace';
 import { limitedText, MB } from '../../../lib/request-limit';
 import { readProfiles, templateSources } from '../../../lib/profile-store';
 import { validateProfiles } from '../../../lib/cam-profiles';
@@ -8,7 +9,7 @@ export const dynamic = 'force-dynamic';
 export async function GET(req: Request) {
   const denied = hostDenied(req);
   if (denied) return denied;
-  const d = db();
+  const d = db(requestWorkspace(req));
   try {
     return Response.json({ profiles: readProfiles(d), sources: templateSources(d) });
   } finally {
@@ -18,7 +19,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const denied = hostDenied(req);
   if (denied) return denied;
-  const d = db();
+  const d = db(requestWorkspace(req));
   let transaction = false;
   try {
     guard(req);

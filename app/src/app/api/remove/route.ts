@@ -1,13 +1,14 @@
 import { timingSafeEqual } from 'node:crypto';
 import { db, guard } from '../../../lib/store';
 import { hostDenied } from '../../../lib/host-check';
+import { requestWorkspace } from '../../../lib/workspace';
 import { limitedJson } from '../../../lib/request-limit';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export async function POST(req: Request) {
   const denied = hostDenied(req);
   if (denied) return denied;
-  const d = db();
+  const d = db(requestWorkspace(req));
   let transaction = false;
   try {
     guard(req);
@@ -46,8 +47,8 @@ export async function POST(req: Request) {
       if (['queued', 'running'].includes(String(row.status)))
         return Response.json({ error: 'Cancel the job before removing it.' }, { status: 409 });
       d.prepare('DELETE FROM artifacts WHERE job=?').run(b.id);
-      d.prepare('DELETE FROM settings WHERE key IN (?,?,?,?)').run(
-        ...['progress', 'attempts', 'summary', 'checks'].map((k) => `job-${k}:${b.id}`),
+      d.prepare('DELETE FROM settings WHERE key IN (?,?,?,?,?)').run(
+        ...['progress', 'attempts', 'summary', 'checks', 'screws'].map((k) => `job-${k}:${b.id}`),
       );
     }
     if (b.kind === 'part') {

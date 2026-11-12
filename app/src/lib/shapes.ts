@@ -9,7 +9,11 @@ export function effectiveGap(s: Stock) {
     0,
     ...(s.operations || [])
       .filter((o) => o.external)
-      .map((o) => o.diameter + 2 * (o.radialAllowance + o.leadReach)),
+      // Sequential outside cuts may share their cleared swaths. Keep one-third
+      // diameter beyond the cutter, or the larger configured lead/stock envelope.
+      .map((o) =>
+        Math.max((4 * o.diameter) / 3, o.diameter + 2 * (o.radialAllowance + o.leadReach)),
+      ),
   );
   return Math.max(s.gap, swept + (s.minimumWeb || 0));
 }

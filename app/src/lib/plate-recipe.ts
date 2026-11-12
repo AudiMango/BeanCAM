@@ -1,4 +1,4 @@
-import type { CutterStrategy } from './model';
+import { DEFAULT_CUTTER_STRATEGY, type CutterStrategy } from './model';
 export const plateStages = [
   'bores',
   'pocket-roughing',
@@ -33,13 +33,21 @@ export const plateRecipe = {
     installScrewsAfter: 'bores',
   },
   output: { split: 'operation-and-tool', outsideContoursLast: true },
-  tools: { aluminum: { bores: [4], other: [6, 5] }, polycarbonate: { bores: [4], other: [4] } },
+  tools: {
+    aluminum: { bores: [4], pockets: [6, 5, 4], other: [6, 5] },
+    polycarbonate: { bores: [5, 4], other: [5, 4], singleTool: true },
+  },
 } as const;
 export function preferredDiameters(
   material: string,
   stage: PlateStage,
-  strategy: CutterStrategy = 'maximum-diameter',
+  strategy: CutterStrategy = DEFAULT_CUTTER_STRATEGY,
 ): number[] {
   if (strategy === 'minimise-tool-changes') return [4];
-  return material === 'polycarbonate' ? [4] : stage === 'bores' ? [4] : [6, 5];
+  if (material === 'polycarbonate') return [5, 4];
+  return stage === 'bores'
+    ? [4]
+    : stage === 'pocket-roughing' || stage === 'pocket-finishing'
+      ? [6, 5, 4]
+      : [6, 5];
 }

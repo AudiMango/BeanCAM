@@ -29,7 +29,7 @@ d=db();d.prepare('UPDATE parts SET name=? WHERE id=?').run('renamed.step','part'
 assert.equal((await (await get()).json()).jobs.find(j=>j.id===id).parts[0].name,'test.step');assert.equal((await (await ws()).json()).setups[0].parts[0].name,'test.step');
 // Jobs stored before summaries existed get one from their snapshot, once.
 d=db();assert(d.prepare('SELECT value FROM settings WHERE key=?').get('job-summary:'+secondId),'generate stores the queue summary');d.prepare('DELETE FROM settings WHERE key=?').run('job-summary:'+secondId);d.close();assert.deepEqual((await (await get()).json()).jobs.find(j=>j.id===secondId).parts,[{id:'part',name:'test.step',quantity:2}]);d=db();assert.deepEqual(JSON.parse(d.prepare('SELECT value FROM settings WHERE key=?').get('job-summary:'+secondId).value),{parts:[{id:'part',name:'test.step',quantity:2}],retryOf:null});d.close();
-assert.equal((await post(runner,{runner:'test',action:'claim'})).status,400);
+assert.equal((await post(runner,{runner:'test',action:'claim'})).status,401);
 let claim=await (await post(runner,{runner:'test',action:'claim'},true)).json();assert.equal(claim.job.id,id);assert.deepEqual(claim.job.snapshot.placed,setup.placed);
 // A lost claim response: the same runner asks again before reporting anything and gets the same job with a new token.
 const lost=claim.job.token;assert.equal((await (await post(runner,{runner:'other',action:'claim'},true)).json()).job.id,secondId,'another runner never gets it');d=db();d.prepare("UPDATE jobs SET status='queued',token=NULL,lease=0 WHERE id=?").run(secondId);d.prepare('DELETE FROM settings WHERE key=?').run('job-progress:'+secondId);d.close();

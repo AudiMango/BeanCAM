@@ -8,6 +8,7 @@ import uuid
 import xml.etree.ElementTree as ET
 
 NS = 'http://www.hsmworks.com/namespace/hsmworks/document/template'
+CONTOUR_RETRACT='0.5 in'
 def q(name): return '{'+NS+'}'+name
 def fmt(value): return format(value, '.12g')
 
@@ -69,6 +70,37 @@ def patch_template(path, frozen):
         for name in ('maximumStepdown', 'maximumRoughingStepdown'):
             setparam(name, fmt(profile['stepdown'])+' mm')
         setparam('doMultipleDepths','true')
+        if frozen.get('recipe') and spec.get('stage')=='outside-contours':
+            # Z-level spacing and ramp descent per revolution are separate.
+            # Intersect the source ramp bound with the selected depth. Fusion's
+            # Math.min uses semicolons; retain tighter custom expressions intact.
+            # Older/custom sources may omit this optional ramp parameter.
+            limit=spec['overrides'].get('maximumStepdown',profile['stepdown'])
+            ramp_limit=params.get('maximumRampZStepdown')
+            if ramp_limit is not None:
+                existing=ramp_limit.get('expression')
+                if not existing: raise ValueError('Base template has an empty ramp depth limit')
+                setparam('maximumRampZStepdown','Math.min(('+existing+'); '+fmt(limit)+' mm)')
+        # Author-approved BEAN strategy: 4 mm keeps its protective depth passes;
+        # 5/6 mm Adaptive enters helically, then clears at full feature depth.
+        # A person's explicit pocket stepdown still takes precedence.
+        if (frozen.get('recipe') and spec.get('stage')=='pocket-roughing'
+                and spec['strategy']=='adaptive2d'
+                and any(abs(tool['diameter']-d)<.01 for d in (5,6))):
+            setparam('doMultipleDepths','true' if 'maximumStepdown' in spec['overrides'] else 'false',True)
+            setparam('rampType',"'helix'",True)
+            # Fusion measures the tool-center circle: .8D sweeps a 1.8D
+            # opening with center overlap; 1.8D would leave an uncut .8D core.
+            setparam('helicalRampDiameter','tool_diameter * 0.8',True)
+        if frozen.get('recipe') and spec.get('stage') in ('pocket-finishing','outside-contours'):
+            # These run after the workholding screws are installed: retract above the heads
+            # (team direction 2026-11-05) and fully retract between passes. Clearance height
+            # stays relative to this retract height in the base template.
+            setparam('retractHeight_mode',"'from stock top'",True)
+            setparam('retractHeight_offset',CONTOUR_RETRACT,True)
+            if 'retractionPolicy' in params:setparam('retractionPolicy',"'full'")
+            else:
+                params['retractionPolicy']=ET.SubElement(op,q('parameter'),{'expression':"'full'",'name':'retractionPolicy'})
         if frozen.get('recipe'):
             setparam('group_tabs','false')
             setparam('useTabs','false')

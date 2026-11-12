@@ -26,3 +26,15 @@ def group_outputs(sheet, entries, screws=False):
         'Stop after the last bore file. Install wood screws through part holes into the wasteboard.',
         'Run remaining numbered files in sequence. Outside contours are last.',
     ] if screws else ['Run the numbered operation/tool files in sequence.'])
+
+def screw_holes(holes,placements):
+    """Bored holes as screw candidates: centre (work mm), diameter and placed part."""
+    result=[]
+    for hole in holes:
+        index=hole['model']
+        if not isinstance(index,int) or not 0<=index<len(placements):
+            raise RuntimeError('Bored hole does not belong to a placed part')
+        result.append(dict(placement=placements[index]['id'],x=round(hole['x'],4),
+                           y=round(hole['y'],4),diameter=round(hole['diameter'],4),
+                           **({'counterbored':True} if hole.get('counterbored') else {})))
+    return result

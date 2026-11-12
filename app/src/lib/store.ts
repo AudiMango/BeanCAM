@@ -1,10 +1,11 @@
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
+import { LOCAL_WORKSPACE, workspaceFolder } from './workspace';
 import { setupParts, type IncludedPart } from './setup-parts';
 import { hostAllowed, requestHost, HOST_MESSAGE } from './host-check';
-export function db() {
-  const folder = process.env.BEANCAM_DATA_DIR || path.join(process.cwd(), 'data');
+export function db(workspace = LOCAL_WORKSPACE) {
+  const folder = workspaceFolder(workspace);
   mkdirSync(folder, { recursive: true });
   const d = new DatabaseSync(path.join(folder, 'beancam.sqlite'));
   d.exec(`PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL;
@@ -19,6 +20,12 @@ CREATE TABLE IF NOT EXISTS runners(id TEXT PRIMARY KEY,seen INTEGER);
 CREATE INDEX IF NOT EXISTS jobs_queue ON jobs(created,status,stage,lease,error);`);
   return d;
 }
+export const setting = (d: DatabaseSync, key: string) =>
+  (d.prepare('SELECT value FROM settings WHERE key=?').get(key) as { value: string } | undefined)
+    ?.value;
+export const putSetting = (d: DatabaseSync, key: string, value: string) => {
+  d.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(key, value);
+};
 export function parts(d: DatabaseSync) {
   return d
     .prepare('SELECT id,name,mesh FROM parts')

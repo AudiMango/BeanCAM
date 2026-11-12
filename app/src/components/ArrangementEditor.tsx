@@ -104,8 +104,15 @@ export default function ArrangementEditor({
     onNesting?.(true);
     setMessage('Arranging parts…');
     try {
-      const request = { parts: parts.map((p) => ({ id: p.id, shape: geo[p.id] })), qty, stock };
-      const running = startNesting(request);
+      const request = {
+        parts: parts.map((p) => ({ id: p.id, shape: geo[p.id] })),
+        qty,
+        stock,
+        initial: placed,
+      };
+      const running = startNesting(request, (result) =>
+        setMessage(`Improving arrangement… ${result.search.iterations} layouts tried.`),
+      );
       task.current = running;
       const result = await running.promise;
       nested?.(result.placed, request.qty, request.stock);
@@ -481,7 +488,7 @@ export default function ArrangementEditor({
           </div>
         </div>
       </fieldset>
-      {nesting && <button onClick={() => task.current?.cancel()}>Stop arranging</button>}
+      {nesting && <button onClick={() => task.current?.stop()}>Stop arranging</button>}
     </div>
   );
 }

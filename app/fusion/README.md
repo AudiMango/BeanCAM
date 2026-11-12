@@ -1,134 +1,144 @@
-# Fusion desktop runner
+# BeanCAM Fusion runner
 
-Maintained add-in source: `BeanCAM/`. Manifest version 0.5.0 supports macOS/Windows.
-Actual installed desktop source may live in a different directory; updating this
-folder alone does not reload that installed add-in.
+The Autodesk Fusion add-in for **BeanCAM by Team 1833**. It asks your BeanCAM server
+for the next queued job, opens the job's STEP files in Fusion with the CAM template
+and post processor you uploaded in BeanCAM, generates toolpaths and sends back one
+editable F3D archive, the NC files and a run-order file per sheet. BeanCAM checks
+that output before offering it for download.
 
-Read [current status](../../PROJECT-STATUS.md), [operations](../../docs/OPERATIONS.md),
-[architecture](../../docs/ARCHITECTURE.md) and [runner protocol](../../docs/API-AND-DATA.md#runner-protocol).
-Real Part 48 CAM generation/posting has succeeded. Earlier statements that outside
-selection and all native toolpaths were still pending are superseded.
+Add-in source: `BeanCAM/` (manifest version 0.8.0, Windows and macOS). It runs on
+Fusion's bundled Python; the Fusion computer needs no Node or separate Python.
 
-## Setup
+**Check every program before cutting.** Generated toolpaths are not proof of a safe
+setup: confirm stock, work origin, tools, feeds, depths and workholding in Fusion
+and on your machine. See [Verification status](#verification-status).
 
-1. Prepare the web app and matching server key. From `app/`, `npm run setup:runner`
-   preserves existing keys and creates ignored source config if absent; if an
-   existing config key disagrees it stops without changing either file. It does not
-   install or update an already installed runner's config. The config it creates
-   has no `connectionOnly`, so that runner processes queued jobs as soon as it runs.
-2. Copy/review private `config.json` beside the installed `BeanCAM.py`. `url` is the
-   web server base URL; `key` matches `BEANCAM_RUNNER_KEY`; `runner` is its ID.
-   To test availability first without processing pending work, add
-   `"connectionOnly": true` before running the add-in.
-3. In Fusion: Utilities → Scripts and Add-ins → Add-ins, add the folder containing
-   `BeanCAM.py` and `BeanCAM.manifest`, then Run. Fusion must stay open. Review the
-   queue before removing connection-only (or setting it to false); Stop and Run the
-   add-in to reread `config.json`.
-4. Upload/select reviewed template/post and mapped app profiles in web Settings.
-   Tools/material fields must be complete for enabled recipe stages.
+## Install
 
-On a remote runner, `url` must reach the web host; `127.0.0.1` means the runner's
-own machine. On the current Mac desktop both app/Fusion run together, so the
-installed runner uses `http://127.0.0.1:3002`. Cross-machine setup is documented in
-[Windows setup](WINDOWS-SETUP.md); the protocol is the same on macOS.
-Never copy real keys into docs, source control or the browser UI.
+Step-by-step instructions, including a Fusion computer separate from the BeanCAM
+computer, are in [WINDOWS-SETUP.md](WINDOWS-SETUP.md) (it applies to macOS too).
+In short:
 
-## Behavior to preserve
+1. On the BeanCAM computer, from `app/`: `npm run setup:runner`. It creates a
+   private runner key in `.env.local` and, if absent, `fusion/BeanCAM/config.json`
+   for Fusion on the same computer (`http://127.0.0.1:3002`). Existing keys are
+   kept; if an existing config holds a different key it stops without changing
+   either file. Restart BeanCAM afterwards.
+2. `config.json` sits beside `BeanCAM.py`:
 
-The runner polls every five seconds and advertises profile, split-output,
-feature-fit, plate-recognition and `same-tool-pauses-v1` capabilities. Claims/heartbeats carry an expiring
-job token. Custom events marshal CAD/CAM work onto Fusion's main API thread.
-Heartbeat connectivity alone does not prove that handler has started. Unique
-per-run events, job-ID checks, dispatch retries/timeout and cancellation ownership
-keep stale events and unstarted or cancelled tasks from blocking the next job. A
-task still unstarted when the add-in is stopped and run again is re-dispatched on
-the new run's event with the same timeout. A started handler keeps the runner busy
-until it finishes or fails.
-If the handler does not start within 60 seconds (open dialog or active command),
-that job fails once as temporary and the runner claims nothing more, sending only
-connection heartbeats, until Fusion runs its event handler again.
+   | Key | Meaning |
+   | --- | --- |
+   | `url` | BeanCAM server address, for example `http://127.0.0.1:3002`. The add-in posts to `{url}/api/runner`. |
+   | `key` | Must equal `BEANCAM_RUNNER_KEY` on the server. |
+   | `runner` | Optional name shown in BeanCAM. Defaults to this computer's name. Each Fusion computer needs a different name. |
+   | `connectionOnly` | Optional. `true` only reports that Fusion is connected and never takes jobs. |
+   | `keepFailedDocuments` | Optional. `true` leaves a failed job's Fusion documents open for diagnosis. |
 
-Only one solid component per STEP is supported. Original import transforms are
-composed with reviewed placements, precise bounds are checked, exact stock is
-assigned and WCS is verified. Frozen app profiles patch a temporary XML copy;
-original template assets and Fusion's local tool library are not modified.
-Mapped BEAN jobs explicitly recognize supported Bore/pocket/outside geometry.
-Template-only jobs do not automatically gain this behavior.
+   `Configure-BeanCAM.html` makes this file in your browser without sending
+   anything over the network. Never put a real key in source control, chat or a
+   shared ZIP.
+3. In Fusion: **Utilities → Add-Ins → Scripts and Add-Ins → Add-Ins**, add the
+   `BeanCAM` folder and **Run**. Without `config.json` the add-in shows a message
+   and does nothing. After the first Run it starts with Fusion
+   (`"runOnStartup": true`). Fusion must stay open while jobs run.
+4. In BeanCAM Settings, upload your CAM template and post processor and complete
+   the tool and material profiles. BeanCAM does not include machine files.
 
-Supported through-pocket roughing uses explicit closed native-sketch inside
-selection; never regress to ambiguous boss/outside selection. Outside contours
-and through-cutout finishing contours likewise use a closed native sketch with an
-explicit `AlwaysOutsideSideType` / `AlwaysInsideSideType` and outer-loop type, read
-back after applying. Never select them as raw edge chains: a chain's side follows
-its stored edge direction (with left compensation), which varies between STEP
-files and reverses when a plate is turned feature-up. Cutter fit and
-reach are validated, unsupported geometry needs review. Bore defaults through
-stock subject to alignment/reach, with no added countersink operation.
-See [decisions](../../PROJECT-CONTEXT.md) for exact defaults and geometry limits.
+`config.json` is read when the add-in starts: Stop and Run the add-in after editing it.
 
-Export split stage/tool NC, per-sheet editable F3D and run-order JSON; tool numbers
-come from frozen profiles. Bore files are first and the last bore marks screw
-installation in instructions; outside contours are last. Backend validates the
-complete output set before publication. Old nonsplit snapshots keep their contract.
+## What the runner does
 
-Runner-created documents close after successful or failed processing. Set
-`keepFailedDocuments:true` to retain failed task documents for diagnosis.
-Manually opened documents are preserved by normal task cleanup. Temporary
-processing files are distinct from permanent server-held user artifacts.
+- **Placement and stock.** One solid plate per STEP file. Each part's import
+  transform is combined with the arrangement from BeanCAM, bounds are checked, an
+  exact stock solid is created and the work origin (lower-left, stock top) is read
+  back before anything is posted. The uploaded template and Fusion's tool library
+  are not modified; profiles are applied to a temporary copy.
+- **Bores.** Complete vertical through holes up to 7.5 mm are bored through the
+  stock. A hole no larger than the bore cutter stops the job.
+- **Counterbores and stepped pockets.** A flat intermediate floor whose inner
+  openings have vertical walls continuing below it is recognized as a counterbore
+  or stepped pocket. The upper diameter is cut as a partial-depth pocket to the
+  exact floor depth; the smaller throat stays a through bore. Cutter fit uses the
+  whole outer opening. Each fitting cutter must also produce a valid Fusion
+  Adaptive toolpath; only Fusion's explicit "Generated toolpath is empty" result
+  moves on to the next approved cutter, any other generation error stops the job.
+  Islands, undercuts, sloped walls and features on opposing sides still need review.
+- **Cutter fit and entry.** For every pocket and contour the approved cutters are
+  tried in the order BeanCAM froze them. A cutter is accepted only when clearing
+  access, flute length and, for pocket roughing, the minimum helical entry
+  (including ramp taper over the full depth) are verified. An offset Fusion cannot
+  compute counts as unresolved for that cutter, never as a fit. If no cutter is
+  verified the job fails and lists each cutter's reason.
+- **Entry fallback.** When the job's profile allows `4mm-quarter-helix-v1` and
+  every normal cutter fails, a 4 mm cutter that passes clearing but cannot enter is
+  retried with a 1 mm minimum helix diameter. Clearing, depth, taper and flute
+  checks still apply, and the entry is read back from the Fusion operation. There
+  is no plunge or smaller-tool fallback.
+- **Single-cutter polycarbonate.** A `polycarbonate-5-or-4-v1` job uses one cutter
+  for every stage on every sheet. 5 mm is tried first when configured; if any
+  bore, pocket, entry or contour check rejects it, the whole unfinished job
+  restarts with 4 mm. Output never mixes the two.
+- **Pocket finishing and outside contours** retract to 0.5 in above the stock with
+  full retraction, because they run after workholding screws are installed.
+- **Output.** One NC file per stage and tool, bores first and outside contours
+  last, plus `sheet-N.f3d` and `sheet-N-run-order.json`. The run-order file lists
+  the files in order, the cutter-fit evidence for each feature and, as
+  `screwHoles`, every bored hole's centre, diameter and part (counterbored throats
+  are flagged) so BeanCAM can report which holes suit workholding screws. Optional
+  one-path jobs add a combined NC file as an alternative to the individual files.
+- **Cleanup.** Documents the runner created are closed after each job; documents
+  you opened are left alone.
 
-## Diagnosis and verification
+The runner polls every five seconds and advertises `cam-profiles-v1`,
+`operation-tool-output-v1`, `feature-fit-v1`, `plate-recognition-v1`,
+`same-tool-pauses-v1` and `4mm-quarter-helix-v1`. A job that needs a capability
+the runner lacks is not given to it.
 
-`BeanCAM-runner.log` beside the installed entry file records startup (with the
-loaded add-in version), claim, dispatch, real handler entry, stages and reporting
-failures. It redacts the runner key and current claim token. `tail -n 100` is
-usable over SSH without screen access. Follow the desktop restart rules in Operations.
+## Failures and retries
 
-To update an installed add-in:
+- An open Fusion dialog or active command blocks the add-in. If a job cannot start
+  within 60 seconds it fails as temporary and no more jobs are taken until Fusion
+  responds again.
+- Temporary failures (network or server trouble, Fusion blocked, add-in stopped
+  during toolpath generation) are marked retryable; the server restarts such a job
+  from the beginning, up to 3 attempts. Geometry and validation failures and the
+  30-minute toolpath limit are not retried.
+- A failed progress update is logged and generation continues. An upload whose
+  result is unknown is not reported as failed.
+- The server receives only a short `TypeName: message`. Full details are in
+  `BeanCAM-runner.log` beside `BeanCAM.py`, which also records the loaded add-in
+  version, and never contains the runner key or job token.
+- "Invalid runner credential" means `key` and `BEANCAM_RUNNER_KEY` differ.
 
-1. Wait until the runner is not processing a job.
-2. Copy **all** `.py` files from `BeanCAM/` and `BeanCAM.manifest` over the installed
-   add-in folder. Keep the installed `config.json`. If the installed manifest had
-   `"runOnStartup": true`, set it to true again in the copied manifest.
-3. Fully quit Fusion and start it again, then Run the add-in. Stop/Run alone can keep
-   the old Python code loaded.
-4. Check `BeanCAM-runner.log` for `Runner starting (version 0.5.0)`, the version in
-   the new manifest. No version, or an older one, means the old code is still loaded.
+## Updating
 
-From `app/`, run `npm run test:runner` for the Python regression scripts; it uses
-the first Python 3.9+ among `python3`, `py -3` and `python` (set `PYTHON` to choose).
-These exercise pure logic and SDK-shaped fixtures, not the actual Autodesk kernel.
-Actual Part 48 single-plate exports/downloads and preview passed on the Mac. The
-October 26 native tests in PROJECT-STATUS added multi-part jobs (three Part 4004
-copies on one and on two sheets; two copies each of Parts 4005 and 4006, with simple
-blind pockets, on one sheet) and reopened their exported F3D in Fusion, where every
-operation was valid and editable. Coverage is limited to those parts, macOS Fusion
-and the saved 6061/4 mm recipe: general stepped/island/sloped geometry, other
-materials, Windows parity and physical machining remain unverified. Synchronous
-network requests may block Fusion briefly; there is no independent pause UI.
-Progress and heartbeat updates are best effort: one that fails or times out (network
-error, server 5xx or "database is locked") is logged and generation continues; lease
-loss or another rejection stops the job. Failures are reported with `retryable` true
-only for temporary causes: network or server trouble (except on `complete`), the
-Fusion handler not starting within 60 seconds, or the add-in being stopped while
-toolpaths are generating (the only stage that checks; at other stages the job
-carries on). The server then restarts the job from the beginning, up to 3 attempts.
-Geometry/validation failures and the 30-minute toolpath limit are not retried. A
-`complete` upload (600-second timeout) that times out or loses its connection is not
-reported as failed: the server's outcome stands, or lease expiry requeues it. The
-server receives only `TypeName: message`, without file paths or line numbers; the
-full traceback stays in `BeanCAM-runner.log`. A post that does not write the expected
-`.nc` file fails with a plain message naming that file.
+1. Wait until no job is running, then Stop the add-in.
+2. Copy **all** `.py` files (including `plate_geometry.py`, new in 0.8.0) and
+   `BeanCAM.manifest` over the installed folder. Keep your `config.json`.
+3. Quit Fusion completely and start it again. Stop/Run alone can keep the old code
+   loaded.
+4. `BeanCAM-runner.log` should say `Runner starting (version 0.8.0)`.
+5. Update the BeanCAM server to the matching version and prepare CAM again; a
+   retried old job keeps its old frozen settings.
 
-`python3 scripts/package-runner.py` builds an ignored credential-free bundle for
-macOS/Windows under `app/data/`. It includes source/manifest/example config, the
-setup guide (as the ZIP's `README.md`) and `Configure-BeanCAM.html`, not this README,
-production assets, real credentials or CAD; the contents are checked before the ZIP
-is written. Runtime uses Fusion's bundled Python; a separate Python installation is
-for developer tests/packaging.
+## Packaging and tests
 
-Optional one-path jobs additionally require `same-tool-pauses-v1`. `combined.py`
-wraps a temporary compatible grblHAL post; deployed add-ins need that new module
-as well as updated BeanCAM.py. It never modifies the original stored CPS or
-concatenates posted NC. The runner test scripts include modal-aware post-hook
-checks (that check uses local Node as well as Python). The native Part 48 post test
-passed; physical pause/park/resume remains to air-test.
+From `app/`, `python3 scripts/package-runner.py` writes `data/BeanCAM-Runner.zip`
+(ignored by Git). It contains only the listed add-in modules, the manifest,
+`config.example.json`, the setup guide as `README.md` and `Configure-BeanCAM.html`.
+It refuses symbolic links and any file containing your live runner key, and the
+same source always gives the same ZIP. `--server-url http://HOST:3002` prefills
+the address; `--check` compares an existing ZIP with the current source.
+
+`npm run test:runner` runs the Python tests with the first Python 3.9+ found
+(`python3`, `py -3`, `python`, or the path in `PYTHON`). One test also needs Node.
+
+## Verification status
+
+- The tests exercise the add-in's logic against stand-ins for the Fusion API.
+  They do not run Fusion's CAD/CAM kernel.
+- Version 0.8.0 as packaged here has not yet been run in Fusion from BeanCAM, on
+  Windows or macOS. Treat its first jobs on your computer as a test: inspect the
+  exported F3D and simulate before cutting.
+- No program produced by this runner has been verified by BeanCAM on a physical
+  machine. Feeds, depths, pauses and workholding are your responsibility.

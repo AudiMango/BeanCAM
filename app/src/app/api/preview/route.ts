@@ -1,8 +1,10 @@
 import { db } from '../../../lib/store';
 import { hostDenied } from '../../../lib/host-check';
+import { requestWorkspace } from '../../../lib/workspace';
 import { workMatrix } from '../../../lib/placement';
 import { readRapidRates } from '../../../lib/rapid-rates';
 import { jobChecks } from '../../../lib/job-artifacts';
+import { jobScrews } from '../../../lib/screw-workholding';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 type Tool = {
@@ -17,7 +19,7 @@ type Tool = {
 export async function GET(req: Request) {
   const denied = hostDenied(req);
   if (denied) return denied;
-  const d = db();
+  const d = db(requestWorkspace(req));
   try {
     const id = new URL(req.url).searchParams.get('job');
     const job: any = d
@@ -70,6 +72,7 @@ export async function GET(req: Request) {
         .all(id),
       // Stored at completion; computed once (and stored) for jobs completed before that.
       checks: jobChecks(d, id!, s),
+      screws: jobScrews(d, id!),
     });
   } finally {
     d.close();

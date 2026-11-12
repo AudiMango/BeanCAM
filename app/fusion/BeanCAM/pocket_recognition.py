@@ -1,6 +1,6 @@
 """Closed prismatic pockets/cutouts from placed Design CAD (lengths in cm).
 
-Open, stepped, undercut, curved-floor and island-bearing pockets require review.
+Open, undercut, curved-floor and island-bearing pockets require review.
 No Manufacturing Extension is used. Real Fusion execution still needs testing.
 """
 import math
@@ -8,6 +8,7 @@ import adsk.core
 import adsk.fusion
 import adsk.cam
 from .feature_fit import GeometryReview
+from .plate_geometry import straight_wall, entity_key, downward_walls
 
 def items(values):
     return [values.item(i) for i in range(values.count)]
@@ -31,20 +32,13 @@ def circle_diameter(loop):
     if not reference or abs(length-2*math.pi*reference[3])>1e-5:return None
     return reference[3]*20
 
-def straight_wall(face):
-    plane=adsk.core.Plane.cast(face.geometry)
-    if plane:return abs(plane.normal.z)<1e-8
-    cylinder=adsk.core.Cylinder.cast(face.geometry)
-    if not cylinder:return False
-    axis=cylinder.axis
-    length=math.sqrt(axis.x**2+axis.y**2+axis.z**2)
-    return length>0 and abs(axis.z)/length>1-1e-8
-
-def validate_walls(loop,floor,top):
+def validate_walls(loop,floor,top,openings=None):
     for edge in items(loop.edges):
         walls=[f for f in items(edge.faces) if straight_wall(f)
                and f.boundingBox.minPoint.z<=floor+.001
-               and abs(f.boundingBox.maxPoint.z-top)<=.001]
+               and f.boundingBox.maxPoint.z>floor+.001
+               and (abs(f.boundingBox.maxPoint.z-top)<=.001
+                    or (openings is not None and entity_key(f) in openings))]
         if len(walls)!=1:
             raise GeometryReview('Open, stepped or nonvertical pocket wall needs review')
 
@@ -99,21 +93,31 @@ def recognize_pockets(bodies,stock,kernel,bore_max=7.5):
                 b=candidate.boundingBox
                 raise GeometryReview('Unsupported plate face %s: %s, Z %.4f..%.4f mm; only planar faces and vertical cylindrical walls currently supported'
                                      %(candidate.tempId,getattr(candidate.geometry,'objectType',type(candidate.geometry).__name__),b.minPoint.z*10,b.maxPoint.z*10))
-        for face in items(body.faces):
+        # Walk from stock top downward. A deeper wall may stop at a previously
+        # verified opening in a shallower floor, never at an unreviewed step.
+        openings=set()
+        for face in sorted(items(body.faces),key=lambda f:-f.boundingBox.minPoint.z):
             plane=adsk.core.Plane.cast(face.geometry)
             if not plane or abs(abs(plane.normal.z)-1)>1e-8:continue
             bounds=face.boundingBox;lo,hi=bounds.minPoint.z,bounds.maxPoint.z
             if not all(math.isfinite(v) for v in (lo,hi)) or abs(hi-lo)>.001:
                 raise GeometryReview('Invalid horizontal pocket face')
             loops=items(face.loops)
+            boundary_only=False
+            lower_walls=set()
             if abs(lo)<.001:
                 candidates=[(loop,True) for loop in loops if not loop.isOuter]
             elif .001<lo<top-.001:
                 normal=plane.normal.z*(-1 if face.isParamReversed else 1)
                 if normal<0:raise GeometryReview('Undercut or downward pocket floor needs review')
-                if len(loops)!=1 or not loops[0].isOuter:
-                    raise GeometryReview('Island-bearing or stepped pocket floor needs review')
-                candidates=[(loops[0],False)]
+                outer=[loop for loop in loops if loop.isOuter]
+                if len(outer)!=1:raise GeometryReview('Pocket floor needs one outer boundary')
+                for inner in (loop for loop in loops if not loop.isOuter):
+                    walls=downward_walls(inner,lo)
+                    if not walls:raise GeometryReview('Island-bearing or unsupported pocket floor needs review')
+                    lower_walls.update(walls)
+                boundary_only=bool(lower_walls)
+                candidates=[(outer[0],False)]
             else:continue
             for loop,through in candidates:
                 edges=items(loop.edges)
@@ -124,21 +128,25 @@ def recognize_pockets(bodies,stock,kernel,bore_max=7.5):
                 seen.add(key)
                 diameter=circle_diameter(loop)
                 # Bore separately reviews too-small/blind/stepped circular holes.
-                if diameter is not None and diameter<=bore_max+1e-6:continue
-                validate_walls(loop,lo,top)
-                region=kernel.region_from_loop(loop) if through else kernel.manager.copy(face)
+                if diameter is not None and diameter<=bore_max+1e-6 and not boundary_only:continue
+                validate_walls(loop,lo,top,openings)
+                # Open space below the floor is available to the cutter at this
+                # depth. Fit and CAM use the entire outer opening, not its narrow
+                # annular material ring. Each lower level is machined separately.
+                region=kernel.region_from_loop(loop) if through or boundary_only else kernel.manager.copy(face)
                 kernel.check_plane(region)
                 if kernel.area(region)<=0:raise GeometryReview('Pocket has no machinable area')
                 features.append(dict(region=region,edges=edges,face=None if through else face,
-                                     through=through,automatic=True,depth=(top-lo)*10,
+                                     through=through,boundaryOnly=boundary_only,automatic=True,depth=(top-lo)*10,
                                      key=str(key),outside=False))
+            openings.update(lower_walls)
     features.sort(key=lambda f:(f['depth'],f['key']))
     if len(features)>2000:raise GeometryReview('More than 2000 pockets on one sheet')
     return features
 
 def stage_feature(feature,stage):
     result={**feature,'props':{}}
-    if feature['through']:
+    if feature['through'] or feature.get('boundaryOnly'):
         if stage=='pocket-roughing':
             result.update(selection=('pocket-sketch',feature['edges']),props={
                 'sideType':adsk.cam.SideTypes.AlwaysInsideSideType,

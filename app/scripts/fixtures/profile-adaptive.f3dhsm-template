@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no" ?>
+<!-- Hand-written synthetic BeanCAM test fixture: only the parameters the profile tests read.
+     Not a usable Fusion template and not derived from any machine's template. -->
+<template-document xmlns="http://www.hsmworks.com/namespace/hsmworks/document/template" version="1.0">
+  <template description="Synthetic adaptive" isFallback="0" strategy="adaptive2d" unit="millimeters" version="175">
+    <tool guid="00000000-0000-4000-8000-000000000001" type="flat end mill" unit="millimeters" version="1.5">
+      <description>Synthetic test cutter</description>
+      <nc break-control="0" diameter-offset="1" length-offset="1" live-tool="0" manual-tool-change="0" number="1" turret="0"/>
+    </tool>
+    <parameter expression="1" name="tool_number"/>
+    <parameter expression="4 mm" name="tool_diameter"/>
+    <parameter expression="10000 rpm" name="tool_spindleSpeed"/>
+    <parameter expression="500 mm/min" name="tool_feedCutting"/>
+    <parameter expression="100 mm/min" name="tool_feedPlunge"/>
+    <parameter expression="200 mm/min" name="tool_feedRamp"/>
+    <parameter expression="1 mm" name="tool_stepdown"/>
+    <parameter expression="1 mm" name="tool_stepover"/>
+    <parameter expression="'from retract height'" name="clearanceHeight_mode"/>
+    <parameter expression="10 mm" name="clearanceHeight_offset"/>
+    <parameter expression="'from stock top'" name="retractHeight_mode"/>
+    <parameter expression="0.2 in" name="retractHeight_offset"/>
+    <parameter expression="tool_stepdown" name="maximumStepdown"/>
+    <parameter expression="false" name="doMultipleDepths"/>
+    <parameter expression="tool_stepover" name="optimalLoad"/>
+    <parameter expression="'helix'" name="rampType"/>
+    <parameter expression="2 deg" name="rampAngle"/>
+    <parameter expression="1 deg" name="rampTaperAngle"/>
+    <parameter expression="Math.max((tool_diameter - 2 * tool_cornerRadius) * 0.95; tool_diameter * 0.25)" name="helicalRampDiameter"/>
+    <parameter expression="Math.max((tool_diameter - 2 * tool_cornerRadius) * 0.5; tool_diameter * 0.25)" name="minimumRampDiameter"/>
+    <parameter expression="'full'" name="retractionPolicy"/>
+  </template>
+  <template description="Synthetic outside contour" isFallback="0" strategy="contour2d" unit="millimeters" version="175">
+    <tool guid="00000000-0000-4000-8000-000000000002" type="flat end mill" unit="millimeters" version="1.5">
+      <description>Synthetic test cutter</description>
+      <nc break-control="0" diameter-offset="1" length-offset="1" live-tool="0" manual-tool-change="0" number="1" turret="0"/>
+    </tool>
+    <parameter expression="1" name="tool_number"/>
+    <parameter expression="4 mm" name="tool_diameter"/>
+    <parameter expression="10000 rpm" name="tool_spindleSpeed"/>
+    <parameter expression="500 mm/min" name="tool_feedCutting"/>
+    <parameter expression="100 mm/min" name="tool_feedPlunge"/>
+    <parameter expression="200 mm/min" name="tool_feedRamp"/>
+    <parameter expression="1 mm" name="tool_stepdown"/>
+    <parameter expression="1 mm" name="tool_stepover"/>
+    <parameter expression="'from retract height'" name="clearanceHeight_mode"/>
+    <parameter expression="10 mm" name="clearanceHeight_offset"/>
+    <parameter expression="'from stock top'" name="retractHeight_mode"/>
+    <parameter expression="0.2 in" name="retractHeight_offset"/>
+    <parameter expression="tool_stepdown" name="maximumStepdown"/>
+    <parameter expression="false" name="doMultipleDepths"/>
+    <parameter expression="true" name="doRamp"/>
+    <parameter expression="'profile'" name="rampType"/>
+    <parameter expression="2 deg" name="rampAngle"/>
+    <parameter expression="100 mm" name="maximumRampZStepdown"/>
+    <parameter expression="false" name="alwaysMakeContourRamp"/>
+  </template>
+</template-document>

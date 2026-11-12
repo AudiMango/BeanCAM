@@ -5,7 +5,7 @@ import {
   preferredDiameters,
   type PlateStage,
 } from './plate-recipe';
-import type { Stock, CutterStrategy } from './model';
+import { DEFAULT_CUTTER_STRATEGY, type Stock, type CutterStrategy } from './model';
 export const materials = ['polycarbonate', '6061', '7075'] as const;
 export type Material = (typeof materials)[number];
 export type ToolProfile = {
@@ -77,6 +77,26 @@ export type TemplateSource = {
   operations: { index: number; name: string; strategy: string; parameters: string[] }[];
 };
 export const emptyProfiles: CamProfiles = { revision: 0, tools: [], materials: [], templates: [] };
+/** The team tool library has no 7075 presets. Team direction (2026-11-05): cut 7075 with the
+ * same values as 6061. Adds a copy of each listed tool's 6061 profile as 7075 when that tool has
+ * no 7075 profile; an existing 7075 profile is never replaced. Pure: returns a new list. */
+export function with7075From6061(
+  profiles: MaterialProfile[],
+  tools: string[],
+  id: () => string,
+): MaterialProfile[] {
+  const next = [...profiles];
+  for (const tool of tools) {
+    const source = profiles.find((p) => p.tool === tool && p.material === '6061');
+    if (!source || profiles.some((p) => p.tool === tool && p.material === '7075')) continue;
+    next.push({
+      ...structuredClone(source),
+      id: id(),
+      material: '7075',
+    });
+  }
+  return next;
+}
 export function materialKey(name: string): Material | null {
   return /7075/.test(name)
     ? '7075'
@@ -86,7 +106,12 @@ export function materialKey(name: string): Material | null {
         ? 'polycarbonate'
         : null;
 }
-export function profileClearance(stock: Stock, config: CamProfiles, id: string): Stock {
+export function profileClearance(
+  stock: Stock,
+  config: CamProfiles,
+  id: string,
+  resolved?: ReturnType<typeof resolveProfile>,
+): Stock {
   const template = config.templates.find((t) => t.id === id);
   if (!template) return stock;
   const existing = stock.operations || [];
@@ -104,12 +129,17 @@ export function profileClearance(stock: Stock, config: CamProfiles, id: string):
         ? preferredDiameters(
             materialKey(stock.material) || '',
             op.stage || 'internal-contours',
-            stock.cutterStrategy || 'minimise-tool-changes',
+            stock.cutterStrategy || DEFAULT_CUTTER_STRATEGY,
           )
         : [];
-      const tool = template.usePlateRules
-        ? config.tools.find((t) => Math.abs(t.diameter - diameters[0]) < 0.01)
-        : config.tools.find((t) => t.id === op.tool);
+      // Job planning already resolved the material's eligible cutters. Its first
+      // choice is the largest still offered to Fusion (5/4 mm or 4 mm-only PC),
+      // not merely a physical tool that happens to exist in the shared library.
+      const tool =
+        resolved?.operations.find((o) => o.id === op.id)?.tool ||
+        (template.usePlateRules
+          ? config.tools.find((t) => Math.abs(t.diameter - diameters[0]) < 0.01)
+          : config.tools.find((t) => t.id === op.tool));
       if (!tool) return [];
       const name = 'App operation: ' + op.id;
       const previous = existing.find((o) => o.name === name);
@@ -302,7 +332,7 @@ export function resolveProfile(
   id: string,
   material: string,
   sources: TemplateSource[],
-  cutterStrategy: CutterStrategy = 'minimise-tool-changes',
+  cutterStrategy: CutterStrategy = DEFAULT_CUTTER_STRATEGY,
   onePathManufacturing = false,
 ) {
   if (!['minimise-tool-changes', 'maximum-diameter'].includes(cutterStrategy))
@@ -367,8 +397,25 @@ export function resolveProfile(
         `Complete ${stage === 'pocket-finishing' ? 'pocket finishing settings' : 'cutting values and tool geometry'} for ${tool.name} / ${key}`,
       );
     if (cutting.stepover! > tool.diameter) throw Error(`Stepover exceeds ${tool.name}'s diameter`);
-    return { tool: { ...tool }, profile: { ...profile, ...cutting } };
+    const resolved = { ...profile, ...cutting };
+    return { tool: { ...tool }, profile: resolved };
   };
+  const singleTool =
+    template.usePlateRules && key === 'polycarbonate' && cutterStrategy === 'maximum-diameter';
+  // An optional 5 mm profile must be complete for every active stage. Existing
+  // 4 mm-only configurations remain usable; never invent cutting values.
+  let singleDiameters = [4];
+  if (singleTool) {
+    const five = config.tools.find((t) => Math.abs(t.diameter - 5) < 0.01);
+    if (five) {
+      try {
+        for (const op of ordered) resolveTool(five, op.stage);
+        singleDiameters = [5, 4];
+      } catch {
+        // The approved 4 mm profiles are still required and checked below.
+      }
+    }
+  }
   const operations = ordered.map((op) => {
     const base = source.operations.find((s) => s.index === op.source);
     if (!base) throw Error('Map every recipe stage to a matching base Fusion operation');
@@ -393,6 +440,9 @@ export function resolveProfile(
         throw Error('Adaptive source must support axial stock to leave');
       overrides.verticalStockToLeave = 0;
     }
+    // Bored holes are cut to size (team direction, 2026-11-05).
+    if (template.usePlateRules && op.stage === 'bores' && base.parameters.includes('stockToLeave'))
+      overrides.stockToLeave = 0;
     if (
       template.usePlateRules &&
       ['pocket-finishing', 'internal-contours', 'outside-contours'].includes(op.stage!)
@@ -401,9 +451,11 @@ export function resolveProfile(
         throw Error('Finishing contour source must support stock to leave');
       overrides.stockToLeave = 0;
     }
-    const diameters = template.usePlateRules
-      ? preferredDiameters(key, op.stage!, cutterStrategy)
-      : [];
+    const diameters = singleTool
+      ? singleDiameters
+      : template.usePlateRules
+        ? preferredDiameters(key, op.stage!, cutterStrategy)
+        : [];
     const candidates = template.usePlateRules
       ? diameters.map((d) =>
           resolveTool(
@@ -428,8 +480,9 @@ export function resolveProfile(
   if (
     onePathManufacturing &&
     (!template.usePlateRules ||
-      new Set(operations.flatMap((o) => (o.candidates || [o]).map((c) => c.tool.number))).size !==
-        1)
+      (!singleTool &&
+        new Set(operations.flatMap((o) => (o.candidates || [o]).map((c) => c.tool.number))).size !==
+          1))
   )
     throw Error('One path manufacturing requires one cutter throughout a mapped BEAN recipe');
   return {
@@ -446,6 +499,9 @@ export function resolveProfile(
           boreMaxDiameter: 7.5,
           pocketFinishing: template.pocketFinishing !== false,
           featureFit: 'fusion-planar-offset-v1',
+          entryFit: 'minimum-helix-v1',
+          entryFallback: '4mm-quarter-helix-v1',
+          ...(singleTool ? { singleTool: 'polycarbonate-5-or-4-v1' } : {}),
         }
       : {}),
     output: {

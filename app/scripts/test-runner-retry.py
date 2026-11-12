@@ -157,3 +157,38 @@ with tempfile.TemporaryDirectory(prefix='beancam-post-output-') as temp:
     else:raise AssertionError('Missing post output accepted')
 assert summary=='RuntimeError: The post processor did not write sheet-1-01-bores-t1.nc. Check that the router post writes one .nc file per program.',summary
 print('PASS: a missing post output fails with a plain message naming only the expected file.')
+
+# Single-tool choice covers the entire run, not whichever sheet finished first.
+import copy
+from retry_test.feature_fit import CutterFitRejected,OffsetFailure
+plastic={'id':'plastic','snapshot':{'placed':[{'sheet':1},{'sheet':2}],'camProfile':{
+    'material':'polycarbonate','singleTool':runner.SINGLE_TOOL_MODE,'geometrySelection':'plate-brep-v1',
+    'operations':[{'stage':stage,'candidates':[{'tool':{'diameter':5,'number':2}}, {'tool':{'diameter':4,'number':1}}]}
+                  for stage in ('bores','pocket-roughing','outside-contours')]}}}
+frozen=copy.deepcopy(plastic);manual=types.SimpleNamespace(isValid=True,close=lambda save:(_ for _ in ()).throw(AssertionError('Unowned document closed')))
+runner.STOP=runner.threading.Event()
+runner.best_effort=lambda *a,**k:None
+for failure in (CutterFitRejected('sheet 2 pocket'),OffsetFailure('sheet 2 offset'),runner.BoreToolFitRejected('small bore')):
+    attempts=[];closed=[];uploaded=[];documents=[manual]
+    def attempt(job,docs):
+        profile=job['snapshot']['camProfile'];size=profile['operations'][0]['tool']['diameter'];attempts.append(size)
+        assert len(job['snapshot']['placed'])==2
+        assert all(op['tool']['diameter']==size and len(op['candidates'])==1 for op in profile['operations'])
+        doc=types.SimpleNamespace(isValid=True,close=lambda save:closed.append(size) or True);docs.append(doc)
+        if size==5:raise failure
+        uploaded.append(profile['selectedTool']);doc.close(False);docs.remove(doc)
+    runner.generate_attempt=attempt;runner.generate(plastic,documents)
+    assert attempts==[5,4] and uploaded==[1] and closed==[5,4] and documents==[manual]
+    assert plastic==frozen
+attempts=[]
+runner.generate_attempt=lambda job,docs:attempts.append(job['snapshot']['camProfile']['selectedTool'])
+runner.generate(plastic,[]);assert attempts==[2]
+for failure in (GeometryReview('unsupported floor'),RuntimeError('invalid generated toolpath')):
+    attempts=[]
+    def fatal(job,docs):attempts.append(1);raise failure
+    runner.generate_attempt=fatal
+    try:runner.generate(plastic,[])
+    except Exception as error:assert error is failure
+    else:raise AssertionError('Unrelated geometry/generation failures must remain visible')
+    assert len(attempts)==1
+print('PASS: one verified cutter spans every sheet; a 5 mm fit rejection discards its owned attempt before trying all-4 mm; source snapshots and manual documents stay intact.')

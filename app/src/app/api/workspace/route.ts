@@ -1,6 +1,7 @@
 import { setupParts } from '../../../lib/setup-parts';
 import { db, guard } from '../../../lib/store';
 import { hostDenied } from '../../../lib/host-check';
+import { requestWorkspace } from '../../../lib/workspace';
 import {
   limitedForm,
   limitedJson,
@@ -127,7 +128,7 @@ function insertAll(
 export async function GET(req: Request) {
   const denied = hostDenied(req);
   if (denied) return denied;
-  const d = db();
+  const d = db(requestWorkspace(req));
   try {
     return Response.json({
       parts: d
@@ -153,7 +154,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const denied = hostDenied(req);
   if (denied) return denied;
-  const d = db();
+  const d = db(requestWorkspace(req));
   try {
     guard(req);
     if (req.headers.get('content-type')?.includes('multipart/form-data')) {

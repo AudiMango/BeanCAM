@@ -3,6 +3,13 @@ import { createStage, type StageView } from './three-stage';
 import { MOVE_AIR, MOVE_PLUNGE, MOVE_RAPID, segmentsDone } from './nc-toolpath';
 import { locate, type Program } from './toolpath-timeline';
 import type { Mesh } from './model';
+import { screwSelected } from './screw-selection';
+import {
+  contourOwners,
+  contourSupportRatio,
+  supportTriangles,
+  type ContourSupport,
+} from './contour-support';
 
 export const stageColors: Record<string, string> = {
   bores: '#c2364b',
@@ -13,9 +20,31 @@ export const stageColors: Record<string, string> = {
   other: '#1f8f80',
 };
 export const plungeColor = '#d6338f',
-  rapidColor = '#7f8b8f';
-export type SceneParts = { meshes: Mesh[]; matrices: number[][] }[];
-export type SceneExtrusions = { triangles: number[][]; t: number; matrices: number[][] }[];
+  rapidColor = '#7f8b8f',
+  /** No-go screw holes on the dark stage; the viewer legend names them too. */
+  noGoColor = '#ff5a5f';
+/** Screws through bored holes, shown from the screw-installation stop (`from`, seconds). */
+export type SceneScrews = {
+  from: number;
+  headDiameter: number;
+  headHeight: number;
+  holes: {
+    placement: string;
+    x: number;
+    y: number;
+    diameter: number;
+    safe: boolean;
+    selected?: boolean;
+  }[];
+  plans: { placement: string; supportRadius?: number }[];
+};
+export type SceneParts = { meshes: Mesh[]; matrices: number[][]; placements: string[] }[];
+export type SceneExtrusions = {
+  triangles: number[][];
+  t: number;
+  matrices: number[][];
+  placements: string[];
+}[];
 type Layer = {
   program: number;
   map: Uint32Array;
@@ -38,6 +67,7 @@ export type ToolpathScene = {
     remaining?: boolean;
     parts?: boolean;
     stock?: boolean;
+    screws?: boolean;
   }) => void;
   setTool: (shape: ToolShape | null) => void;
   setView: (view: StageView) => void;
@@ -51,6 +81,92 @@ function lineGeometry(attrs: Record<string, THREE.BufferAttribute>) {
   const g = new THREE.BufferGeometry();
   for (const [k, v] of Object.entries(attrs)) g.setAttribute(k, v);
   return g;
+}
+
+const supportColors = ['#40c878', '#f2d34f', '#f06458'].map((c) => new THREE.Color(c));
+/** Fixed qualitative bands in cubic support demand: green <= 0.65³, yellow at
+ * 1.25³, red >= 2³. They are visual concern bands, not allowable deflections. */
+export function contourColor(ratio: number) {
+  const demand = ratio ** 3,
+    green = 0.65 ** 3,
+    yellow = 1.25 ** 3,
+    red = 2 ** 3;
+  return ratio <= 1.25
+    ? supportColors[0]
+        .clone()
+        .lerp(supportColors[1], THREE.MathUtils.clamp((demand - green) / (yellow - green), 0, 1))
+    : supportColors[1]
+        .clone()
+        .lerp(supportColors[2], THREE.MathUtils.clamp((demand - yellow) / (red - yellow), 0, 1));
+}
+
+/** Display-only subdivision: preserve the posted moves, source-line picking and
+ * estimated playback times while sampling long G1 edges as well as arc chords. */
+export function toolpathAttributes(
+  program: Program,
+  rapid: boolean,
+  owners = new Map<number, ContourSupport>(),
+) {
+  const path = program.path,
+    subdivisions = (i: number) => {
+      const part = owners.get(i),
+        k = i * 6;
+      return part
+        ? Math.min(
+            128,
+            Math.max(
+              1,
+              Math.ceil(
+                Math.hypot(
+                  path.positions[k + 3] - path.positions[k],
+                  path.positions[k + 4] - path.positions[k + 1],
+                ) / Math.min(10, part.radius! / 8),
+              ),
+            ),
+          )
+        : 1;
+    };
+  let n = 0;
+  for (let i = 0; i < path.segmentCount; i++)
+    if ((path.kinds[i] === MOVE_RAPID) === rapid) n += subdivisions(i);
+  const positions = new Float32Array(n * 6),
+    colors = new Float32Array(n * 6),
+    map = new Uint32Array(n),
+    ends = new Float64Array(n),
+    color = new THREE.Color();
+  let j = 0;
+  for (let i = 0; i < path.segmentCount; i++) {
+    const kind = path.kinds[i];
+    if ((kind === MOVE_RAPID) !== rapid) continue;
+    const part = owners.get(i),
+      count = subdivisions(i),
+      stage = path.sectionList[path.sections[i]]?.stage || 'other';
+    color.set(
+      rapid
+        ? rapidColor
+        : kind === MOVE_PLUNGE
+          ? plungeColor
+          : stageColors[stage] || stageColors.other,
+    );
+    if (kind === MOVE_AIR) color.lerp(new THREE.Color('#ffffff'), 0.45);
+    for (let piece = 0; piece < count; piece++, j++) {
+      map[j] = i;
+      ends[j] =
+        path.startTimes[i] + ((path.endTimes[i] - path.startTimes[i]) * (piece + 1)) / count;
+      for (const o of [0, 3]) {
+        const u = (piece + o / 3) / count;
+        for (let axis = 0; axis < 3; axis++)
+          positions[j * 6 + o + axis] =
+            path.positions[i * 6 + axis] +
+            u * (path.positions[i * 6 + axis + 3] - path.positions[i * 6 + axis]);
+        const c = part
+          ? contourColor(contourSupportRatio(part, positions[j * 6 + o], positions[j * 6 + o + 1]))
+          : color;
+        colors.set([c.r, c.g, c.b], j * 6 + o);
+      }
+    }
+  }
+  return { positions, colors, map, ends };
 }
 function extrusion(triangles: number[][], t: number) {
   // Top and bottom faces plus walls on boundary edges (edges used once).
@@ -188,6 +304,8 @@ export function createToolpathScene(
     parts: SceneParts;
     extrusions: SceneExtrusions;
     programs: Program[];
+    tools: { number: number; diameter: number }[];
+    screws?: SceneScrews | null;
     onPick: (time: number) => void;
     onLost: () => void;
   },
@@ -318,37 +436,45 @@ export function createToolpathScene(
   content.add(partGroup);
   // Toolpaths: per program, one feed and one rapid layer, each split into a
   // played ("done") and unplayed ("todo") object sharing the same attributes.
-  const layers: Layer[] = [],
-    color = new THREE.Color();
+  const support: ContourSupport[] = [];
+  const addSupport = (placement: string, triangles: number[][]) =>
+    support.push({
+      placement,
+      triangles,
+      radius: input.screws?.plans.find((p) => p.placement === placement)?.supportRadius,
+      screws:
+        input.screws?.holes.filter((h) => h.placement === placement && screwSelected(h)) || [],
+    });
+  if (input.screws?.plans.some((p) => p.supportRadius)) {
+    for (const p of input.parts)
+      p.matrices.forEach((m, i) => addSupport(p.placements[i], supportTriangles(p.meshes, m)));
+    for (const p of input.extrusions)
+      p.matrices.forEach((m, i) =>
+        addSupport(
+          p.placements[i],
+          p.triangles.map((t) => {
+            const points: number[] = [];
+            for (let j = 0; j < 6; j += 2)
+              points.push(
+                m[0] * t[j] + m[1] * t[j + 1] + m[3],
+                m[4] * t[j] + m[5] * t[j + 1] + m[7],
+              );
+            return points;
+          }),
+        ),
+      );
+  }
+  const layers: Layer[] = [];
   programs.forEach((program, index) => {
-    const path = program.path,
-      stageOf = (seg: number) => path.sectionList[path.sections[seg]]?.stage || 'other';
+    const owners = contourOwners(
+      program,
+      support,
+      Object.fromEntries(input.tools.map((t) => [t.number, t.diameter])),
+    );
     for (const rapid of [false, true]) {
-      let n = 0;
-      for (let i = 0; i < path.segmentCount; i++) if ((path.kinds[i] === MOVE_RAPID) === rapid) n++;
+      const { positions, colors, map, ends } = toolpathAttributes(program, rapid, owners),
+        n = map.length;
       if (!n) continue;
-      const positions = new Float32Array(n * 6),
-        colors = new Float32Array(n * 6),
-        map = new Uint32Array(n),
-        ends = new Float64Array(n);
-      let j = 0;
-      for (let i = 0; i < path.segmentCount; i++) {
-        const kind = path.kinds[i];
-        if ((kind === MOVE_RAPID) !== rapid) continue;
-        positions.set(path.positions.subarray(i * 6, i * 6 + 6), j * 6);
-        map[j] = i;
-        ends[j] = path.endTimes[i];
-        color.set(
-          rapid
-            ? rapidColor
-            : kind === MOVE_PLUNGE
-              ? plungeColor
-              : stageColors[stageOf(i)] || stageColors.other,
-        );
-        if (kind === MOVE_AIR) color.lerp(new THREE.Color('#ffffff'), 0.45);
-        for (const o of [0, 3]) colors.set([color.r, color.g, color.b], j * 6 + o);
-        j++;
-      }
       const attrs: Record<string, THREE.BufferAttribute> = {
         position: new THREE.BufferAttribute(positions, 3),
         color: new THREE.BufferAttribute(colors, 3),
@@ -387,6 +513,53 @@ export function createToolpathScene(
       layers.push({ program: index, map, ends, done, todo, rapid });
     }
   });
+  // Screws: pan heads on the stock top with shanks through the part, and a ring with a cross
+  // over each no-go hole.
+  const screwGroup = new THREE.Group(),
+    screwMaterial = new THREE.MeshStandardMaterial({
+      color: 0xc9d1d4,
+      metalness: 0.6,
+      roughness: 0.35,
+    }),
+    riskScrewMaterial = new THREE.MeshStandardMaterial({ color: noGoColor, roughness: 0.5 }),
+    noGoMaterial = new THREE.MeshBasicMaterial({ color: noGoColor, side: THREE.DoubleSide }),
+    noGoLines = new THREE.LineBasicMaterial({ color: noGoColor }),
+    screwGeometries: THREE.BufferGeometry[] = [];
+  const keep = <T extends THREE.BufferGeometry>(g: T) => (screwGeometries.push(g), g);
+  for (const h of input.screws?.holes || []) {
+    const head = (input.screws!.headDiameter || h.diameter) / 2;
+    if (screwSelected(h)) {
+      const cap = keep(
+        new THREE.CylinderGeometry(head, head, Math.max(0.2, input.screws!.headHeight), 24),
+      );
+      cap.rotateX(Math.PI / 2);
+      cap.translate(h.x, h.y, Math.max(0.2, input.screws!.headHeight) / 2);
+      const shank = keep(
+        new THREE.CylinderGeometry(h.diameter * 0.42, h.diameter * 0.42, stock.t + 2, 12),
+      );
+      shank.rotateX(Math.PI / 2);
+      shank.translate(h.x, h.y, -(stock.t + 2) / 2);
+      const material = h.safe ? screwMaterial : riskScrewMaterial;
+      screwGroup.add(new THREE.Mesh(cap, material), new THREE.Mesh(shank, material));
+    }
+    if (!h.safe) {
+      const ring = keep(new THREE.RingGeometry(head, head + 0.8, 32));
+      ring.translate(h.x, h.y, 0.05);
+      const r = head * 0.7,
+        cross = keep(
+          new THREE.BufferGeometry().setFromPoints(
+            [
+              [-r, -r],
+              [r, r],
+              [-r, r],
+              [r, -r],
+            ].map(([dx, dy]) => new THREE.Vector3(h.x + dx, h.y + dy, 0.05)),
+          ),
+        );
+      screwGroup.add(new THREE.Mesh(ring, noGoMaterial), new THREE.LineSegments(cross, noGoLines));
+    }
+  }
+  content.add(screwGroup);
   // Tool: flute and shank, tip at the tool-centre point.
   const tool = new THREE.Group(),
     toolMaterial = new THREE.MeshStandardMaterial({
@@ -406,6 +579,7 @@ export function createToolpathScene(
     remaining: true,
     parts: true,
     stock: true,
+    screws: true,
     visible: programs.map(() => true),
   };
   function apply() {
@@ -423,6 +597,7 @@ export function createToolpathScene(
     tool.visible = !!at && tool.children.length > 0;
     if (at) tool.position.set(...at.point);
     partGroup.visible = state.parts;
+    screwGroup.visible = state.screws && !!input.screws && state.time >= input.screws.from - 1e-9;
     stockGroup.visible = state.stock;
     stage!.render();
   }
@@ -513,6 +688,8 @@ export function createToolpathScene(
       for (const c of tool.children) (c as THREE.Mesh).geometry.dispose();
       toolMaterial.dispose();
       shankMaterial.dispose();
+      for (const g of screwGeometries) g.dispose();
+      for (const m of [screwMaterial, riskScrewMaterial, noGoMaterial, noGoLines]) m.dispose();
       stage.dispose();
     },
   };

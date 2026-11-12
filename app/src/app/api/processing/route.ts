@@ -4,8 +4,20 @@ import { readProfiles, templateSources, templateOperations } from '../../../lib/
 import { resolveProfile, profileClearance } from '../../../lib/cam-profiles';
 import { readToolLibrary, readToolLibraries } from '../../../lib/tool-library';
 import { readRapidRates, writeRapidRates } from '../../../lib/rapid-rates';
-import { db, parts, guard, insertJob, jobList } from '../../../lib/store';
+import { db, parts, guard, insertJob, jobList, setting } from '../../../lib/store';
+import {
+  approveScrews,
+  cancelScrews,
+  jobScrewsHeld,
+  readScrewSettings,
+  screwSummary,
+  writeScrewSettings,
+} from '../../../lib/screw-workholding';
+import { ensureDefaultRecipe } from '../../../lib/default-recipe';
+import { outputDownloadName } from '../../../lib/output-names';
+import { DEFAULT_CUTTER_STRATEGY } from '../../../lib/model';
 import { hostDenied } from '../../../lib/host-check';
+import { requestWorkspace } from '../../../lib/workspace';
 import { jobChecks } from '../../../lib/job-artifacts';
 import { limitedForm, limitedJson, MB } from '../../../lib/request-limit';
 import { problems, geometry, validSetup } from '../../../lib/domain';
@@ -20,9 +32,6 @@ const selectAsset = {
   template: 'Select a Fusion CAM template in Machine settings.',
   post: 'Select a router post processor in Machine settings.',
 };
-const setting = (d: ReturnType<typeof db>, key: string) =>
-  (d.prepare('SELECT value FROM settings WHERE key=?').get(key) as { value: string } | undefined)
-    ?.value;
 /** Changes whenever anything sent with ?config=1 changes (assets never change once stored). */
 const configRevision = (d: ReturnType<typeof db>) =>
   createHash('sha256')
@@ -31,7 +40,7 @@ const configRevision = (d: ReturnType<typeof db>) =>
         d.prepare('SELECT id,hash FROM assets ORDER BY id').all(),
         d
           .prepare(
-            "SELECT key,value FROM settings WHERE key IN ('cam-profiles','tool-number-overrides','machine','rapid-rates','default-post') ORDER BY key",
+            "SELECT key,value FROM settings WHERE key IN ('cam-profiles','tool-number-overrides','machine','rapid-rates','default-post','screw-workholding') ORDER BY key",
           )
           .all(),
       ]),
@@ -39,11 +48,23 @@ const configRevision = (d: ReturnType<typeof db>) =>
     .digest('hex')
     .slice(0, 16);
 const flagged = 'This output failed the safety check. Do not run it.';
+const held = 'Review this job’s screws and workholding risks, then approve or cancel it.';
+const inTransaction = <T>(d: ReturnType<typeof db>, work: () => T) => {
+  d.exec('BEGIN IMMEDIATE');
+  try {
+    const value = work();
+    d.exec('COMMIT');
+    return value;
+  } catch (e) {
+    d.exec('ROLLBACK');
+    throw e;
+  }
+};
 /** Light 5 s poll: queue, outputs and a configRevision; machine/CAM configuration only with ?config=1. */
 export async function GET(req: Request) {
   const denied = hostDenied(req);
   if (denied) return denied;
-  const d = db();
+  const d = db(requestWorkspace(req));
   try {
     d.exec('BEGIN IMMEDIATE');
     try {
@@ -76,19 +97,34 @@ export async function GET(req: Request) {
       )
         return Response.json({ error: 'File not found' }, { status: 404 });
       // Flagged NC is never offered as a download; the toolpath viewer reads it inline (view=1) to show the problem.
-      const view = !!id && a.kind === 'nc' && u.searchParams.get('view') === '1',
-        file = a.name.replace(/[^a-zA-Z0-9_.-]/g, '_');
+      const view = !!id && a.kind === 'nc' && u.searchParams.get('view') === '1';
       if (id && a.kind === 'nc' && !view && jobChecks(d, a.job).length)
         return Response.json({ error: flagged }, { status: 409 });
+      if (id && a.kind === 'nc' && !view && jobScrewsHeld(d, a.job))
+        return Response.json({ error: held }, { status: 409 });
+      // Outputs download under the job's name; stored names keep the form the checks parse.
+      const owner = id
+        ? (d.prepare('SELECT name,snapshot FROM jobs WHERE id=?').get(a.job) as {
+            name: string;
+            snapshot: string;
+          })
+        : null;
+      const file = (
+        owner && !view ? outputDownloadName(a.name, owner.name, JSON.parse(owner.snapshot)) : a.name
+      ).replace(/[^a-zA-Z0-9_.-]/g, '_');
       return new Response(a.bytes, {
         headers: view
           ? {
               'Content-Type': 'text/plain; charset=utf-8',
               'Content-Disposition': `inline; filename="${file}"`,
+              'X-Content-Type-Options': 'nosniff',
+              'Cache-Control': 'no-store',
             }
           : {
               'Content-Type': 'application/octet-stream',
               'Content-Disposition': `attachment; filename="${file}"`,
+              'X-Content-Type-Options': 'nosniff',
+              'Cache-Control': 'no-store',
             },
       });
     }
@@ -108,6 +144,7 @@ export async function GET(req: Request) {
             machine: JSON.parse(setting(d, 'machine') || 'null'),
             toolNumberOverrides: JSON.parse(setting(d, 'tool-number-overrides') || '{}'),
             toolLibraries: readToolLibraries(d),
+            screwWorkholding: readScrewSettings(d),
           }
         : {};
     const active = d.prepare('SELECT id FROM runners WHERE seen>?').all(Date.now() - 30000) as {
@@ -132,6 +169,7 @@ export async function GET(req: Request) {
             ? {
                 checked: checks !== undefined,
                 checks: checks === undefined ? [] : JSON.parse(checks),
+                screws: screwSummary(d, job.id),
               }
             : {}),
         };
@@ -151,7 +189,7 @@ export async function GET(req: Request) {
 export async function POST(req: Request) {
   const denied = hostDenied(req);
   if (denied) return denied;
-  const d = db();
+  const d = db(requestWorkspace(req));
   try {
     guard(req);
     if (req.headers.get('content-type')?.includes('multipart/form-data')) {
@@ -189,6 +227,19 @@ export async function POST(req: Request) {
       writeRapidRates(d, b.rapid);
       return Response.json({ ok: true });
     }
+    if (b.action === 'screw-workholding') {
+      writeScrewSettings(d, b.screws);
+      return Response.json({ ok: true });
+    }
+    if (b.action === 'approve-screws' || b.action === 'cancel-screws') {
+      if (typeof b.id !== 'string') throw Error('Choose a job');
+      inTransaction(d, () =>
+        b.action === 'approve-screws'
+          ? approveScrews(d, b.id, b.acknowledged === true)
+          : cancelScrews(d, b.id),
+      );
+      return Response.json({ ok: true });
+    }
     if (b.action === 'tool-numbers') {
       const asset: any = d
         .prepare("SELECT bytes FROM assets WHERE id=? AND kind='tools'")
@@ -224,21 +275,25 @@ export async function POST(req: Request) {
         if (assetMissing(d, m, kind)) throw Error(selectAsset[kind]);
       if (b.stock.operations?.some((o: any) => o.external && o.diameter <= 0))
         throw Error('Enter an outside cutter diameter');
-      d.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(
-        'machine',
-        JSON.stringify({
-          machining: m,
-          clearance: {
-            gap: b.stock.gap,
-            margin: b.stock.margin,
-            minimumWeb: b.stock.minimumWeb || 0,
-            cutterStrategy: b.stock.cutterStrategy || 'minimise-tool-changes',
-            rotations: b.stock.rotations || [0, 90, 180, 270],
-            operations: b.stock.operations || [],
-          },
-        }),
-      );
-      return Response.json({ ok: true });
+      const recipe = inTransaction(d, () => {
+        d.prepare('INSERT OR REPLACE INTO settings VALUES(?,?)').run(
+          'machine',
+          JSON.stringify({
+            machining: m,
+            clearance: {
+              gap: b.stock.gap,
+              margin: b.stock.margin,
+              minimumWeb: b.stock.minimumWeb || 0,
+              cutterStrategy: b.stock.cutterStrategy || DEFAULT_CUTTER_STRATEGY,
+              rotations: b.stock.rotations || [0, 90, 180, 270],
+              operations: b.stock.operations || [],
+            },
+          }),
+        );
+        // A first template gets the plate recipe, so cutting values come from the profiles.
+        return ensureDefaultRecipe(d);
+      });
+      return Response.json({ ok: true, recipe });
     }
     if (b.action === 'generate') {
       validSetup(b.setup);
@@ -261,7 +316,8 @@ export async function POST(req: Request) {
         : null;
       if (profile && profile.base !== m.template)
         throw Error('Operation profile does not match selected base template');
-      if (profile) b.setup.stock = profileClearance(b.setup.stock, readProfiles(d), m.profile);
+      if (profile)
+        b.setup.stock = profileClearance(b.setup.stock, readProfiles(d), m.profile, profile);
       const library = parts(d),
         geo = Object.fromEntries(
           library

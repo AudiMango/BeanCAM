@@ -265,10 +265,12 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
       const sectionMatch = /^BeanCAM[_:]([a-z-]+?)(?:[_~]f(\d+))?$/i.exec(comment);
       const header = /^T(\d+)\s+D=([\d.]+)/i.exec(comment);
       if (sectionMatch) {
-        const stage = sectionMatch[1].toLowerCase();
+        // Recipe operations are named after their id, e.g. BeanCAM_bean-plate-recipe-bores.
+        const id = sectionMatch[1].toLowerCase(),
+          stage = knownStages.find((s) => id === s || id.endsWith('-' + s));
         sectionList.push({
           name: comment,
-          stage: (knownStages as readonly string[]).includes(stage) ? stage : 'other',
+          stage: stage || 'other',
           feature: sectionMatch[2] ? Number(sectionMatch[2]) : null,
           line: index,
           segment: count(),
