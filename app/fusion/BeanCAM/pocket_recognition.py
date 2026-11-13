@@ -42,7 +42,7 @@ def validate_walls(loop,floor,top,openings=None):
         if len(walls)!=1:
             raise GeometryReview('Open, stepped or nonvertical pocket wall needs review')
 
-def bore_transition(face,body,top,bore_max):
+def bore_transition(face,body,top,bore_max,bore_cutter=4):
     """A stock-surface cone connected to a complete Bore-size through throat.
 
     This classifies existing CAD only; the cone itself is not a machining stage.
@@ -60,7 +60,7 @@ def bore_transition(face,body,top,bore_max):
     if len(loops)!=2 or any(circle_diameter(loop) is None for loop in loops):return False
     for loop in loops:
         diameter=circle_diameter(loop)
-        if not 4<diameter<=bore_max+1e-6:continue
+        if not bore_cutter<diameter<=bore_max+1e-6:continue
         for edge in items(loop.edges):
             for neighbor in items(edge.faces):
                 cylinder=adsk.core.Cylinder.cast(neighbor.geometry)
@@ -75,9 +75,11 @@ def bore_transition(face,body,top,bore_max):
                     return True
     return False
 
-def recognize_pockets(bodies,stock,kernel,bore_max=7.5):
+def recognize_pockets(bodies,stock,kernel,bore_max=7.5,bore_cutter=4):
+    """bore_cutter (mm) is the Bore stage's cutter: holes above it up to bore_max are bored."""
     top=stock['t']/10
-    if not math.isfinite(bore_max) or bore_max<=4:raise GeometryReview('Invalid Bore cutoff')
+    if (not math.isfinite(bore_max) or not math.isfinite(bore_cutter) or bore_cutter<=0
+            or bore_max<=bore_cutter):raise GeometryReview('Invalid Bore cutoff')
     features=[];seen=set()
     for index,body in enumerate(bodies):
         bore_transition_edges=set()
@@ -87,7 +89,7 @@ def recognize_pockets(bodies,stock,kernel,bore_max=7.5):
                 if abs(plane.normal.z)>1e-8 and abs(abs(plane.normal.z)-1)>1e-8:
                     raise GeometryReview('Sloped plate faces need manual review')
             elif not straight_wall(candidate):
-                if bore_transition(candidate,body,top,bore_max):
+                if bore_transition(candidate,body,top,bore_max,bore_cutter):
                     bore_transition_edges.update(edge_key(e) for loop in items(candidate.loops) for e in items(loop.edges))
                     continue
                 b=candidate.boundingBox

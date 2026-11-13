@@ -340,6 +340,30 @@ test('CAM: feature-fit run-order evidence', () => {
       ),
     /held without screws/,
   );
+  // A self-held sheet with no bored holes: the bore stage is reported as empty and its
+  // program is absent. The same sheet is refused when parts are held by screws.
+  const noBores = (() => {
+    const copy = structuredClone(withoutStop),
+      m = manifestOf(copy),
+      run = JSON.parse(Buffer.from(m.bytes, 'base64').toString());
+    const bore = run.groups.find((g) => g.stage === 'bores');
+    run.features = run.features.filter((f) => f.parent !== 'parent0');
+    run.skipped.push({ parent: 'parent0', reason: 'no-selected-features' });
+    run.groups = run.groups.filter((g) => g !== bore);
+    const renamed = new Map([[bore.file, null]]);
+    run.groups.forEach((g, i) => {
+      const file = `sheet-1-${String(i + 1).padStart(2, '0')}-${g.stage}-t${g.tool}.nc`;
+      renamed.set(g.file, file);
+      g.sequence = i + 1;
+      g.file = file;
+    });
+    m.bytes = Buffer.from(JSON.stringify(run)).toString('base64');
+    return copy
+      .filter((f) => renamed.get(f.name) !== null)
+      .map((f) => (renamed.has(f.name) ? { ...f, name: renamed.get(f.name) } : f));
+  })();
+  validateArtifacts(selfHeld, noBores);
+  assert.throws(() => validateArtifacts(screwHeld, noBores), /Bore stage required/);
   const odd = structuredClone(selfHeld);
   odd.camProfile.workholding = 'tabs';
   assert.throws(() => validateArtifacts(odd, withoutStop), /Unknown workholding/);

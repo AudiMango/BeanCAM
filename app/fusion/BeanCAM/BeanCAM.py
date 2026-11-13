@@ -7,12 +7,13 @@ from .profiles import patch_template
 from .output import group_outputs, stage_for, operation_name, screw_holes
 from .combined import combined_program, prepare_post, MODE as COMBINED_MODE
 from .feature_adapter import expand_recipe
-from .bore_recognition import assign_bores, recognize_bores, BoreToolFitRejected
+from .bore_recognition import assign_bores, recognize_bores, positive, BoreToolFitRejected, NoBoresFound, BORE_MAX_DIAMETER_MM
 from .feature_fit import GeometryReview, OffsetFailure, CutterFitRejected
 import base64, contextlib, copy, http.client, json, os, shutil, socket, threading, time, urllib.request, urllib.error, traceback, tempfile, math, uuid
 APP = None
 EVENT = 'beanCAM_generation_v1'
 SINGLE_TOOL_MODE = 'polycarbonate-5-or-4-v1'
+SINGLE_CUTTER_MODE = 'single-cutter-v1'
 HANDLERS = []
 EVENTS = []
 STOP = threading.Event()
@@ -76,7 +77,7 @@ def trace(message):
         pass  # A diagnostic write must not prevent processing.
 
 def request(action, **data):
-    payload = dict(action=action, runner=CONFIG['runner'], connectionOnly=bool(CONFIG.get('connectionOnly',False)), capabilities=['cam-profiles-v1','operation-tool-output-v1','feature-fit-v1','plate-recognition-v1','same-tool-pauses-v1','4mm-quarter-helix-v1'], **data)
+    payload = dict(action=action, runner=CONFIG['runner'], connectionOnly=bool(CONFIG.get('connectionOnly',False)), capabilities=['cam-profiles-v1','operation-tool-output-v1','feature-fit-v1','plate-recognition-v1','same-tool-pauses-v1','4mm-quarter-helix-v1','cutter-sets-v1'], **data)
     req = urllib.request.Request(CONFIG['url'].rstrip('/')+'/api/runner', json.dumps(payload).encode(), {'Content-Type':'application/json','Authorization':'Bearer '+CONFIG['key']})
     try:
         with urllib.request.urlopen(req,timeout=COMPLETE_TIMEOUT if action=='complete' else REQUEST_TIMEOUT) as response:
@@ -207,16 +208,65 @@ def temp_folder():
     try:yield folder
     finally:shutil.rmtree(folder,ignore_errors=True)
 
+def single_tool(profile):
+    """One cutter for every stage on every sheet (either frozen mode)."""
+    return bool(profile) and profile.get('singleTool') in (SINGLE_TOOL_MODE,SINGLE_CUTTER_MODE)
+
+def workholding(profile):
+    """'screws' (also when absent: every earlier snapshot) or 'none': the shop holds parts itself."""
+    mode=(profile or {}).get('workholding')
+    if mode in (None,'screws'):return 'screws'
+    if mode=='none':return 'none'
+    raise GeometryReview('Unknown workholding policy')
+
+def bore_specs(profile):
+    return [op for op in (profile or {}).get('operations',[]) if stage_for(op)=='bores']
+
+def bore_cutters(profile):
+    """Bore cutter diameters (mm) the frozen profile offers; 4 mm for template-only jobs."""
+    diameters=[]
+    for spec in bore_specs(profile):
+        for candidate in spec.get('candidates') or [spec]:
+            if candidate['tool']['diameter'] not in diameters:diameters.append(candidate['tool']['diameter'])
+    return tuple(diameters) or (4,)
+
+def bore_limit(profile):
+    """Largest bored hole (mm): the frozen profile's limit, else the historical 7.5."""
+    limit=(profile or {}).get('boreMaxDiameter')
+    if limit is None:return BORE_MAX_DIAMETER_MM
+    if not positive(limit):raise GeometryReview('Invalid Bore cutoff')
+    return limit
+
+def single_cutter_choices(profile):
+    """single-cutter-v1: any 1 to 6 sizes, largest first, identical in every stage."""
+    if profile.get('geometrySelection')!='plate-brep-v1':
+        raise GeometryReview('Invalid single-cutter geometry policy')
+    try:
+        operations=profile.get('operations') or []
+        offered=[[c['tool']['diameter'] for c in op['candidates']] for op in operations]
+        choices=offered[0] if offered else []
+        if (not 1<=len(choices)<=6 or any(not positive(d) for d in choices)
+                or any(a<=b for a,b in zip(choices,choices[1:])) or any(o!=choices for o in offered)):
+            raise GeometryReview('Single-cutter jobs need the same 1 to 6 cutter sizes, largest first, in every stage')
+        for index in range(len(choices)):
+            if len({op['candidates'][index]['tool']['number'] for op in operations})!=1:
+                raise GeometryReview('Single-tool stages must use the same tool number')
+    except (KeyError,TypeError,IndexError) as error:
+        raise GeometryReview('Invalid single-cutter candidates') from error
+    return choices
+
 def generate(job, documents):
     profile=job.get('snapshot',{}).get('camProfile') or {}
-    if profile.get('singleTool')!=SINGLE_TOOL_MODE:return generate_attempt(job,documents)
-    if profile.get('material')!='polycarbonate' or profile.get('geometrySelection')!='plate-brep-v1':
-        raise GeometryReview('Invalid single-tool material/geometry policy')
-    operations=profile['operations']
-    choices=[c['tool']['diameter'] for c in operations[0]['candidates']] if operations else []
-    if choices not in ([5,4],[4]) or any([c['tool']['diameter'] for c in op['candidates']]!=choices for op in operations):
-        raise GeometryReview('Polycarbonate requires the same approved 5/4 candidates in every stage')
-    for diameter in choices:
+    if not single_tool(profile):return generate_attempt(job,documents)
+    if profile['singleTool']==SINGLE_CUTTER_MODE:choices=single_cutter_choices(profile)
+    else:
+        if profile.get('material')!='polycarbonate' or profile.get('geometrySelection')!='plate-brep-v1':
+            raise GeometryReview('Invalid single-tool material/geometry policy')
+        operations=profile['operations']
+        choices=[c['tool']['diameter'] for c in operations[0]['candidates']] if operations else []
+        if choices not in ([5,4],[4]) or any([c['tool']['diameter'] for c in op['candidates']]!=choices for op in operations):
+            raise GeometryReview('Polycarbonate requires the same approved 5/4 candidates in every stage')
+    for position,diameter in enumerate(choices):
         if STOP.is_set():raise InterruptedError('Runner stopped during cutter selection')
         selected=copy.deepcopy(profile)
         for op in selected['operations']:
@@ -237,12 +287,46 @@ def generate(job, documents):
                     if doc.isValid and doc.close(False) is False:
                         raise RuntimeError('Cannot close the rejected single-tool attempt') from error
                     documents.remove(doc)
-            message='5 mm cannot be verified for the entire polycarbonate run; retrying every sheet with 4 mm. '+str(error)
+            message=('5 mm cannot be verified for the entire polycarbonate run; retrying every sheet with 4 mm. ' if profile['singleTool']==SINGLE_TOOL_MODE
+                     else '%g mm cannot be verified for the entire run; retrying every sheet with %g mm. '%(diameter,choices[position+1]))+str(error)
             trace(message)
             best_effort('progress',job,stage=message[:350],progress=dict(phase='recognition'))
 
+def bore_stage(operation,models,stock,profile,feature_records,skipped):
+    """Select this sheet's bores on the Fusion Bore operation.
+
+    Returns (profile, feature_records, recognition). When the shop holds parts
+    itself, a sheet without holes in the Bore range has nothing to bore: its
+    Bore operation, spec and record are removed and recognition is None.
+    """
+    try:recognition=assign_bores(operation,models,stock,bore_cutters(profile),bore_limit(profile))
+    except NoBoresFound:
+        if not profile or workholding(profile)!='none':raise
+        specs=bore_specs(profile)
+        if len(specs)!=1:raise RuntimeError('Cannot match the Bore operation to the frozen profile')
+        if not operation.deleteMe():raise RuntimeError('Cannot remove the unused Bore operation')
+        spec=specs[0]
+        skipped.append(dict(parent=spec['id'],reason='no-selected-features'))
+        return ({**profile,'operations':[op for op in profile['operations'] if op is not spec]},
+                [record for record in feature_records if record['parent']!=spec['id']],None)
+    if single_tool(profile):
+        bore_spec=next(op for op in profile['operations'] if op['stage']=='bores')
+        record=next(r for r in feature_records if r['id']==bore_spec['id'])
+        record['fit']['smallestDiameter']=min(h['diameter'] for h in recognition['holes'])
+    return profile,feature_records,recognition
+
+def run_order(sheet,entries,profile,feature_records,skipped,holes):
+    """The sheet's run-order manifest before any combined program is added."""
+    manifest=group_outputs(sheet,entries,bool(profile.get('recipe')) and workholding(profile)=='screws')
+    if profile.get('featureFit'):
+        manifest.update(schema=2,features=feature_records,skipped=skipped)
+    if single_tool(profile):manifest['singleTool']=profile['selectedTool']
+    if holes is not None:manifest['screwHoles']=holes
+    return manifest
+
 def generate_attempt(job, documents):
     snapshot=job['snapshot']
+    workholding(snapshot.get('camProfile'))  # refuse an unknown policy before any Fusion work
     best_effort('progress',job,stage='Preparing files for Fusion',progress=dict(phase='preparing'))
     with temp_folder() as folder:
         paths={}
@@ -316,10 +400,10 @@ def generate_attempt(job, documents):
             adsk.doEvents()
             validate_stock_coordinates(setup,stock,stock_body)
             profile=snapshot.get('camProfile');feature_records=[];skipped=[]
-            if profile and profile.get('singleTool')==SINGLE_TOOL_MODE:
+            if single_tool(profile):
                 bore_spec=next(op for op in profile['operations'] if op['stage']=='bores')
                 # Check small bores before spending time on every pocket.
-                recognize_bores(models,stock,bore_spec['tool']['diameter'])
+                recognize_bores(models,stock,bore_spec['tool']['diameter'],bore_limit(profile))
             if profile and profile.get('featureFit')=='fusion-planar-offset-v1':
                 update('Recognizing pockets and checking cutter fit','recognition')
                 profile,feature_records,skipped=expand_recipe(setup,cam,folder,base_template,profile,stock,lambda message:update(message,'recognition'),models=models,root=root,
@@ -334,17 +418,16 @@ def generate_attempt(job, documents):
             if len(bores)>1:raise RuntimeError('Automatic Bore recognition currently requires one Bore source operation per sheet')
             holes=None
             if bores:
-                update('Recognizing bores up to 7.5 mm','recognition')
-                single=profile and profile.get('singleTool')==SINGLE_TOOL_MODE
-                recognition=assign_bores(bores[0],models,stock,(4,5) if single else (4,))
-                if single:
-                    bore_spec=next(op for op in profile['operations'] if op['stage']=='bores')
-                    record=next(r for r in feature_records if r['id']==bore_spec['id'])
-                    record['fit']['smallestDiameter']=min(h['diameter'] for h in recognition['holes'])
-                # models follow root.occurrences, which were created in placement order.
-                if root.occurrences.count!=len(placements):raise RuntimeError('Unexpected extra components in the sheet')
-                holes=screw_holes(recognition['holes'],placements)
-                APP.log('BeanCAM: selected '+str(len(recognition['holes']))+' through bores; '+str(len(recognition['larger']))+' larger circular features need Adaptive and finishing')
+                update('Recognizing bores up to %g mm'%bore_limit(profile),'recognition')
+                profile,feature_records,recognition=bore_stage(bores[0],models,stock,profile,feature_records,skipped)
+                if recognition is None:
+                    APP.log('BeanCAM: no holes in the Bore range on this sheet; Bore operation removed (parts are held without screws)')
+                else:
+                    # models follow root.occurrences, which were created in placement order.
+                    if root.occurrences.count!=len(placements):raise RuntimeError('Unexpected extra components in the sheet')
+                    # Screw candidates are reported only when BeanCAM plans screw workholding.
+                    if workholding(profile)=='screws':holes=screw_holes(recognition['holes'],placements)
+                    APP.log('BeanCAM: selected '+str(len(recognition['holes']))+' through bores; '+str(len(recognition['larger']))+' larger circular features need Adaptive and finishing')
             best_effort('heartbeat',job)
             update('Starting toolpath generation','toolpaths')
             future=cam.generateAllToolpaths(False)
@@ -373,11 +456,7 @@ def generate_attempt(job, documents):
                     indexed[spec['id']]=op
                     entries.append(dict(id=spec['id'],stage=stage_for(spec),tool=spec['tool']['number']))
                 if len(indexed)!=len(operations):raise RuntimeError('Unmapped Fusion operations; refusing an incomplete split export')
-                manifest=group_outputs(sheet,entries,bool(profile.get('recipe')))
-                if profile.get('featureFit'):
-                    manifest.update(schema=2,features=feature_records,skipped=skipped)
-                if profile.get('singleTool')==SINGLE_TOOL_MODE:manifest['singleTool']=profile['selectedTool']
-                if holes is not None:manifest['screwHoles']=holes
+                manifest=run_order(sheet,entries,profile,feature_records,skipped,holes)
                 filenames=[f3d]
                 for group in manifest['groups']:
                     update('Posting '+group['file'],'exporting')

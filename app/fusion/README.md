@@ -6,7 +6,7 @@ and post processor you uploaded in BeanCAM, generates toolpaths and sends back o
 editable F3D archive, the NC files and a run-order file per sheet. BeanCAM checks
 that output before offering it for download.
 
-Add-in source: `BeanCAM/` (manifest version 0.8.0, Windows and macOS). It runs on
+Add-in source: `BeanCAM/` (manifest version 0.9.0, Windows and macOS). It runs on
 Fusion's bundled Python; the Fusion computer needs no Node or separate Python.
 
 **Check every program before cutting.** Generated toolpaths are not proof of a safe
@@ -53,8 +53,13 @@ In short:
   exact stock solid is created and the work origin (lower-left, stock top) is read
   back before anything is posted. The uploaded template and Fusion's tool library
   are not modified; profiles are applied to a temporary copy.
-- **Bores.** Complete vertical through holes up to 7.5 mm are bored through the
-  stock. A hole no larger than the bore cutter stops the job.
+- **Cutters.** Cutters are chosen by diameter from the tools frozen in the job;
+  no particular sizes are required. In pocket roughing, cutters of 5 mm and larger
+  enter by helix and clear at full depth; smaller ones keep their depth passes.
+- **Bores.** Complete vertical through holes larger than the job's bore cutter, up
+  to the limit BeanCAM set for the job (1.875 × the bore cutter diameter: 7.5 mm
+  for a 4 mm cutter), are bored through the stock. A hole no larger than the bore
+  cutter stops the job. Larger round holes are cut as pockets.
 - **Counterbores and stepped pockets.** A flat intermediate floor whose inner
   openings have vertical walls continuing below it is recognized as a counterbore
   or stepped pocket. The upper diameter is cut as a partial-depth pocket to the
@@ -69,30 +74,38 @@ In short:
   (including ramp taper over the full depth) are verified. An offset Fusion cannot
   compute counts as unresolved for that cutter, never as a fit. If no cutter is
   verified the job fails and lists each cutter's reason.
-- **Entry fallback.** When the job's profile allows `4mm-quarter-helix-v1` and
-  every normal cutter fails, a 4 mm cutter that passes clearing but cannot enter is
-  retried with a 1 mm minimum helix diameter. Clearing, depth, taper and flute
-  checks still apply, and the entry is read back from the Fusion operation. There
-  is no plunge or smaller-tool fallback.
-- **Single-cutter polycarbonate.** A `polycarbonate-5-or-4-v1` job uses one cutter
-  for every stage on every sheet. 5 mm is tried first when configured; if any
-  bore, pocket, entry or contour check rejects it, the whole unfinished job
-  restarts with 4 mm. Output never mixes the two.
+- **Entry fallback.** When the job allows it and every normal cutter fails, the
+  smallest cutter offered for that pocket, if it passes clearing but cannot enter,
+  is retried with a minimum helix diameter of a quarter of its own diameter (1 mm
+  for a 4 mm cutter). Clearing, depth, taper and flute checks still apply, and the
+  entry is read back from the Fusion operation. There is no plunge or smaller-tool
+  fallback. Jobs prepared before 0.9.0 keep their rule: 4 mm cutter only, 1 mm.
+- **One-cutter jobs** (for plastics, wood and similar). One cutter is used for
+  every stage on every sheet. The job's sizes are tried from largest to smallest;
+  if any bore, pocket, entry or contour check rejects a size, the whole unfinished
+  job restarts with the next one. Output never mixes sizes. Earlier polycarbonate
+  jobs (5 mm, then 4 mm) run as before.
+- **Workholding.** By default parts are held by screws through the bored holes:
+  the run-order file stops after the bores for you to install them, and a sheet
+  with no hole in the bore range stops the job. With BeanCAM's "hold parts
+  myself" option there is no screw stop, holes in the bore range are still bored,
+  and a sheet without such holes is made without a bore file.
 - **Pocket finishing and outside contours** retract to 0.5 in above the stock with
-  full retraction, because they run after workholding screws are installed.
+  full retraction, so they clear workholding screws.
 - **Output.** One NC file per stage and tool, bores first and outside contours
   last, plus `sheet-N.f3d` and `sheet-N-run-order.json`. The run-order file lists
-  the files in order, the cutter-fit evidence for each feature and, as
-  `screwHoles`, every bored hole's centre, diameter and part (counterbored throats
-  are flagged) so BeanCAM can report which holes suit workholding screws. Optional
-  one-path jobs add a combined NC file as an alternative to the individual files.
+  the files in order, the cutter-fit evidence for each feature and, with screw
+  workholding, as `screwHoles`, every bored hole's centre, diameter and part
+  (counterbored throats are flagged) so BeanCAM can report which holes suit
+  workholding screws. Optional one-path jobs add a combined NC file as an
+  alternative to the individual files.
 - **Cleanup.** Documents the runner created are closed after each job; documents
   you opened are left alone.
 
 The runner polls every five seconds and advertises `cam-profiles-v1`,
 `operation-tool-output-v1`, `feature-fit-v1`, `plate-recognition-v1`,
-`same-tool-pauses-v1` and `4mm-quarter-helix-v1`. A job that needs a capability
-the runner lacks is not given to it.
+`same-tool-pauses-v1`, `4mm-quarter-helix-v1` and `cutter-sets-v1`. A job that
+needs a capability the runner lacks is not given to it.
 
 ## Failures and retries
 
@@ -113,11 +126,11 @@ the runner lacks is not given to it.
 ## Updating
 
 1. Wait until no job is running, then Stop the add-in.
-2. Copy **all** `.py` files (including `plate_geometry.py`, new in 0.8.0) and
+2. Copy **all** `.py` files and
    `BeanCAM.manifest` over the installed folder. Keep your `config.json`.
 3. Quit Fusion completely and start it again. Stop/Run alone can keep the old code
    loaded.
-4. `BeanCAM-runner.log` should say `Runner starting (version 0.8.0)`.
+4. `BeanCAM-runner.log` should say `Runner starting (version 0.9.0)`.
 5. Update the BeanCAM server to the matching version and prepare CAM again; a
    retried old job keeps its old frozen settings.
 
@@ -137,7 +150,7 @@ the address; `--check` compares an existing ZIP with the current source.
 
 - The tests exercise the add-in's logic against stand-ins for the Fusion API.
   They do not run Fusion's CAD/CAM kernel.
-- Version 0.8.0 as packaged here has not yet been run in Fusion from BeanCAM, on
+- Version 0.9.0 as packaged here has not yet been run in Fusion from BeanCAM, on
   Windows or macOS. Treat its first jobs on your computer as a test: inspect the
   exported F3D and simulate before cutting.
 - No program produced by this runner has been verified by BeanCAM on a physical

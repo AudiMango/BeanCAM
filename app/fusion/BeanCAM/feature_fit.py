@@ -6,6 +6,8 @@ The actual CAD kernel is only available in Fusion; tests inject a kernel adapter
 import math
 
 ENTRY_FALLBACK = '4mm-quarter-helix-v1'
+QUARTER_HELIX_FALLBACK = 'quarter-helix-v1'
+ENTRY_FALLBACKS = (ENTRY_FALLBACK, QUARTER_HELIX_FALLBACK)
 
 class GeometryReview(ValueError):
     pass
@@ -18,6 +20,21 @@ class CutterFitRejected(GeometryReview):
     """No offered cutter passed the candidate-specific fit checks."""
     pass
 
+def fallback_entry(mode, candidates):
+    """The one retry a frozen mode authorizes: (candidate, minimum helix mm) or None.
+
+    4mm-quarter-helix-v1: the 4 mm candidate with a 1 mm minimum helix.
+    quarter-helix-v1: the smallest-diameter candidate with a quarter of its diameter.
+    """
+    if mode==ENTRY_FALLBACK:
+        four=next((c for c in candidates if c['tool']['diameter']==4),None)
+        return (four,1) if four else None
+    if mode==QUARTER_HELIX_FALLBACK:
+        if not candidates:return None
+        smallest=min(candidates,key=lambda c:c['tool']['diameter'])
+        return smallest,smallest['tool']['diameter']/4
+    raise GeometryReview('Unknown pocket entry fallback')
+
 def select_candidate(candidates, region, kernel, outside=False, allowance=0, depth=0, entries=None, entry_fallback=None, verify=None):
     """Opening tests internal access; closing tests exterior access.
 
@@ -26,7 +43,7 @@ def select_candidate(candidates, region, kernel, outside=False, allowance=0, dep
     entry offsets reject only that candidate; every later cutter is checked anew.
     Unknown geometry is never a measured empty region or a verified fit.
     """
-    if entry_fallback not in (None,ENTRY_FALLBACK):raise GeometryReview('Unknown pocket entry fallback')
+    if entry_fallback not in (None,)+ENTRY_FALLBACKS:raise GeometryReview('Unknown pocket entry fallback')
     if verify is not None and (outside or entries is None):raise GeometryReview('Native counterbore verification requires pocket entry checks')
     target=kernel.offset(region,allowance if outside else -allowance) if allowance else region
     if target is None: raise GeometryReview('Radial allowance leaves no machinable feature')
@@ -35,14 +52,14 @@ def select_candidate(candidates, region, kernel, outside=False, allowance=0, dep
     tests=[]
     # New frozen recipes may authorize one bounded retry after every ordinary
     # candidate. Older snapshots and other cutters keep their source minimum.
-    four=next((c for c in candidates if c['tool']['diameter']==4),None)
-    retry=[four] if entry_fallback and entries is not None and not outside and four else []
+    rule=fallback_entry(entry_fallback,candidates) if entry_fallback and entries is not None and not outside else None
+    retry=[rule[0]] if rule else []
     for index,candidate in enumerate(list(candidates)+retry):
         tool=candidate['tool'];diameter=tool['diameter']
         fallback=index==len(candidates)
         if fallback:
             prior=tests[candidates.index(candidate)]
-            if prior.get('reason') not in ('helical-entry-clearance','helical-entry-unresolved') or entries[tool['number']]['minimumDiameter']<=1:
+            if prior.get('reason') not in ('helical-entry-clearance','helical-entry-unresolved') or entries[tool['number']]['minimumDiameter']<=rule[1]:
                 continue
         if depth>tool['fluteLength']+0.001:
             tests.append(dict(tool=tool['number'],diameter=diameter,fits=False,reason='flute-length'))
@@ -65,7 +82,7 @@ def select_candidate(candidates, region, kernel, outside=False, allowance=0, dep
         evidence=dict(tool=tool['number'],diameter=diameter,fits=fits,residualArea=residual,tolerance=tolerance)
         if fits and not outside and entries is not None:
             entry=entries[tool['number']]
-            if fallback:entry=dict(entry,minimumDiameter=1,fallback=ENTRY_FALLBACK)
+            if fallback:entry=dict(entry,minimumDiameter=rule[1],fallback=entry_fallback)
             # Lengths are mm, angle radians. Taper across the entire depth still
             # has to fit, including on the explicitly authorized small-helix retry.
             swept=diameter+entry['minimumDiameter']+2*depth*math.tan(entry['taper'])

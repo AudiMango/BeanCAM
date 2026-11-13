@@ -136,6 +136,40 @@ except adapter.GeometryReview:pass
 else:raise AssertionError('Selected native entry must match the geometry evidence')
 print('PASS: verified fallback is applied to the actual CAM operation and native readback refuses mismatched taper.')
 
+# 0.9.0 quarter-helix-v1: the smallest cutter of the stage with a quarter of its diameter, in mm.
+taper=math.pi/180
+def entry_fit(diameter,minimum,mode):return {'tests':[{'diameter':diameter,'entry':dict(minimumDiameter=minimum,taper=taper,fallback=mode)}]}
+def reset_entry():values['rampTaperAngle'].value.value=1;minimum.expression='2 mm'
+for stage_candidates,diameter,quarter,expression in (([candidate(3,8),candidate(2,6)],6,1.5,'1.5 mm'),
+                                                    ([candidate(2,3.175),candidate(1,6.35)],3.175,0.79375,'0.79375 mm'),
+                                                    ([candidate(1,6.35)],6.35,1.5875,'1.5875 mm'),
+                                                    ([candidate(2,5),candidate(1,4)],4,1,'1 mm'),
+                                                    (None,6.35,1.5875,'1.5875 mm')):
+    reset_entry()
+    adapter.apply_entry_fit(entry_op,entry_fit(diameter,quarter,adapter.QUARTER_HELIX_FALLBACK),stage_candidates)
+    assert minimum.expression==expression and math.isclose(minimum.value.value,quarter/10),(diameter,minimum.expression)
+# The old mode still means only: 4 mm with exactly 1 mm.
+reset_entry();adapter.apply_entry_fit(entry_op,entry_fit(4,1,adapter.ENTRY_FALLBACK),[candidate(3,6),candidate(2,5),candidate(1,4)])
+assert minimum.expression=='1 mm' and minimum.value.value==.1
+for fit,stage_candidates in ((entry_fit(6,1,adapter.QUARTER_HELIX_FALLBACK),None),            # not a quarter of 6 mm
+                             (entry_fit(6,1.5,adapter.ENTRY_FALLBACK),None),                 # old mode is 4 mm only
+                             (entry_fit(4,.5,adapter.ENTRY_FALLBACK),None),
+                             (entry_fit(6,1.5,adapter.ENTRY_FALLBACK),[candidate(3,6),candidate(1,4)]),
+                             (entry_fit(4,1,adapter.ENTRY_FALLBACK),[candidate(3,6),candidate(2,5)]),  # no 4 mm candidate in the stage
+                             (entry_fit(8,2,adapter.QUARTER_HELIX_FALLBACK),[candidate(3,8),candidate(2,6)]),  # not the smallest cutter
+                             (entry_fit(6,1.5,adapter.QUARTER_HELIX_FALLBACK),[]),
+                             (entry_fit(6,1.5,'half-helix-v1'),None)):
+    reset_entry()
+    try:adapter.apply_entry_fit(entry_op,fit,stage_candidates)
+    except adapter.GeometryReview as error:assert str(error)=='Invalid selected pocket entry fallback',error
+    else:raise AssertionError('Unauthorized entry fallback applied')
+    assert minimum.expression=='2 mm','a rejected fallback must not touch the operation'
+reset_entry();values['rampTaperAngle'].value.value=2
+try:adapter.apply_entry_fit(entry_op,entry_fit(6,1.5,adapter.QUARTER_HELIX_FALLBACK),[candidate(2,6)])
+except adapter.GeometryReview as error:assert str(error)=='Generated operation differs from verified pocket entry'
+else:raise AssertionError('Selected native entry must match the geometry evidence')
+print('PASS: quarter-helix-v1 writes the quarter-diameter helix in mm (1.5 mm, 1.5875 mm, 0.79375 mm, 1 mm) and reads it back; wrong cutter, wrong minimum, wrong mode and mismatched readback are refused.')
+
 # Exercise the actual adapter's native-offset failure classification.
 wire=types.SimpleNamespace()
 def shifted(normal,distance,corner):

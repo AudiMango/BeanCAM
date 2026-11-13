@@ -66,15 +66,18 @@ address, `start:lan`, firewall or network needs checking.
 ## What is supported
 
 - Flat plates, one solid per STEP file, cut from one side.
-- Through holes up to 7.5 mm (bored), closed pockets and cutouts, outside contours.
+- Any cutter sizes: BeanCAM picks cutters by diameter from your tool profiles.
+- Through holes larger than the bore cutter, up to 1.875 × its diameter (7.5 mm
+  for a 4 mm cutter), are bored. Closed pockets and cutouts, outside contours.
 - Counterbores and stepped pockets with flat floors and vertical walls.
-- Aluminum: the largest approved cutter that fits each feature. If nothing can
-  enter a small pocket, a 4 mm cutter may retry with a 1 mm helix when the job
-  allows it.
-- Polycarbonate: one cutter for the whole job, 5 mm if it passes every check,
-  otherwise 4 mm.
-- Each bored hole's position and size is reported so BeanCAM can show which holes
-  suit workholding screws.
+- Normal jobs: the largest approved cutter that fits each feature. If nothing can
+  enter a small pocket, the smallest cutter may retry with a helix a quarter of
+  its diameter when the job allows it.
+- One-cutter jobs (plastics, wood): one cutter for the whole job, the largest
+  size that passes every check.
+- Screw workholding: each bored hole's position and size is reported so BeanCAM
+  can show which holes suit workholding screws. With "hold parts myself" there
+  is no screw stop and a sheet needs no holes.
 
 Islands, undercuts, sloped walls and features on both sides stop with a review
 message instead of guessing.
@@ -85,5 +88,5 @@ message instead of guessing.
 2. Copy **all** `.py` files and `BeanCAM.manifest` from the new `BeanCAM` folder
    over the installed one. Keep your `config.json`.
 3. Quit Fusion completely and start it again.
-4. `BeanCAM-runner.log` should say `Runner starting (version 0.8.0)`. No version,
+4. `BeanCAM-runner.log` should say `Runner starting (version 0.9.0)`. No version,
    or an older one, means the old code is still loaded.

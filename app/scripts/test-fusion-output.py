@@ -19,3 +19,14 @@ except RuntimeError:pass
 else:raise AssertionError('Hole without a placed part accepted')
 print('PASS: screw-candidate holes keep work-mm centres, diameters and placed part ids.')
 print('PASS: split filenames, operation/tool groups, same-tool separate stages, bore-first/outside-last and screw stop.')
+# Workholding 'none': the runner calls group_outputs with screws off.
+plain=module.group_outputs(2,entries,False)
+assert [(g['stage'],g['tool'],g['file']) for g in plain['groups']]==[(g['stage'],g['tool'],g['file']) for g in run['groups']]
+assert not any(g['installScrewsAfter'] for g in plain['groups'])
+assert plain['instructions']==['Run the numbered operation/tool files in sequence.']
+no_bores=[e for e in entries if e['stage']!='bores']
+assert [g['stage'] for g in module.group_outputs(2,no_bores,False)['groups']]==['pocket-roughing','pocket-roughing','pocket-finishing','outside-contours']
+try:module.group_outputs(2,no_bores,True)
+except ValueError:pass
+else:raise AssertionError('Screw workholding without bores accepted')
+print('PASS: without screw workholding there is no screw stop, generic instructions and a sheet may have no bore file; screw workholding still requires bores.')

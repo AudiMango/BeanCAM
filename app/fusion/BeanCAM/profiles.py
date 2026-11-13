@@ -81,12 +81,12 @@ def patch_template(path, frozen):
                 existing=ramp_limit.get('expression')
                 if not existing: raise ValueError('Base template has an empty ramp depth limit')
                 setparam('maximumRampZStepdown','Math.min(('+existing+'); '+fmt(limit)+' mm)')
-        # Default strategy: 4 mm keeps its protective depth passes;
-        # 5/6 mm Adaptive enters helically, then clears at full feature depth.
+        # Default strategy: cutters under 5 mm keep their protective depth passes;
+        # 5 mm and larger Adaptive enters helically, then clears at full feature depth.
         # A person's explicit pocket stepdown still takes precedence.
         if (frozen.get('recipe') and spec.get('stage')=='pocket-roughing'
                 and spec['strategy']=='adaptive2d'
-                and any(abs(tool['diameter']-d)<.01 for d in (5,6))):
+                and tool['diameter']>=5-.01):
             setparam('doMultipleDepths','true' if 'maximumStepdown' in spec['overrides'] else 'false',True)
             setparam('rampType',"'helix'",True)
             # Fusion measures the tool-center circle: .8D sweeps a 1.8D

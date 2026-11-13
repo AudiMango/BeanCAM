@@ -12,7 +12,7 @@ import time
 import adsk.core
 import adsk.fusion
 import adsk.cam
-from .feature_fit import select_candidate, GeometryReview, OffsetFailure, CutterFitRejected, ENTRY_FALLBACK
+from .feature_fit import select_candidate, fallback_entry, GeometryReview, OffsetFailure, CutterFitRejected, ENTRY_FALLBACK, QUARTER_HELIX_FALLBACK
 from .profiles import patch_template
 from .output import operation_name
 from .pocket_recognition import recognize_pockets, recognize_outside, stage_feature, set_pocket_depth
@@ -265,16 +265,23 @@ def helical_entry(operation):
     return dict(minimumDiameter=minimum,taper=taper)
 
 
-def apply_entry_fit(operation,fit):
-    """Apply only the selected, verified retry and read it back from native CAM."""
+def apply_entry_fit(operation,fit,candidates=None):
+    """Apply only the selected, verified retry and read it back from native CAM.
+
+    The retry is re-derived from the frozen mode (and the stage's candidates when
+    given), so the evidence cannot authorize another cutter or a smaller helix.
+    """
     entry=fit['tests'][-1].get('entry')
     if entry is None:return
     if entry.get('fallback'):
-        if entry['fallback']!=ENTRY_FALLBACK or fit['tests'][-1]['diameter']!=4 or entry['minimumDiameter']!=1:
+        diameter=fit['tests'][-1]['diameter']
+        try:rule=fallback_entry(entry['fallback'],candidates if candidates is not None else [{'tool':{'diameter':diameter}}])
+        except GeometryReview:rule=None
+        if not rule or rule[0]['tool']['diameter']!=diameter or entry['minimumDiameter']!=rule[1]:
             raise GeometryReview('Invalid selected pocket entry fallback')
         parameter=operation.parameters.itemByName('minimumRampDiameter')
         if parameter is None:raise GeometryReview('Cannot apply verified pocket entry')
-        parameter.expression='1 mm'
+        parameter.expression=format(rule[1],'.12g')+' mm'
     actual=helical_entry(operation)
     if any(abs(actual[name]-entry[name])>1e-8 for name in ('minimumDiameter','taper')):
         raise GeometryReview('Generated operation differs from verified pocket entry')
@@ -286,7 +293,9 @@ def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda mess
     pockets=None
     if automatic:
         if models is None:raise GeometryReview('Automatic pocket recognition requires the placed sheet models')
-        pockets=recognize_pockets(models,stock,kernel,profile['boreMaxDiameter'])
+        # Holes above the Bore stage's cutter up to the frozen limit are bored, not pocketed.
+        bore=next((op for op in profile['operations'] if op['stage']=='bores'),None)
+        pockets=recognize_pockets(models,stock,kernel,profile['boreMaxDiameter'],bore['tool']['diameter'] if bore else 4)
         progress('Recognized '+str(len(pockets))+' closed pockets/cutouts')
     for spec in profile['operations']:
         progress('Checking feature fit: '+spec['stage'])
@@ -335,7 +344,7 @@ def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda mess
                 accepted=False
                 try:
                     apply_feature(operation,spec['stage'],feature,root)
-                    apply_entry_fit(operation,{'tests':[test]})
+                    apply_entry_fit(operation,{'tests':[test]},candidates)
                     generate_pocket(operation)
                     accepted=bool(operation.hasToolpath and operation.isToolpathValid and not operation.hasError)
                     if accepted:return True
@@ -362,7 +371,7 @@ def expand_recipe(setup,cam,folder,base_bytes,profile,stock,progress=lambda mess
                 child={**copy.deepcopy(spec),**candidate,'id':child_id}
                 operation=create_from_source(setup,cam,folder,base_bytes,profile,child)
                 apply_feature(operation,spec['stage'],feature,root)
-                apply_entry_fit(operation,fit)
+                apply_entry_fit(operation,fit,candidates)
             # Keep selected-tool evidence in the local log even if generation
             # later fails before the completed run-order artifact is exported.
             if entries is not None:

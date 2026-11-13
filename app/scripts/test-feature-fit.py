@@ -151,3 +151,61 @@ for options in (dict(depth=13),dict(depth=5,entries=tapered),dict(depth=5,allowa
     except fit.CutterFitRejected:pass
     else:raise AssertionError('Fallback must preserve flute, taper and allowance limits')
 print('PASS: explicit 4 mm small-helix fallback, normal preference first, immutable source and independent reach/clearing/taper/allowance limits.')
+
+# 0.9.0 quarter-helix-v1: retry the SMALLEST candidate with a quarter of its diameter.
+assert fit.QUARTER_HELIX_FALLBACK=='quarter-helix-v1' and fit.ENTRY_FALLBACK=='4mm-quarter-helix-v1'
+big=[{'tool':{'number':8,'diameter':8,'fluteLength':12}},{'tool':{'number':6,'diameter':6,'fluteLength':12}}]
+big_entries={c['tool']['number']:dict(minimumDiameter=c['tool']['diameter']*.5,taper=0) for c in big}
+picked,evidence=fit.select_candidate(big,(20,8,4),kernel,depth=6,entries=big_entries,entry_fallback=fit.QUARTER_HELIX_FALLBACK)
+assert picked['tool']['diameter']==6 and len(evidence['tests'])==3
+assert [t['fits'] for t in evidence['tests']]==[False,False,True]
+assert evidence['tests'][1]['reason']=='helical-entry-clearance' and evidence['tests'][1]['entry']['minimumDiameter']==3
+assert evidence['tests'][-1]['entry']==dict(minimumDiameter=1.5,taper=0,fallback='quarter-helix-v1',sweptDiameter=7.5,centerArea=evidence['tests'][-1]['entry']['centerArea'])
+assert evidence['tests'][-1]['entry']['centerArea']>0 and big_entries[6]['minimumDiameter']==3
+# Unresolved entry offsets qualify too; the old mode has no 4 mm cutter here and never retries.
+picked,evidence=fit.select_candidate(big,(20,8,4),CollapsingKernel(),depth=6,entries=big_entries,entry_fallback=fit.QUARTER_HELIX_FALLBACK)
+assert picked['tool']['diameter']==6 and evidence['tests'][1]['reason']=='helical-entry-unresolved'
+for mode in (None,fit.ENTRY_FALLBACK):
+    try:fit.select_candidate(big,(20,8,4),kernel,depth=6,entries=big_entries,entry_fallback=mode)
+    except fit.CutterFitRejected as error:assert '(small helix)' not in str(error)
+    else:raise AssertionError('Only quarter-helix-v1 may retry a cutter other than 4 mm')
+# The smallest cutter is chosen by diameter, not by position; inch sizes give exact quarters.
+inch=[{'tool':{'number':2,'diameter':3.175,'fluteLength':12}},{'tool':{'number':1,'diameter':6.35,'fluteLength':12}}]
+inch_entries={c['tool']['number']:dict(minimumDiameter=c['tool']['diameter']*.5,taper=0) for c in inch}
+picked,evidence=fit.select_candidate(inch,(20,4.5,2.25),kernel,depth=6,entries=inch_entries,entry_fallback=fit.QUARTER_HELIX_FALLBACK)
+assert picked['tool']['number']==2 and len(evidence['tests'])==3
+assert evidence['tests'][-1]['entry']['minimumDiameter']==0.79375 and evidence['tests'][-1]['entry']['fallback']=='quarter-helix-v1'
+# With a 4 mm smallest cutter the new mode gives exactly the old 1 mm retry.
+old=fit.select_candidate(fallback,(20,5.6,2.8),CollapsingKernel(),depth=5,entries=native_entries,entry_fallback=fit.ENTRY_FALLBACK)
+new=fit.select_candidate(fallback,(20,5.6,2.8),CollapsingKernel(),depth=5,entries=native_entries,entry_fallback=fit.QUARTER_HELIX_FALLBACK)
+assert new[0] is old[0] and new[0]['tool']['diameter']==4 and len(new[1]['tests'])==4
+assert new[1]['tests'][-1]['entry']['minimumDiameter']==1 and new[1]['tests'][-1]['entry']['fallback']=='quarter-helix-v1'
+assert old[1]['tests'][-1]['entry']['minimumDiameter']==1 and type(old[1]['tests'][-1]['entry']['minimumDiameter']) is int
+assert old[1]['tests'][-1]['entry']['fallback']=='4mm-quarter-helix-v1'
+assert new[1]['tests'][-1]['entry']['sweptDiameter']==old[1]['tests'][-1]['entry']['sweptDiameter']
+assert new[1]['tests'][:-1]==old[1]['tests'][:-1]
+# No retry unless that cutter failed on entry and its source minimum is larger than the quarter.
+quarter={8:big_entries[8],6:dict(minimumDiameter=1.5,taper=0)}
+for region,entry_set,options in (((20,7.4,3.7),quarter,{}),          # source minimum already a quarter
+                                 ((20,5,2.5),big_entries,{}),         # 6 mm fails clearing, not entry
+                                 ((20,8,0),big_entries,{}),           # sharp corners
+                                 ((20,7.4,3.7),big_entries,{}),       # even 1.5 mm cannot enter
+                                 ((20,8,4),big_entries,dict(depth=13)),
+                                 ((20,8,4),{k:dict(v,taper=math.radians(5)) for k,v in big_entries.items()},{})):
+    try:picked,evidence=fit.select_candidate(big,region,kernel,**dict(dict(depth=6,entries=entry_set,entry_fallback=fit.QUARTER_HELIX_FALLBACK),**options))
+    except fit.CutterFitRejected:pass
+    else:raise AssertionError('Quarter-helix retry must keep every other limit: '+str(region))
+try:fit.select_candidate(big,(20,7.4,3.7),kernel,depth=6,entries=quarter,entry_fallback=fit.QUARTER_HELIX_FALLBACK)
+except fit.CutterFitRejected as error:assert '(small helix)' not in str(error)
+else:raise AssertionError('A source minimum already at a quarter must not be retried')
+# Normal preference first, and never for contours or unknown modes.
+picked,evidence=fit.select_candidate(big,(30,20,5),kernel,depth=6,entries=big_entries,entry_fallback=fit.QUARTER_HELIX_FALLBACK)
+assert picked['tool']['diameter']==8 and len(evidence['tests'])==1 and 'fallback' not in evidence['tests'][0]['entry']
+picked,evidence=fit.select_candidate(big,(20,8,4),kernel,depth=6,entry_fallback=fit.QUARTER_HELIX_FALLBACK)
+assert picked['tool']['diameter']==6 and len(evidence['tests'])==2 and 'entry' not in evidence['tests'][-1]
+for mode in ('half-helix-v1','quarter-helix-v2',True):
+    try:fit.select_candidate(big,(20,8,4),kernel,depth=6,entries=big_entries,entry_fallback=mode)
+    except fit.CutterFitRejected:raise AssertionError('Unknown fallback must not be a cutter rejection')
+    except fit.GeometryReview as error:assert str(error)=='Unknown pocket entry fallback'
+    else:raise AssertionError('Unknown fallback accepted')
+print('PASS: quarter-helix-v1 retries only the smallest cutter with a quarter-diameter helix (6 mm -> 1.5 mm, 3.175 mm -> 0.79375 mm, 4 mm -> 1 mm); 4mm-quarter-helix-v1 is unchanged; clearing, flute, taper and source-minimum limits hold.')

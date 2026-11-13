@@ -97,3 +97,51 @@ for outer_diameter in (7,10,31.75):
     assert result['holes'][0]['diameter']==5.105 and result['holes'][0]['counterbored']
     assert not result['larger']
 print('PASS: stepped upper diameters are never through-bored; recessed throats carry an unconditional counterbore workholding exclusion.')
+
+# 0.9.0: the Bore cutter and the upper limit come from the frozen profile.
+r=mod.recognize_bores([body([3.2,5,5.953,5.96,7.5])],stock,3.175,5.953)
+assert [round(x['diameter'],4) for x in r['holes']]==[3.2,5,5.953] and [round(d,4) for d in r['larger']]==[5.96,7.5]
+for d in (3,3.175):
+    try:mod.recognize_bores([body([d])],stock,3.175,5.953)
+    except mod.BoreToolFitRejected as error:assert '3.175 mm Bore cutter' in str(error)
+    else:raise AssertionError('Hole at or below the cutter diameter accepted')
+assert len(mod.recognize_bores([body([8.1,15])],stock,8,15)['holes'])==2
+for cutter in (0,-4,math.inf,math.nan,'4',None,True):
+    try:mod.recognize_bores([body([5])],stock,cutter)
+    except RuntimeError as error:assert str(error)=='Unsupported Bore cutter diameter'
+    else:raise AssertionError('Invalid Bore cutter accepted')
+for cutter,limit in ((4,4),(5,4.5),(4,math.inf),(4,math.nan),(4,0),(4,'7.5'),(4,None)):
+    try:mod.recognize_bores([body([5])],stock,cutter,limit)
+    except RuntimeError as error:assert str(error)=='Invalid Bore cutoff'
+    else:raise AssertionError('Invalid Bore cutoff accepted')
+op,params=operation(.3175)
+selected=mod.assign_bores(op,[body([3.5,5.953,6.2])],stock,(3.175,),5.953)
+assert len(selected['holes'])==2 and len(selected['larger'])==1 and len(params['circularFaces'].value.value)==2
+op,_=operation(.3175)
+try:mod.assign_bores(op,[body([5])],stock)
+except RuntimeError as error:assert str(error)=='Bore recognition requires an approved cutter'
+else:raise AssertionError('Without a profile only the 4 mm Bore cutter is approved')
+op,_=operation(.4)
+try:mod.assign_bores(op,[body([5])],stock,(3.175,),5.953)
+except RuntimeError as error:assert str(error)=='Bore recognition requires an approved cutter'
+else:raise AssertionError('The Bore operation must use the cutter the profile froze')
+# Defaults are the historical 4 mm / 7.5 mm.
+assert mod.BORE_MAX_DIAMETER_MM==7.5
+assert [round(x['diameter'],4) for x in mod.recognize_bores([body([4.2,7.5,7.5002])],stock)['holes']]==[4.2,7.5]
+# No hole in range is its own exception and leaves the operation untouched.
+assert issubclass(mod.NoBoresFound,RuntimeError) and not issubclass(mod.NoBoresFound,mod.BoreToolFitRejected)
+for fixture_op,arguments,message in ((operation(),(),'No supported through bores above 4 mm and up to 7.5 mm found; review screw workholding'),
+                                     (operation(.3175),((3.175,),5.953),'No supported through bores above 3.175 mm and up to 5.953 mm found; review screw workholding')):
+    op,params=fixture_op
+    for empty in (body([]),body([10]),body([6],coverage=.5)):
+        try:mod.assign_bores(op,[empty],stock,*arguments)
+        except mod.NoBoresFound as error:assert str(error)==message,str(error)
+        else:raise AssertionError('A sheet without bores must be reported')
+    assert params['holeMode'].expression=="'hole-faces'" and params['circularFaces'].value.value==[]
+op,_=operation()
+for wrong in (body([3]),body([4])):
+    try:mod.assign_bores(op,[wrong],stock)
+    except mod.NoBoresFound:raise AssertionError('A hole too small for the cutter is not "no bores"')
+    except mod.BoreToolFitRejected:pass
+    else:raise AssertionError('Undersized hole accepted')
+print('PASS: Bore cutter and upper limit follow the profile (3.175 mm cutter, 5.953 mm limit); invalid cutter/limit rejected; defaults stay 4/7.5; "no bores" is a distinct error naming the actual range.')

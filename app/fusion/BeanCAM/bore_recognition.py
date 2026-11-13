@@ -13,11 +13,19 @@ BORE_MAX_DIAMETER_MM=7.5
 class BoreToolFitRejected(RuntimeError):
     pass
 
+class NoBoresFound(RuntimeError):
+    """The sheet has no hole in the Bore range; nothing else is wrong."""
+    pass
+
+def positive(value):
+    return isinstance(value,(int,float)) and not isinstance(value,bool) and math.isfinite(value) and value>0
+
 def items(collection):
     return [collection.item(i) for i in range(collection.count)]
 
-def recognize_bores(bodies,stock,cutter_diameter=4):
-    if cutter_diameter not in (4,5):raise RuntimeError('Unsupported Bore cutter diameter')
+def recognize_bores(bodies,stock,cutter_diameter=4,bore_max=BORE_MAX_DIAMETER_MM):
+    if not positive(cutter_diameter):raise RuntimeError('Unsupported Bore cutter diameter')
+    if not positive(bore_max) or bore_max<=cutter_diameter:raise RuntimeError('Invalid Bore cutoff')
     groups={};seen=set();review=[];larger=[]
     for body_index,body in enumerate(bodies):
         upper_walls=set();recessed_walls=set()
@@ -60,7 +68,7 @@ def recognize_bores(bodies,stock,cutter_diameter=4):
         full_area=2*math.pi*radius*(hi-lo)
         if abs(group['area']-full_area)>max(1e-8,full_area*1e-5):continue
         diameter=radius*20
-        if diameter>BORE_MAX_DIAMETER_MM+1e-6:
+        if diameter>bore_max+1e-6:
             larger.append(diameter);continue
         if diameter<=cutter_diameter+1e-6:
             raise BoreToolFitRejected('Hole %.3f mm is too small for the %g mm Bore cutter'%(diameter,cutter_diameter))
@@ -75,7 +83,7 @@ def recognize_bores(bodies,stock,cutter_diameter=4):
     if review:raise RuntimeError('Bore recognition needs review: '+'; '.join(review))
     return dict(faces=faces,holes=holes,larger=larger)
 
-def assign_bores(operation,bodies,stock,allowed_diameters=(4,)):
+def assign_bores(operation,bodies,stock,allowed_diameters=(4,),bore_max=BORE_MAX_DIAMETER_MM):
     diameter=operation.tool.parameters.itemByName('tool_diameter')
     size=diameter.value.value*10 if diameter else math.nan
     matching=[d for d in allowed_diameters if abs(size-d)<=.001]
@@ -84,9 +92,9 @@ def assign_bores(operation,bodies,stock,allowed_diameters=(4,)):
     flute=operation.tool.parameters.itemByName('tool_fluteLength')
     if not flute or flute.value.value*10+0.001<stock['t']:
         raise BoreToolFitRejected('Bore cutter flute length is shorter than the stock')
-    recognition=recognize_bores(bodies,stock,matching[0])
+    recognition=recognize_bores(bodies,stock,matching[0],bore_max)
     if not recognition['faces']:
-        raise RuntimeError('No supported through bores above %g mm and up to 7.5 mm found; review screw workholding'%matching[0])
+        raise NoBoresFound('No supported through bores above %g mm and up to %g mm found; review screw workholding'%(matching[0],bore_max))
     mode=operation.parameters.itemByName('holeMode')
     if mode:mode.expression="'selection-faces'"
     same=operation.parameters.itemByName('selectSameDiameter')

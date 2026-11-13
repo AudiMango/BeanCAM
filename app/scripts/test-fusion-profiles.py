@@ -75,6 +75,16 @@ with tempfile.TemporaryDirectory() as folder:
         limited=patched({**rough,'overrides':{'maximumStepdown':.8}})
         assert limited['doMultipleDepths']=='true' and limited['maximumStepdown']=='0.8 mm'
         assert patched(rough,recipe=False)['doMultipleDepths']=='true'
+    # 0.9.0: any cutter of 5 mm and larger clears at full depth; smaller ones keep depth passes.
+    for diameter,full in ((3.175,False),(4.98,False),(4.995,True),(5.5,True),(6.35,True),(8,True),(12.7,True)):
+        rough={**operation,'source':adaptive_index,'strategy':'adaptive2d','stage':'pocket-roughing',
+               'tool':{**tool,'diameter':diameter},'overrides':{}}
+        result=patched(rough)
+        assert result['tool_diameter']==module.fmt(diameter)+' mm'
+        assert result['doMultipleDepths']==('false' if full else 'true'),diameter
+        assert result['helicalRampDiameter']==('tool_diameter * 0.8' if full else source_params['helicalRampDiameter']),diameter
+        assert patched({**rough,'overrides':{'maximumStepdown':.8}})['doMultipleDepths']=='true'
+        assert patched(rough,recipe=False)['doMultipleDepths']=='true'
     contour_index=max(i for i,op in enumerate(adaptive_ops) if op.get('strategy')=='contour2d')
     original_outside={p.get('name'):p.get('expression') for p in adaptive_ops[contour_index].findall(q('parameter'))}
     assert original_outside['maximumRampZStepdown']=='100 mm'
@@ -118,3 +128,4 @@ with tempfile.TemporaryDirectory() as folder:
     assert adaptive_base.read_bytes()==adaptive_original
 print('PASS: actual Fusion XML, inch-to-mm expressions, tool geometry/number/feed overrides, operation order, depth/allowance overrides, selection/workholding preservation, missing source rejection, original base retained.')
 print('PASS: 4 mm Adaptive keeps protective depth passes; 5/6 mm uses full depth and 0.8x center-path helix with no central core; explicit depth limits, minimum entry, other stages and ordinary profiles remain intact.')
+print('PASS: cutters of any size: 5 mm and larger (5.5, 6.35, 8, 12.7) clear at full depth, smaller ones (3.175) keep depth passes.')
