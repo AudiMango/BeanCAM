@@ -1,6 +1,6 @@
 # API and data
 
-Checked against the source on November 12, 2026. These are the app's own
+Checked against the source on November 13, 2026. These are the app's own
 same-origin routes, used by its browser page and its Fusion add-in. They are not a
 stable or versioned public API; the handlers under `app/src/app/api/` are
 authoritative. All routes run on the Node runtime.
@@ -50,33 +50,37 @@ any other database error 500. Always read the status and the error body.
 | `GET /api/workspace` | | `{parts:[{id,name,meshes}],setups:[{id,name,json,updated,parts:[{id,name,quantity}]}]}`, setups newest first |
 | `POST /api/workspace` multipart | `files` repeated, 1–30 STEP files | `{ok:true,added:[names],skipped:[names],failed:[{name,error}]}`; identical name-and-bytes files are skipped |
 | Same, JSON | `{action:"save",name,setup}` | Saves a named setup (needs a name and ≥1 part with quantity > 0); `{ok:true}` |
-| `GET /api/processing` | | The 5 s poll: `{online,connectionOnly,assets:[{id,name,kind}],jobs,artifacts:[{id,job,name,kind}],serverTime,removalAllowed,configRevision}` |
+| `GET /api/processing` | | The 5 s poll: `{online,connectionOnly,runnerOutdated,assets:[{id,name,kind}],jobs,artifacts:[{id,job,name,kind}],serverTime,removalAllowed,configRevision}` |
 | Same | `?config=1` | Also `rapidRates`, `defaultPost`, `profiles`, `templateSources`, `machine`, `toolNumberOverrides`, `toolLibraries`, `screwWorkholding` |
 | Same | `?download=<artifact-id>` | Output of a complete job as an attachment. NC is refused with 409 when the job's safety result is not empty (`This output failed the safety check. Do not run it.`) or the job is held by the screw check. File name: see [Download names](#download-names) |
 | Same | `?download=<id>&view=1` | NC only: `text/plain` inline under its stored name, never 409 (the toolpath viewer reads it) |
 | Same | `?part=<part-id>` | Original STEP bytes; 404 if removed |
 | `POST /api/processing` multipart | `kind=post\|template\|tools`, `file` ≤5 MB | Post `.cps` containing `function onOpen(`; template `.f3dhsm-template` with at least one operation; tools `.tools`/`.json` that parses. `{ok:true,asset:{id,kind,name}}` |
 | Same, JSON | `{action:"settings",stock,machining}` | Saves `machine` = `{machining,clearance:{gap,margin,minimumWeb,cutterStrategy,rotations,operations}}`; origin must be `lower-left-top` and the post and template must exist. Adds the default plate recipe when it applies. `{ok:true,recipe:boolean}` |
-| Same, JSON | `{action:"tool-numbers",library,numbers}` | Unique integers 1–999 for every 4/5/6 mm tool in that library |
+| Same, JSON | `{action:"tool-numbers",library,numbers}` | Unique integers 1–999 for every flat end mill in that library (a tool with no type counts as one) |
 | Same, JSON | `{action:"rapid-rates",rapid:{xy,z}}` | Viewer-only rapid limits, mm/min, 60–100000; default `{xy:5080,z:2540}`; never changes posted NC |
-| Same, JSON | `{action:"screw-workholding",screws:{headDiameter,headHeight,clearance,enabled?}}` | Screw head used by the screw check, mm: diameter 0.5–50, height 0–50, clearance 0–25. Default 0.37 in × 0.25 in, clearance 0. `enabled:false` turns the screw check off (jobs are then `unchecked` and never held). Applies to jobs completed afterwards |
+| Same, JSON | `{action:"screw-workholding",screws:{headDiameter,headHeight,clearance}}` | Screw head used by the screw check, mm: diameter 0.5–50, height 0–50, clearance 0–25. Default 0.37 in × 0.25 in, clearance 0. Applies to jobs completed afterwards. Whether a job uses screws is `machining.workholding` in its setup |
 | Same, JSON | `{action:"generate",name,setup}` | Validates, freezes and queues a job (name cut to 100 characters); `{id}` |
 | Same, JSON | `{action:"retry",id}` | Failed or cancelled job → new queued job with the same snapshot plus `retryOf`; `{id}` |
 | Same, JSON | `{action:"cancel",id}` | Queued or running → cancelled |
 | Same, JSON | `{action:"approve-screws",id,acknowledged:true}` | Releases a held job's NC files and stores the approval time; refused without `acknowledged:true` or when the job is not held |
 | Same, JSON | `{action:"cancel-screws",id}` | Marks a held job cancelled (`Cancelled: screw workholding risk`); its record and files stay, its outputs are no longer offered |
 | `GET /api/profiles` | | `{profiles,sources}` |
-| `POST /api/profiles` | Whole profiles object with the current `revision`, ≤1 MB | Validates and saves; `{profiles}` with the next revision; 409 if the revision is stale |
+| `POST /api/profiles` | Whole profiles object with the current `revision`, ≤1 MB | Validates and saves; `{profiles}` with the next revision; 409 if the revision is stale. See [Profiles](#profiles) |
 | `GET /api/preview` | `?job=<complete-job-id>` | `{name,stock:{w,h,t,material},placed,placements:[{id,part,sheet,matrix}],parts:[{id,name,w,h,t,path,available,triangles?}],tools:[{number,name,diameter,fluteLength,overallLength,shaftDiameter}],rapidRates,files:[{id,name,kind}],checks:[string],screws}`. `matrix` is row-major, STEP mm → work mm (lower-left, stock top). `files` are NC and run order only. `screws` is the full screw result below |
 | `POST /api/remove` | `{kind:"job"\|"setup"\|"part",id,confirmed:true}`, ≤64 KB | Removes in one transaction; `{ok:true}` |
 | `POST /api/runner` | [Runner protocol](#runner-protocol) | |
 
 **Poll jobs**, newest first: `{id,name,status,stage,created,error,parts:[{id,name,quantity}],retryOf,progress,heartbeatAt,attempts,maxAttempts}`.
 Complete jobs add `checked`, `checks` and
-`screws:{status:"checked"|"unchecked",held,approved,unsafeParts:[{placement,name,sheet,holes,plan?:{selected,fallback,issues}}]}`.
+`screws:{status:"checked"|"unchecked"|"not-needed",held,approved,unsafeParts:[{placement,name,sheet,holes,plan?:{selected,fallback,issues}}]}`.
+`not-needed` means the job holds parts without screws (`workholding:"none"`).
 
 `artifacts` lists complete jobs' files. `online` means a runner was seen in the
 last 30 s; `connectionOnly` that every online runner is in connection-test mode;
+`runnerOutdated` that, in the last 30 s, an online runner asked for work while jobs
+were queued and none suited its capabilities (the page then shows "Fusion add-in
+needs update");
 `removalAllowed` that `BEANCAM_LOCAL_DELETE=true`. `configRevision` hashes the
 assets and the `cam-profiles`, `tool-number-overrides`, `machine`, `rapid-rates`,
 `default-post` and `screw-workholding` settings. `heartbeatAt` is the lease minus
@@ -111,10 +115,13 @@ run** and hides the NC downloads.
 
 Computed at `complete` from the run order's `screwHoles` and the NC that runs after
 the screw stop (`lib/screw-check.ts`, `screw-selection.ts`); stored as
-`job-screws:<id>`; never fails a job.
+`job-screws:<id>`; never fails a job. A job frozen with `workholding:"none"` is not
+checked: it stores `{status:"unchecked",reason,notNeeded:true}` and is never held.
+The support estimate uses the job's frozen `materialKind` (metals are treated as
+stiffer); jobs frozen without one are judged by the material's name.
 
 ```
-{status:"unchecked",reason}
+{status:"unchecked",reason,notNeeded?}
 {status:"checked",settings,selectionVersion:1,
  sheets:[{sheet,unchecked?,holes:[{placement,x,y,diameter,counterbored?,safe,
           interferenceMm?,selected,conflict?:{file,line,stage,tool,rapid}}]}],
@@ -153,25 +160,76 @@ Types are in `app/src/lib/model.ts`. An illustrative setup (not cutting advice):
 
 - Everything is mm, mm/min, RPM and degrees. Display units never change stored
   values. `x`,`y` are the lower-left of the rotated bounds; sheets count from 1.
+- `stock.material` is the name of a material in the profiles' material list,
+  matched ignoring case and spacing. Any other name is refused when a recipe is
+  selected.
 - `cutterStrategy` is `maximum-diameter` ("Largest cutter that fits", the default
-  when absent) or `minimise-tool-changes` ("One 4 mm cutter").
+  when absent) or `minimise-tool-changes` ("Smallest cutter only").
+- `machining.workholding` is `"screws"` (the default when absent) or `"none"`
+  ("My own method"). Any other value is refused.
 - Optional: `stock.minimumWeb`, `stock.operations`
   (`{name,diameter,radialAllowance,leadReach,external}`), and
-  `machining.onePathManufacturing`.
+  `machining.onePathManufacturing` (refused unless a plate recipe is selected,
+  one cutter is used throughout and workholding is `"screws"`).
 - Limits: 100 copies per part, 300 copies and 300 sheets per setup, 24 rotations,
   30 clearance operations.
 - Part and stock thickness must agree within 0.01 mm when a recipe
   (`machining.profile`) is selected, otherwise within 0.15 mm.
 
 A job snapshot is the setup plus `schema:1`, `parts:[{id,name,geometry}]`, the
-resolved `camProfile` and, for retries, `retryOf`. For a plate recipe `camProfile`
-holds the recipe constants, `cutterStrategy`, `geometrySelection:"plate-brep-v1"`,
-`boreMaxDiameter:7.5`, `pocketFinishing`, `featureFit`, `entryFit`,
-`entryFallback:"4mm-quarter-helix-v1"`, optionally
-`singleTool:"polycarbonate-5-or-4-v1"`, `output` (`split`, optional `combined`) and
-`operations`, each with its ordered cutter `candidates` (tool geometry, tool number
-and cutting values). STEP bytes and the template and post are fetched by ID at
-claim time; a snapshot alone is not a backup of the files.
+resolved `camProfile` and, for retries, `retryOf`. STEP bytes and the template and
+post are fetched by ID at claim time; a snapshot alone is not a backup of the files.
+
+For a plate recipe `camProfile` holds:
+
+| Field | Value |
+|---|---|
+| `material`, `materialName`, `materialKind` | The material's id, its name, and `metal`, `plastic` or `wood` |
+| `workholding` | `screws` or `none` |
+| `recipe` | Version 2 constants: `workholding.parts` (`screws-through-part-holes` or `none`), `installScrewsAfter:"bores"` for screws only, no tabs, no onion skin, split output with outside contours last, and `cutters:"by-size-v1"` |
+| `cutterStrategy` | As in the setup |
+| `geometrySelection` | `plate-brep-v1` |
+| `boreMaxDiameter` | Computed: 1.875 × the smallest ticked cutter's diameter, rounded to 0.0001 mm (7.5 for a 4 mm cutter) |
+| `pocketFinishing`, `featureFit`, `entryFit` | Wall finishing on or off; `fusion-planar-offset-v1`; `minimum-helix-v1` |
+| `entryFallback` | `quarter-helix-v1`: the operation's smallest cutter may retry a pocket entry with a helix a quarter of its diameter |
+| `singleTool` | `single-cutter-v1`, only for plastic and wood or composite jobs with "Largest cutter that fits": one of the candidates does the whole job |
+| `output` | `split:"operation-and-tool"`, optional `combined:"same-tool-pauses-v1"` |
+| `operations` | Each with its ordered cutter `candidates` (tool geometry, tool number and cutting values), largest first |
+
+Jobs frozen earlier keep their older values, which stay valid:
+`entryFallback:"4mm-quarter-helix-v1"` (the 4 mm cutter with a 1 mm helix),
+`singleTool:"polycarbonate-5-or-4-v1"`, `boreMaxDiameter:7.5`, and no
+`workholding`, `materialName`, `materialKind` or `recipe.cutters`.
+
+## Profiles
+
+The `cam-profiles` setting, read and written through `/api/profiles`
+(`lib/cam-profiles.ts`):
+
+```
+{revision,
+ materialList:[{id,name,kind:"metal"|"plastic"|"wood"}],
+ tools:[{id,name,number,diameter,flutes,fluteLength,overallLength,shaftDiameter,
+         bodyLength,shoulderLength,gaugeLength}],
+ materials:[{id,tool,material,rpm,feed,plunge,ramp,stepdown,stepover,coolant,
+             finishing?,enabled}],
+ templates:[...]}
+```
+
+- `materialList` holds 1 to 40 materials with different names (≤60 characters).
+  When it is absent the three defaults apply: `polycarbonate` (plastic), `6061`
+  and `7075` (metal), named Polycarbonate, 6061 aluminum and 7075 aluminum.
+- `materials` holds one cutting-value profile per tool and material; `material` is
+  a material id. `enabled` is the "Use this cutter for …" tick.
+- A profile saved before the tick existed has no `enabled`. It then counts as
+  ticked only for 4, 5 and 6 mm tools (4 and 5 mm for `polycarbonate`)
+  (`cutterEnabled`). Every save writes `enabled` explicitly.
+- Per material, at most 6 tools may be ticked, each a different diameter. A save
+  that breaks this, or that keeps profiles for a removed material, is refused.
+- Tool diameters are mm, 0.01–100; any size is accepted.
+- Cutter roles are derived from the ticked tools by `stageCutters`
+  (`lib/plate-recipe.ts`); the rules are in the
+  [specification](../PROJECT-CONTEXT.md#machining-decisions).
 
 ## Database
 
@@ -190,7 +248,8 @@ claim time; a snapshot alone is not a backup of the files.
 
 There are no foreign keys; handlers enforce the relations and removal rules.
 Settings keys: `machine`, `cam-profiles`, `tool-number-overrides`, `default-post`,
-`rapid-rates`, `screw-workholding`, `runner-mode:<runner>`, and per job
+`rapid-rates`, `screw-workholding`, `runner-mode:<runner>`,
+`runner-outdated:<runner>`, and per job
 `job-summary:<id>`, `job-progress:<id>`, `job-attempts:<id>`, `job-checks:<id>`,
 `job-screws:<id>`. Assets never change once stored; there is no route to delete one.
 
@@ -208,9 +267,14 @@ contours). Wall finishing is off. Otherwise nothing is added.
 runner was seen.
 
 Capabilities: `cam-profiles-v1`, `operation-tool-output-v1`, `feature-fit-v1`,
-`plate-recognition-v1`, `same-tool-pauses-v1`, `4mm-quarter-helix-v1`. A job is
-only given to a runner that has every capability its snapshot needs (a recipe,
-split output, feature fit, geometry selection, combined output, entry fallback).
+`plate-recognition-v1`, `same-tool-pauses-v1`, `4mm-quarter-helix-v1`,
+`cutter-sets-v1`. A job is only given to a runner that has every capability its
+snapshot needs: in that order, a recipe (`camProfile`), split output, `featureFit`,
+`geometrySelection`, combined output, any `entryFallback`, and `recipe.cutters`.
+Every plate-recipe job made now has `recipe.cutters`, so it needs `cutter-sets-v1`
+(add-in 0.9.0). When a runner asks for work, jobs are queued and none suits it,
+the server notes `runner-outdated:<runner>`, which the poll reports as
+`runnerOutdated`.
 
 - `claim` → `{job:null}` or `{job:{id,token,snapshot,files,assets}}`, with
   `files:[{id,name,bytes}]` (base64 STEP) and `assets:[{kind,name,bytes}]` (post and
@@ -249,9 +313,11 @@ Jobs without a plate recipe produce `sheet-N.f3d` and `sheet-N.nc`.
 **Run order.** Schema 1 lists the operation groups. Schema 2 (plate recipes) adds
 per-feature evidence: identity, depth, the cutter tests in preference order and
 geometry digests. It also carries `screwHoles`
-(`[{placement,x,y,diameter,counterbored?}]`, work mm), `singleTool` for
-single-cutter polycarbonate, the `installScrewsAfter` marker on the last bore
-group, and `combined` for one-path jobs:
+(`[{placement,x,y,diameter,counterbored?}]`, work mm), `singleTool` (the tool
+number used) for single-cutter jobs, the `installScrewsAfter` marker on the last
+bore group, and `combined` for one-path jobs. A job with `workholding:"none"` has
+no `installScrewsAfter` marker, must not carry `screwHoles`, and may have a sheet
+with no bore group. `combined` is:
 `{file,tool,groups,pauseBetweenGroups:true,parkAfterBores:true,machineHome:{x:0,y:0,z:0}}`.
 What the server requires of it is listed under
 [Completion evidence](ARCHITECTURE.md#completion-evidence).
@@ -259,7 +325,8 @@ What the server requires of it is listed under
 ### Download names
 
 Stored names never change. NC downloads are renamed by `lib/output-names.ts` to
-`<Job>-sheet<n>-T<tool>_<diameter>mm-op<sequence>.nc` (for example `MyJob-sheet1-T1_4mm-op1.nc`)
+`<Job>-sheet<n>-T<tool>_<diameter>mm-op<sequence>.nc` (for example `MyJob-sheet1-T1_4mm-op1.nc`;
+the diameter is in mm to at most 3 decimals, so a 1/4 in cutter gives `6.35mm`)
 and `<Job>-T<tool>_<diameter>mm-one-path.nc`; other files become
 `<Job>-<stored name>`. Spaces are removed from the job name.
 
@@ -291,6 +358,6 @@ viewer rapids and feed readout show in in/min.
 ## Material-specific pocket stepdown
 
 A pocket-roughing operation in a recipe may carry `materialStepdowns`, a map from
-`polycarbonate`, `6061` or `7075` to a positive mm value (≤1000). When the job's
+a material id in the material list to a positive mm value (≤1000). When the job's
 material has an entry it becomes the frozen `overrides.maximumStepdown`; otherwise
 the operation's common override applies, then the tool profile's stepdown.

@@ -1,6 +1,6 @@
 # BeanCAM architecture
 
-Checked against the source on November 12, 2026. Paths are relative to the
+Checked against the source on November 13, 2026. Paths are relative to the
 repository root. The intended behaviour is in the [specification](../PROJECT-CONTEXT.md);
 what has been verified is in the [status](../PROJECT-STATUS.md).
 
@@ -54,13 +54,13 @@ Component files are in `app/src/components/`; `lib/` and `workers/` are under
 | Source viewing | `StepViewer.tsx`, `CadScene.tsx`, `lib/cad-thumbnail.ts`, `cad-geometry.ts` | 3D STEP viewer and thumbnails |
 | Shared 3D setup | `lib/three-stage.ts` | Renderer, lights, Z-up camera, orbit, fit and views for both viewers |
 | Job views | `ToolpathViewer.tsx`, `JobProgress.tsx`, `RemoveDialog.tsx`, `ScrewRiskDialog.tsx` | Toolpath viewer, progress, confirmed removal, screw review (Approve / Cancel job) |
-| Settings UI | `ProfileEditor.tsx`, `ToolLibraryPanel.tsx` | Tool, material and recipe profiles; tool-library reference |
+| Settings UI | `ProfileEditor.tsx`, `ToolLibraryPanel.tsx` | Material list, tools, per-material cutter ticks and cutting values, recipes; tool-library reference |
 | Geometry and layout | `lib/domain.ts`, `shapes.ts`, `layout.ts`, `plate-orientation.ts` | Projected outlines, feature-up orientation, thickness and spacing checks |
 | Nesting | `lib/nesting.ts`, `nesting-pass.ts`, `nest-client.ts`, `workers/nesting.ts` | Timed multi-start search in a browser worker, progress and Stop |
 | STEP reading | `app/scripts/cad-worker.cjs` | `occt-import-js` in a worker thread |
 | Request safety | `lib/host-check.ts`, `request-limit.ts`, `store.ts` (`guard`) | Host allow-list, size- and time-limited body reads, Origin check |
 | Storage | `lib/workspace.ts`, `store.ts`, `profile-store.ts`, `job-progress.ts`, `setup-parts.ts`, `tool-library.ts` | Workspace → database, queue index and job summaries, profiles, template and tool-library parsing |
-| Machining contract | `lib/cam-profiles.ts`, `plate-recipe.ts`, `default-recipe.ts`, `model.ts` | Validate and freeze the recipe and cutter candidates; default plate recipe; default cutter strategy |
+| Machining contract | `lib/cam-profiles.ts`, `plate-recipe.ts`, `default-recipe.ts`, `model.ts`, `bean-feeds.ts` | Material list and cutter ticks; cutter roles by size; validate and freeze the recipe, workholding and cutter candidates; default plate recipe; default cutter strategy; the optional Team 1833 preset |
 | Preflight | `lib/cam-readiness.ts` | What is still missing before Create CAM |
 | Completion evidence | `lib/job-artifacts.ts`, `combined-output.ts` | Checks the add-in's files and run-order evidence before a job completes |
 | Posted-NC safety check | `lib/gouge-check.ts`, `toolpath-check.ts`, `side-check.ts` | Rejects NC that cuts into a placed part; stored per job |
@@ -118,11 +118,14 @@ The user's template, post and tool library are required inputs and are not shipp
    holes stay reserved. Spacing is the larger of the configured spacing and what
    the outside cutter needs (`effectiveGap` in `lib/shapes.ts`).
 4. **Generate.** The server revalidates the setup against its own parts, assets and
-   profiles, resolves the recipe for the material and cutter strategy, and freezes
+   profiles, resolves the recipe for the material, cutter strategy and workholding
+   (see [Cutter choice](#cutter-choice)), and freezes
    layout, part names, geometry and machining values into a job snapshot. STEP
    bytes and the template and post stay separate records referenced by ID.
 5. **Claim.** The add-in polls every 5 s. Claims are transactional and first-in,
-   first-out among jobs the runner's capabilities allow. Each claim gets a token
+   first-out among jobs the runner's capabilities allow (new plate-recipe jobs
+   need `cutter-sets-v1`; an add-in without it makes the page show "Fusion add-in
+   needs update"). Each claim gets a token
    and a 60 s lease that heartbeats and progress renew. A runner that claims again
    before reporting progress gets its job back with a new token.
 6. **Fusion.** For each occupied sheet the add-in imports each STEP file once,
@@ -145,6 +148,39 @@ Fusion's design geometry is in cm; stored and browser geometry and tool values a
 in mm. Do not change those conversions without the placement and stock tests and a
 real readback.
 
+## Cutter choice
+
+Nothing in the server names a cutter size or a material. `resolveProfile`
+(`lib/cam-profiles.ts`) works from three inputs:
+
+- **The material** from the profiles' material list (`materialOf`), with its type:
+  metal, plastic or wood. A configuration saved without a list has the three
+  defaults.
+- **The ticked cutters** for that material (`enabledCutters`), largest first: at
+  most 6, one per diameter. A profile saved before ticks existed counts as ticked
+  only for 4, 5 and 6 mm tools, or 4 and 5 mm for polycarbonate (`cutterEnabled`).
+- **The cutter strategy.**
+
+`stageCutters` (`lib/plate-recipe.ts`) turns these into each stage's ordered
+candidates:
+
+| | Bores | Pockets | Outside contours |
+|---|---|---|---|
+| Metal, largest that fits | Smallest | All, largest first | All but the smallest (all, if only one) |
+| Plastic or wood, largest that fits | All | All | All |
+| Smallest cutter only | Smallest | Smallest | Smallest |
+
+For plastic and wood the job is frozen as `singleTool:"single-cutter-v1"`: the
+add-in uses one candidate for the whole job and restarts with the next smaller one
+if a feature rejects it. A larger candidate is dropped before freezing when its
+values are incomplete; the smallest must be complete. The snapshot also gets
+`boreMaxDiameter` (1.875 × the smallest ticked cutter) and
+`entryFallback:"quarter-helix-v1"`. The frozen fields are listed in the
+[API reference](API-AND-DATA.md#setup-and-snapshot); how the add-in applies them
+is in the [add-in guide](../app/fusion/README.md#what-the-runner-does).
+
+The wood rules are BeanCAM's own choice (the plastic rules), not a shop's practice.
+
 ## Completion evidence
 
 For plate-recipe jobs `validateArtifacts` (`lib/job-artifacts.ts`) accepts a result
@@ -153,17 +189,25 @@ only when, for every occupied sheet:
 - exactly the expected files are present (F3D, run order, one NC per stage and
   tool, and the one-path file when requested);
 - every planned operation is covered once, stages are in order, each NC file's
-  tool matches the job, and the screw-installation stop follows the last bore file;
+  tool matches the job, and the screw-installation stop follows the last bore file
+  (a job with `workholding:"none"` must have no stop and no `screwHoles`, and may
+  have no bore file);
 - every recognized feature carries evidence: identity, cutting depth and tool; for
   bores, the opening; for pockets and contours, each candidate cutter's test in
   preference order (clearing offset, flute length, helical entry area), so that no
   fitting preferred cutter was skipped and the chosen cutter passed;
 - an offset or entry Fusion could not compute is recorded as a rejection, never as
   a pass;
-- a 4 mm small-helix fallback appears only after every normal cutter failed, with
-  its own evidence;
+- a small-helix fallback appears only after every normal cutter failed, uses the
+  operation's smallest cutter with a helix a quarter of its diameter, and has its
+  own evidence;
 - counterbores carry Fusion's own toolpath result;
-- a polycarbonate single-cutter job uses one approved 4 or 5 mm tool on every sheet.
+- a single-cutter job uses one of its frozen candidates on every sheet, and every
+  bored hole is larger than that cutter.
+
+Jobs frozen with the older `4mm-quarter-helix-v1` and `polycarbonate-5-or-4-v1`
+values are still checked by their original rules (4 mm with a 1 mm helix; one 4 or
+5 mm tool in polycarbonate).
 
 Jobs made from a Fusion template without a plate recipe only need one F3D and one
 NC per sheet.
@@ -178,8 +222,9 @@ counterbored. If a program cannot be read, no hole on that sheet counts as safe.
 
 `lib/screw-selection.ts` then selects screws per part: at least two separate
 positions, clear holes first, spread so that no area or arm of the part is left far
-from a screw. The spacing target depends on part width, thickness and material. It
-is a planning rule, not a strength calculation.
+from a screw. The spacing target depends on part width, thickness and the
+material's type: metals are treated as stiffer and allow wider spacing than
+plastics, wood and composites. It is a planning rule, not a strength calculation.
 
 A part needs a decision when it has fewer than two usable positions, a selected
 no-go hole, an unmeasurable hole, or an area without enough support. Then the job
@@ -187,6 +232,9 @@ is held (`lib/screw-workholding.ts`): NC downloads answer 409 until
 `approve-screws` (with `acknowledged: true`) or `cancel-screws`, which marks the job
 cancelled and keeps its record. Jobs whose run order has no hole list are
 "unchecked" and are not held.
+
+A job made with **My own method** (`workholding:"none"`) skips all of this: no
+screw stop, no screw check, no hold. The poll reports its screws as `not-needed`.
 
 ## Polling and stored results
 
@@ -219,8 +267,9 @@ and its progress, attempt, summary, safety and screw rows.
 pause hooks to a temporary copy of a compatible grblHAL post. It groups by stage,
 not by feature, and uses `G53` machine zero, never the post's `G28`. The stored
 post is not modified. `lib/combined-output.ts` checks the resulting manifest and
-program. The option is frozen into new jobs and requires runner capability
-`same-tool-pauses-v1`.
+program. The option is frozen into new jobs, requires runner capability
+`same-tool-pauses-v1`, and is refused unless the job uses one cutter throughout
+and holds parts with screws.
 
 ## Attribution
 

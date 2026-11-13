@@ -27,7 +27,9 @@ A fresh install has no parts, machine files, profiles or jobs. The app starts
 without a runner; generating needs Fusion with the add-in connected, a template, a
 post and complete cutting values. Defaults on a fresh install: 24 × 24 × 0.25 in
 stock, 6 mm part spacing, 0.5 in edge margin, 15° rotation steps, "Largest cutter
-that fits". Values saved in Settings win over these.
+that fits", parts held by screws through bored holes, and the materials
+Polycarbonate, 6061 aluminum and 7075 aluminum. Values saved in Settings win over
+these.
 
 To keep the server running after you close the terminal on macOS or Linux:
 
@@ -78,15 +80,20 @@ In Settings:
 1. Upload your template (`.f3dhsm-template`, must contain operations), post (`.cps`)
    and tool library (`.tools` or `.json`). Uploaded templates and posts are selected
    automatically.
-2. Copy your 4, 5 and 6 mm cutters into the tool profiles and complete a material
-   profile for each cutter and material you will cut.
-3. Save. If the template has a Bore, a 2D Adaptive with stock to leave and two 2D
+2. Under **CAM profiles → Materials**, list the materials you cut and give each a
+   type (Metal, Plastic, Wood or composite).
+3. Under **Tools**, copy your flat end mills from the library (any diameter, metric
+   or inch). Under **Material profiles**, tick **Use this cutter for …** for each
+   cutter BeanCAM may use with a material (at most 6 per material, one per
+   diameter) and complete its cutting values. Tool numbers can be set for every
+   flat end mill in a library.
+4. Save. If the template has a Bore, a 2D Adaptive with stock to leave and two 2D
    Contour operations, a **Plate recipe** is added and selected. Otherwise add a
    plate recipe and map its stages (bores, pocket roughing, pocket wall finishing,
    outside contours) to the template's operations yourself.
-4. Set the screw head size under **Screw workholding** (or untick **Check screw
-   holes** if you hold parts another way) and the rapid limits used for the
-   viewer's time estimate.
+5. Set the screw head size under **Screw workholding** and the rapid limits used
+   for the viewer's time estimate. Whether a job uses screws at all is chosen per
+   job in Create CAM (**Hold parts with**), not here.
 
 An incomplete draft can be saved; Create CAM refuses a job whose needed values are
 missing. With no operation template selected, Create CAM is refused, because a job
@@ -124,7 +131,23 @@ Git, the add-in ZIP and a copy of the source contain none of your data.
 7. Update the add-in as described in the
    [add-in guide](../app/fusion/README.md#updating): copy every `.py` file and
    `BeanCAM.manifest`, keep `config.json`, quit and restart Fusion, and confirm the
-   log says `Runner starting (version 0.8.0)`.
+   log says `Runner starting (version 0.9.0)`.
+
+What to expect after upgrading to the version with user-defined materials and
+cutter sets (add-in 0.9.0):
+
+- **Update the add-in.** Every new plate-recipe job needs the add-in capability
+  `cutter-sets-v1`. An older add-in stays connected but is not given these jobs;
+  they wait in the queue and the header shows **Fusion add-in needs update**.
+- Saved profiles keep their meaning. They have no material list and no ticks, so
+  until you save the profiles again BeanCAM uses the three original materials,
+  4, 5 and 6 mm cutters for 6061 and 7075, and 4 and 5 mm for polycarbonate.
+  Saving writes these ticks; change them afterwards if you want other cutters.
+- "One 4 mm cutter" is now **Smallest cutter only**. A saved choice carries over.
+- The **Check screw holes** tick in Settings is gone, and the screw check runs for
+  every job held by screws. If you had turned it off, choose **My own method**
+  under **Hold parts with** in Create CAM instead.
+- Jobs frozen earlier, and retries of them, keep their old settings and stay valid.
 
 What to expect after upgrading from a version before 0.2.0:
 
@@ -134,8 +157,8 @@ What to expect after upgrading from a version before 0.2.0:
 - Existing recipes are kept as they are, including pocket wall finishing.
 - Older completed jobs are checked once against today's safety check and may then
   show **Do not run**; regenerate those. Their screws show as not checked.
-- An add-in older than 0.8.0 is not given jobs made with a plate recipe, because it
-  lacks the `4mm-quarter-helix-v1` capability. Update it.
+- An add-in older than 0.9.0 is not given new jobs made with a plate recipe.
+  Update it.
 
 ## Tests
 
@@ -148,7 +171,7 @@ npm run build
 
 | Command | What it covers |
 |---|---|
-| `npm test` | `tsx --test tests/*.test.ts`: layout and nesting, plate orientation, recipes and cutter choice, completion evidence, NC reading, safety checks, screw check, output names, minimum blank, workspace and default recipe. Then `scripts/test-*.cjs`: request limits, API and queue, tool library, profiles, runner link, toolpath viewer data, job recovery, removal, host check, STEP upload. Route tests use temporary databases |
+| `npm test` | `tsx --test tests/*.test.ts`: layout and nesting, plate orientation, recipes and cutter choice, cutter sets and materials, completion evidence, NC reading, safety checks, screw check, output names, minimum blank, workspace and default recipe. Then `scripts/test-*.cjs`: request limits, API and queue, tool library, profiles, runner link, toolpath viewer data, job recovery, removal, host check, STEP upload. Route tests use temporary databases |
 | `npm run test:runner` | Twelve Python scripts through `scripts/run-python.cjs` (first Python 3.9+ among `python3`, `py -3`, `python`, or `PYTHON`): placement, stock and origin, profile patching, output grouping, cutter fit, bore and pocket recognition, connection, retry, one-path post hooks (needs Node), packaging. Uses stand-ins for the Fusion API |
 | `python3 scripts/package-runner.py --check` | Confirms `data/BeanCAM-Runner.zip` matches the current source |
 
@@ -180,14 +203,19 @@ NC in the viewer, and record what you tested in
 | "Invalid runner credential" (401) | The add-in's `key` differs from `BEANCAM_RUNNER_KEY` |
 | "Set BEANCAM_RUNNER_KEY on the server" (503) | Run `npm run setup:runner` and restart the server |
 | Fusion connected but a job waits | Connection-test mode is on, or the add-in is older than the job needs; check `BeanCAM-runner.log` |
+| **Fusion add-in needs update** in the header | The connected add-in cannot generate the waiting jobs. Install the current add-in as described in the [add-in guide](../app/fusion/README.md#updating) |
+| "Turn on at least one cutter for …" | No cutter is ticked for the job's material. Tick one under Settings → CAM profiles → Material profiles |
+| "Choose a material from your material list" | The stock material is not in Settings → CAM profiles → Materials. Pick a listed material or add it |
+| "Use only one cutter of each diameter for …" / "Use at most 6 cutters for …" | Untick cutters for that material until at most 6 remain, each a different diameter |
 | "Waiting for Fusion task handler" | A dialog or active command blocks Fusion; close it. Unstarted jobs time out after 60 s |
-| Old add-in still running | The log has no `Runner starting (version 0.8.0)` line: quit Fusion completely and start it again |
+| Old add-in still running | The log has no `Runner starting (version 0.9.0)` line: quit Fusion completely and start it again |
 | Thickness message before Create CAM | With a recipe selected the stock must match the part within 0.01 mm; use **Use part thickness** |
 | No cutter fits a feature | The job fails and lists each cutter's reason. Check the feature size against your cutters and tool profiles |
 | Job fails at completion: toolpath cuts into the part | The message names the file, line, tool and position. Open the F3D and check the selection and depth. Never bypass the check |
 | **Do not run** on an older job | Today's safety check found a problem; open the viewer to see it, then regenerate |
 | "Checking files…" | An older job is being checked; one job per poll |
-| **Review screws** | A part needs a no-go hole or lacks support. Open the viewer, then Approve or Cancel job. Adding holes to the part or changing the screw head size in Settings changes later jobs |
+| **Review screws** | A part needs a no-go hole or lacks support. Open the viewer, then Approve or Cancel job. Adding holes to the part or changing the screw head size in Settings changes later jobs. If you do not hold parts with screws, choose **My own method** in Create CAM |
+| A job held by screws fails because a sheet has no bored hole | Nothing on that sheet can be screwed down. Add a hole to a part, or choose **My own method** |
 | "Attempt 2 of 3" | The add-in stopped responding or reported a temporary failure; the job restarts from the beginning. After 3 attempts it fails; fix the cause and use Retry |
 | Profiles conflict | Another window saved profiles first; reload and repeat the edit |
 | No Remove buttons | Removal is off unless the server has `BEANCAM_LOCAL_DELETE=true` |
@@ -198,8 +226,9 @@ contains the runner key, but may contain file names.
 
 ## One path manufacturing
 
-Tick **One path manufacturing** in Create CAM for a single-cutter job. It adds one
-combined program per sheet and keeps the individual programs. Run one or the
+Tick **One path manufacturing** in Create CAM for a job that uses one cutter
+throughout and is held by screws through bored holes; the tick appears only then.
+It adds one combined program per sheet and keeps the individual programs. Run one or the
 other, never both.
 
 - Pauses come between stage groups, not after every pocket.

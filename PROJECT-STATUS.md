@@ -1,6 +1,6 @@
 # BeanCAM status
 
-November 12, 2026. Web app 0.2.0-alpha.1, Fusion add-in 0.8.0. The intended
+November 13, 2026. Web app 0.2.0-alpha.1, Fusion add-in 0.9.0. The intended
 behaviour is in [PROJECT-CONTEXT.md](PROJECT-CONTEXT.md); this page says what has
 been checked and how.
 
@@ -10,7 +10,8 @@ been checked and how.
 |---|---|
 | Automated tests (web app and add-in logic) | Pass |
 | Whole flow in a browser with a stand-in runner | Completed once |
-| Add-in 0.8.0 in real Fusion | **Not run** |
+| Add-in 0.9.0 in real Fusion | **Not run** |
+| User-defined materials, cutters by size, "My own method" | Stand-in tests only |
 | Older add-in in real Fusion (October 2026) | Verified on a few parts, macOS only |
 | Cutting on a machine | **Never verified** |
 
@@ -18,10 +19,11 @@ Treat every program as untested until you have reviewed and simulated it yoursel
 
 ## Verified
 
-**Automated tests, November 12, 2026.** Run from `app/`:
+**Automated tests, November 13, 2026.** Run from `app/`:
 
 - `npm test`: unit tests in `tests/*.test.ts` (layout and nesting, plate
-  orientation, recipes and cutter choice, completion evidence, NC reading, the
+  orientation, recipes and cutter choice, cutter sets and materials
+  (`tests/cutter-sets.test.ts`), completion evidence, NC reading, the
   posted-NC safety checks, the screw check, output names, workspace and default
   recipe) plus route tests in `scripts/test-*.cjs` (uploads, queue, runner link,
   recovery and retry, removal, host check, request limits, viewer data). All pass.
@@ -29,6 +31,10 @@ Treat every program as untested until you have reviewed and simulated it yoursel
   patching, cutter fit, bore and pocket recognition, connection and retry handling,
   one-path post hooks, packaging). All pass. These use stand-ins for the Fusion
   API; they do not run Fusion's CAD/CAM kernel.
+- The cutter rules were generalised from fixed 4, 5 and 6 mm sizes to "any ticked
+  flat end mills, by size". For a 4/5/6 mm set the tests show the generalised
+  rules reproduce the previous behaviour exactly, including for settings saved
+  before the change.
 
 **Browser run with a stand-in runner, November 12, 2026.** One run through the
 browser completed the whole flow from STEP upload to completed job, with a
@@ -54,10 +60,18 @@ made since.
 
 ## Not verified
 
-- **Add-in 0.8.0 has not been run in real Fusion from BeanCAM**, on Windows or
-  macOS. That includes everything new in it: counterbores and stepped pockets, the
-  helix entry checks and the 4 mm small-helix fallback, single-cutter polycarbonate,
-  the bored-hole list used by the screw check, and the 0.5 in retracts.
+- **Add-in 0.9.0 has not been run in real Fusion from BeanCAM**, on Windows or
+  macOS; neither was 0.8.0. That includes everything new in both: counterbores and
+  stepped pockets, the helix entry checks and the small-helix fallback,
+  single-cutter jobs, the bored-hole list used by the screw check, the 0.5 in
+  retracts, and cutter sets.
+- **Nothing in the November 13 change has been run in real Fusion or cut.** Outside
+  the stand-in tests these are untested:
+  - cutter sizes other than 4, 5 and 6 mm, including inch cutters;
+  - materials other than the original three, and every wood or composite job;
+  - **My own method** workholding (no screw stop, no screw check).
+- The wood and composite rules are BeanCAM's own choice (the same as the plastic
+  rules). They are not taken from any shop's practice.
 - Changes made to the add-in after October 26 and before 0.8.0 (explicit
   inside/outside side selection for contours, retry and connection fixes) were also
   never run in real Fusion.
@@ -78,10 +92,21 @@ made since.
 - Flat plates only, one solid per STEP file, machined from one side. Islands,
   undercuts, sloped or curved pocket walls, countersinks and features on both sides
   stop for review.
-- Bores cover through holes larger than the cutter up to 7.5 mm. No blind bores.
-- Plate recipes use 4, 5 and 6 mm flat end mills only. Materials are polycarbonate,
-  6061 and 7075.
-- One path manufacturing needs a compatible grblHAL post.
+- Bores cover through holes larger than the bore cutter up to 1.875 × its diameter
+  (7.5 mm for a 4 mm cutter). No blind bores.
+- Flat end mills only: no ball, bull-nose, chamfer or drill tools. At most 6
+  cutters per material, one per diameter.
+- The work origin is always the lower-left corner of the stock, at the stock top.
+- The template's pocket roughing must use a helical ramp.
+- Pocket finishing and outside contours always retract to 0.5 in above the stock.
+- Cutters 5 mm and larger rough pockets at full depth unless a pocket stepdown is
+  set; smaller cutters keep their depth passes. The 5 mm threshold is fixed.
+- No tabs and no onion skin, with either workholding choice. With **My own
+  method**, nothing BeanCAM does keeps a part in place when it is cut free.
+- One path manufacturing needs a compatible grblHAL post, one cutter throughout
+  and screw workholding.
+- The Team 1833 feeds and speeds preset covers only single-flute 4, 5 and 6 mm
+  tools and the three original materials.
 - Jobs made with only a Fusion template and no plate recipe are not safety-checked
   (BeanCAM does not know their cutters).
 - The viewer shows tool-centre paths. It does not simulate material removal, tool
@@ -105,8 +130,12 @@ the code, but only the `local` workspace is ever used.
 
 ## Next checks
 
-1. Install add-in 0.8.0 in Fusion (Windows and macOS) and generate a plate with
+1. Install add-in 0.9.0 in Fusion (Windows and macOS) and generate a plate with
    bores, a blind pocket, a counterbore and an outside contour; reopen the F3D.
-2. Generate a polycarbonate job and an aluminum job using all three cutters.
-3. Confirm the safety check and the screw check on that real output.
-4. Air-cut, then cut, one job on a real machine, including one path manufacturing.
+2. Generate a polycarbonate job and an aluminum job using 4, 5 and 6 mm cutters and
+   compare them with the earlier behaviour.
+3. Generate a job with an inch cutter set, one with a wood or composite material,
+   and one with **My own method**; check the bore limit, the entry retry and that
+   no screw stop appears.
+4. Confirm the safety check and the screw check on that real output.
+5. Air-cut, then cut, one job on a real machine, including one path manufacturing.

@@ -1,6 +1,6 @@
 # BeanCAM specification
 
-Current as of November 12, 2026. This document says what BeanCAM is meant to do and
+Current as of November 13, 2026. This document says what BeanCAM is meant to do and
 the decisions behind it. [PROJECT-STATUS.md](PROJECT-STATUS.md) records what has
 actually been verified; a statement here is not proof that it works.
 
@@ -45,7 +45,8 @@ tracking, bill of materials, inventory, ordering, shared login).
 ## Workflow
 
 1. Upload STEP parts and set quantities.
-2. Enter stock size and material; choose the cutter strategy if wanted.
+2. Enter stock size and material; choose the cutter strategy and how the parts are
+   held if wanted.
 3. **Create CAM** nests the parts and queues a validated, frozen arrangement.
 4. Follow processing, answer the screw review if one appears, check the posted NC in
    the toolpath viewer, download F3D, NC and run order.
@@ -64,21 +65,57 @@ layout has problems. It never silently re-nests over hand edits.
 
 Changes to anything in this section need the owner's approval.
 
+**Materials**
+
+- Materials are the user's own list (Settings → CAM profiles → Materials), 1 to 40
+  of them. Each has a name and a type: **Metal**, **Plastic** or **Wood or
+  composite**. A new install starts with Polycarbonate (plastic), 6061 aluminum
+  and 7075 aluminum (metal).
+- The type decides two things: the cutter rule below, and the screw-support
+  estimate (metals are treated as stiffer, so their screws may be further apart).
+- The metal and plastic rules are the ones BeanCAM already had for aluminum and
+  polycarbonate. **The wood and composite rules are BeanCAM's own choice: they are
+  the same as the plastic rules. They are not taken from any shop's practice and
+  have not been cut.**
+- Removing a material also removes its cutting values.
+
 **Cutters**
 
-- Default cutter strategy: **Largest cutter that fits**.
-  - Aluminum (6061, 7075): bores 4 mm; pockets 6, then 5, then 4 mm; outside
-    contours 6, then 5 mm. The first cutter that passes every fit check is used.
-  - Polycarbonate: one cutter for the whole job on every sheet: 5 mm when a complete
-    5 mm profile exists and every feature accepts it, otherwise 4 mm. Never mixed.
-- **One 4 mm cutter** stays selectable: 4 mm for every operation.
-- If no normal cutter can enter a small pocket, a 4 mm cutter that fits may retry
-  with a 1 mm minimum helix. There is no plunge and no smaller-tool fallback.
+- Flat end mills only, of any diameter, metric or inch (sizes are stored and shown
+  in mm).
+- Under Material profiles every tool-and-material card has a tick, **Use this
+  cutter for <material>**. BeanCAM chooses only among the ticked cutters: at most
+  6 per material, one per diameter. A material with no ticked cutter stops the job.
+- Roles are assigned by size. Default cutter strategy: **Largest cutter that fits**.
+  - Metals mix cutters in a job. The smallest ticked cutter bores the holes.
+    Pockets try every ticked cutter from the largest down. Outside contours try
+    all but the smallest, largest first (with only one ticked cutter, it does
+    everything). The first cutter that passes every fit check is used.
+  - Plastics and wood or composites use one cutter for the whole job on every
+    sheet, never mixed. Each ticked cutter is offered, largest first. A larger
+    cutter is offered only when its values are complete; the smallest must be
+    complete. If any feature rejects the cutter, the whole job restarts with the
+    next smaller one.
+- **Smallest cutter only** (formerly "One 4 mm cutter") stays selectable: the
+  smallest ticked cutter does every operation.
+- If no normal cutter can enter a small pocket, the operation's smallest cutter, if
+  it fits, may retry with a minimum helix a quarter of its diameter (1 mm for a
+  4 mm cutter). There is no plunge and no smaller-tool fallback.
+- With 4, 5 and 6 mm ticked for a metal and 4 and 5 mm for a plastic, these rules
+  give exactly the earlier fixed behaviour (bores 4 mm; pockets 6, 5, 4 mm;
+  outside contours 6, 5 mm; polycarbonate 5 mm, otherwise 4 mm).
+- **Settings saved before cutters could be chosen** have no material list and no
+  ticks. Until the profiles are saved again they mean what they did: the three
+  original materials, 4, 5 and 6 mm cutters for the two aluminums and 4 and 5 mm
+  for polycarbonate. Saving writes the ticks explicitly. Jobs frozen earlier stay
+  valid.
 - **Team 1833 feeds and speeds** are an optional preset (Settings → Material
   profiles → Use Team 1833 feeds and speeds). It fills 6061, 7075 and polycarbonate
-  values for single-flute 4, 5 and 6 mm tools as an unsaved draft the user checks
-  and saves; it is never applied automatically. The values are that team's
-  starting values for its own cutters and router, not a recommendation for others.
+  values (skipping any of the three the user removed) for single-flute 4, 5 and
+  6 mm tools as an unsaved draft the user checks and saves; it is never applied
+  automatically. It does not tick the 6 mm cutter for polycarbonate, because that
+  team does not use it there. The values are that team's starting values for its
+  own cutters and router, not a recommendation for others.
 - Never invent cutting values. Missing tool geometry or cutting values for a needed
   cutter and material stop the job with a message. When tools are copied from a
   library that has 6061 values but none for 7075, the 6061 values are copied to
@@ -87,10 +124,11 @@ Changes to anything in this section need the owner's approval.
 **Operations**
 
 - **Bores:** complete vertical through holes larger than the bore cutter, up to
-  7.5 mm, are bored through the stock and cut to size (zero stock to leave). A hole
-  no larger than the cutter stops the job. Depth is through the stock; a short
-  cylindrical face alone does not request a blind hole, and there is no blind-bore
-  editor. Stock/body alignment and reach checks stay.
+  1.875 × the smallest ticked cutter's diameter (7.5 mm for a 4 mm cutter), are
+  bored through the stock and cut to size (zero stock to leave); larger holes are
+  pockets. A hole no larger than the cutter stops the job. Depth is through the
+  stock; a short cylindrical face alone does not request a blind hole, and there
+  is no blind-bore editor. Stock/body alignment and reach checks stay.
 - **Pockets and internal cutouts:** 2D Adaptive, optionally followed by 2D Contour
   wall finishing. New recipes have wall finishing **off**; with it off, roughing
   leaves zero radial stock and no finishing feeds are needed. Axial stock is zero.
@@ -100,7 +138,8 @@ Changes to anything in this section need the owner's approval.
   throat stays a through bore.
 - **Outside profile:** 2D Contour, always last.
 - Pocket finishing and outside contours run after the screws are in: they retract
-  to 0.5 in above the stock and retract fully between passes.
+  to 0.5 in above the stock and retract fully between passes. This is the same
+  when parts are held another way.
 - No tabs, no onion skin, no extra clamp allowance.
 - Islands, undercuts, sloped walls and features on both sides stop for review. Do
   not guess, and never treat "toolpath is valid" as proof that the geometry was
@@ -112,9 +151,10 @@ Changes to anything in this section need the owner's approval.
   profiles. A maximum stepdown is a limit, never an instruction to cut below a
   feature's CAD bottom.
 - Pocket roughing can have its own maximum stepdown, and one per material. With no
-  pocket stepdown set, 5 and 6 mm cutters enter by helix and clear at full feature
-  depth; 4 mm keeps the profile's depth passes. An explicit pocket stepdown always
-  wins.
+  pocket stepdown set, cutters 5 mm and larger enter by helix and clear at full
+  feature depth; smaller cutters keep the profile's depth passes. An explicit
+  pocket stepdown always wins. The template's pocket roughing must use a helical
+  ramp.
 - Outside contours can have their own maximum stepdown, applied as even depth
   passes; the template's ramp limit is never loosened beyond that depth.
 - For reference only (not shipped): Team 1833 cuts 0.25 in 6061 with a 0.127 in
@@ -128,17 +168,22 @@ Changes to anything in this section need the owner's approval.
   before posting.
 - Parts with partial-depth features are turned feature-side up using the geometry,
   not bounding-box guesses. Parts are never mirrored.
-- The stock is fixed to the machine bed by the user's own method. Screws through
-  bored holes hold the parts to the spoilboard, installed after the bore program.
-  The screw check can be turned off in Settings by a shop that holds parts another
-  way; the programs themselves do not change.
-- **Screw check:** after generation BeanCAM tests every bored hole against all later
-  moves, using the screw head size from Settings. A hole a cutter would reach, and
-  every counterbored hole, is no-go. BeanCAM selects a spread-out set of screws per
-  part. If a part would need a no-go hole or cannot be supported well, the job is
-  held: its NC files are not offered until someone chooses **Approve** (after
-  acknowledging the risk) or **Cancel job**. The selection is a planning aid, not a
-  strength calculation.
+- The stock is fixed to the machine bed by the user's own method. How the parts
+  are held is chosen per job in Create CAM, under **Hold parts with**:
+  - **Screws through bored holes** (default): screws through bored holes hold the
+    parts to the spoilboard, installed after the bore program. Every sheet needs
+    at least one bored hole.
+  - **My own method** (vacuum, tape, a fixture): no screw stop, no screw check and
+    no hold for review; a sheet without bored holes is allowed; one path
+    manufacturing is not available. BeanCAM does nothing to keep the parts in
+    place when they are cut free.
+- **Screw check** (screw jobs only): after generation BeanCAM tests every bored
+  hole against all later moves, using the screw head size from Settings. A hole a
+  cutter would reach, and every counterbored hole, is no-go. BeanCAM selects a
+  spread-out set of screws per part. If a part would need a no-go hole or cannot
+  be supported well, the job is held: its NC files are not offered until someone
+  chooses **Approve** (after acknowledging the risk) or **Cancel job**. The
+  selection is a planning aid, not a strength calculation.
 - Default part spacing 6 mm (never less than the outside cutter needs), stock edge
   margin 0.5 in, rotation step 15°.
 
@@ -146,14 +191,16 @@ Changes to anything in this section need the owner's approval.
 
 - Per occupied sheet: one F3D, one NC file per stage and cutter (bores first,
   outside contours last) and a run-order JSON. The run order marks the stop for
-  installing screws after the last bore file. Split output has no combined program.
+  installing screws after the last bore file (jobs held by "My own method" have no
+  such stop). Split output has no combined program.
 - NC downloads are named after the job, cutter and step, for example
   `MyJob-sheet1-T1_4mm-op1.nc`.
 - Posted NC is checked against the placed parts before a job completes. A program
   that cuts into a part, or cannot be fully checked, is never offered for download.
 - **One path manufacturing** (optional, off by default): only when one cutter is
   used throughout. It adds one combined NC per sheet as an alternative to the
-  individual files; never run both, and never combine different cutters.
+  individual files; never run both, and never combine different cutters. It needs
+  screw workholding.
   - Pauses come between operation groups, not between features.
   - Every pause retracts Z to machine home and stops the spindle. Only after the
     bores does XY also park at machine home, for installing screws.

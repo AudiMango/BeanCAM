@@ -15,6 +15,10 @@ specification alone is not proof that something works.
   feeds, entry, retracts, pauses, origin, workholding, the posted-NC checks or the
   screw check) needs the owner's approval first. Never weaken or bypass a check to
   make a job pass.
+- **Materials and cutters:** do not hard-code a cutter size or a material name.
+  Cutters come from the ticks under Material profiles and roles from their size;
+  rules come from the material's type. Settings and jobs saved before this
+  (no material list, no ticks, the older frozen strings) must keep their meaning.
 - **Data:** stored STEP files, outputs, settings and keys are the user's. Do not
   delete, migrate or overwrite them; saved settings win over new defaults.
 - **Interface:** follow the beginner-first and no-slogans rules in the specification.

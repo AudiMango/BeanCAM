@@ -6,7 +6,8 @@ and you get an editable Fusion file (F3D) and posted NC files per sheet, with a 
 viewer to check the toolpaths before cutting.
 
 It is made by FRC Team 1833 for FRC teams and other small shops that cut flat
-aluminum or polycarbonate plates on a CNC router and already use Autodesk Fusion.
+plates (aluminum, polycarbonate or your own materials) on a CNC router and already
+use Autodesk Fusion.
 You run it yourself, on your own computer or shop network. There are no accounts.
 
 **Status: alpha.** The automated tests pass, but the current add-in has not yet been
@@ -21,8 +22,10 @@ run in real Fusion from this version, and nothing has been verified by cutting. 
 - Sends the frozen layout to Fusion, where the add-in places the parts, creates the
   stock and work origin (lower-left corner, stock top) and generates bores, pockets
   (including counterbores and stepped pockets) and outside contours.
+- Uses the flat end mills you choose, metric or inch, and picks among them by size.
 - Checks the posted NC before offering it: a program that cuts into a part is
-  rejected, and holes that are unsafe for workholding screws are flagged.
+  rejected, and, when parts are held with screws, holes that are unsafe for the
+  screws are flagged.
 - Gives you, per sheet: one F3D archive, one NC file per stage and cutter, and a
   run-order file. Completed jobs open in a 3D toolpath viewer with playback.
 
@@ -71,16 +74,23 @@ once and then `npm run start:lan`. See [Operations](docs/OPERATIONS.md).
    processor and tool library, select them, and save. If the template has a Bore, a
    2D Adaptive and two 2D Contour operations, BeanCAM adds a **Plate recipe** for you;
    otherwise add one in Settings.
-4. **Enter cutting values:** copy your cutters from the tool library into the tool
-   profiles (4 mm always; 5 and 6 mm as well for the default "Largest cutter that
-   fits" strategy on aluminum) and enter speeds, feeds, stepdown and stepover for
-   each material you cut. BeanCAM never guesses them; a job with missing values is
-   refused. As a starting point you can press **Use Team 1833 feeds and speeds**
-   under Material profiles: it fills in Team 1833's own values for single-flute
-   4, 5 and 6 mm cutters (set for their Sienci AltMill, cutting dry). Check them
-   against your machine and cutters before saving.
+4. **Set materials and cutters:** under Settings → CAM profiles:
+   - **Materials:** a new install lists Polycarbonate, 6061 aluminum and 7075
+     aluminum. Add, rename or remove materials and give each a type (Metal, Plastic,
+     Wood or composite).
+   - **Tools:** copy your flat end mills from the tool library. Any diameter works,
+     metric or inch.
+   - **Material profiles:** for each cutter and material, tick **Use this cutter
+     for …** and enter speeds, feeds, stepdown and stepover. BeanCAM never guesses
+     them; a job with missing values is refused. As a starting point you can press
+     **Use Team 1833 feeds and speeds**: it fills in Team 1833's own values for
+     single-flute 4, 5 and 6 mm cutters in polycarbonate, 6061 and 7075 (set for
+     their Sienci AltMill, cutting dry). Check them against your machine and
+     cutters before saving.
 5. **Upload STEP files** and set quantities, stock size and material.
-6. **Create CAM.** BeanCAM arranges the parts and queues the job; Fusion generates it.
+6. **Create CAM.** Choose how the parts are held (screws through bored holes, or
+   your own method). BeanCAM arranges the parts and queues the job; Fusion
+   generates it.
 7. **Review before cutting:** open **View toolpaths**, answer any screw review, open
    the F3D in Fusion, and simulate.
 
