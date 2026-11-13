@@ -143,18 +143,34 @@ export function materialOf(name: string, config?: Pick<CamProfiles, 'materialLis
       : /polycarbonate/i.test(name)
         ? 'polycarbonate'
         : null;
-  return (legacy && list.find((m) => m.id === legacy)) || null;
+  // Only while that material is still what it was: a renamed or retyped entry is a different
+  // material, and a setup naming the old one must not quietly become it.
+  const original = defaultMaterials.find((m) => m.id === legacy);
+  const found = legacy ? list.find((m) => m.id === legacy) : undefined;
+  return found &&
+    original &&
+    clean(found.name) === clean(original.name) &&
+    found.kind === original.kind
+    ? found
+    : null;
 }
 export const materialKey = (name: string, config?: Pick<CamProfiles, 'materialList'>) =>
   materialOf(name, config)?.id ?? null;
-/** The cutters BeanCAM may choose for a material, largest first. */
+/** The cutters BeanCAM may choose for a material, largest first. Among tools whose choice was
+ * never saved, the first of each diameter is used, as it was before cutters could be ticked. */
 export function enabledCutters(config: CamProfiles, material: string): ToolProfile[] {
-  return config.tools
-    .filter((t) => {
-      const p = config.materials.find((p) => p.tool === t.id && p.material === material);
-      return !!p && cutterEnabled(p, t);
-    })
-    .sort((a, b) => b.diameter - a.diameter || a.number - b.number);
+  const chosen: ToolProfile[] = [];
+  for (const t of config.tools) {
+    const p = config.materials.find((p) => p.tool === t.id && p.material === material);
+    if (!p || !cutterEnabled(p, t)) continue;
+    if (
+      p.enabled === undefined &&
+      chosen.some((other) => Math.abs(other.diameter - t.diameter) < 0.01)
+    )
+      continue;
+    chosen.push(t);
+  }
+  return chosen.sort((a, b) => b.diameter - a.diameter || a.number - b.number);
 }
 export function profileClearance(
   stock: Stock,
@@ -379,7 +395,7 @@ export function validateProfiles(input: CamProfiles, sources: TemplateSource[]):
       coolant: p.coolant,
       ...(p.finishing ? { finishing: { ...p.finishing } } : {}),
       // Saving makes the choice explicit; until then older profiles keep their fixed sizes.
-      enabled: cutterEnabled(p, input.tools.find((t) => t.id === p.tool)!),
+      enabled: enabledCutters(input, p.material).some((t) => t.id === p.tool),
     })),
     templates: input.templates.map((t) => ({
       id: t.id,

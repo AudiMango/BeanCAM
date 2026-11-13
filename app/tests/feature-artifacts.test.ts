@@ -364,6 +364,13 @@ test('CAM: feature-fit run-order evidence', () => {
   })();
   validateArtifacts(selfHeld, noBores);
   assert.throws(() => validateArtifacts(screwHeld, noBores), /Bore stage required/);
+  // A custom (non-recipe) template with a bore operation has always reported its holes.
+  const custom = structuredClone(entrySnapshot);
+  delete custom.camProfile.recipe;
+  validateArtifacts(
+    custom,
+    editRun(withoutStop, (run) => (run.screwHoles = [])),
+  );
   const odd = structuredClone(selfHeld);
   odd.camProfile.workholding = 'tabs';
   assert.throws(() => validateArtifacts(odd, withoutStop), /Unknown workholding/);

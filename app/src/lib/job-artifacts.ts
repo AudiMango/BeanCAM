@@ -341,7 +341,7 @@ export function validateArtifacts(
     if (combined) expected.add(combined);
     if (covered.size !== operations.length) throw Error('Not every planned operation was exported');
     if (screws && !boreGroups.length) throw Error('Bore stage required before screw workholding');
-    if (!screws && run.screwHoles !== undefined)
+    if (snapshot.camProfile.workholding === 'none' && run.screwHoles !== undefined)
       throw Error('Unexpected screw holes for a job held without screws');
   }
   if (expected.size !== files.length || files.some((f) => !expected.has(f.name)))

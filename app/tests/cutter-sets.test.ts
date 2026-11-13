@@ -214,6 +214,54 @@ test('settings saved before cutters were chosen per material keep their fixed si
   );
 });
 
+test('older settings: two tools of one size use the first; a renamed default is a new material', () => {
+  const legacy: CamProfiles = {
+    revision: 1,
+    tools: [tool('first4', 4, 1), tool('second4', 4, 2), tool('t6', 6, 3), tool('t5', 5, 4)],
+    materials: ['first4', 'second4', 't6', 't5'].map((t) => profile(t, '6061')),
+    templates: [template],
+  };
+  const resolved = resolve(legacy, '6061 aluminum');
+  assert.equal(resolved.operations[0].tool.id, 'first4', 'the first 4 mm tool, as before');
+  assert.deepEqual(diameters(resolved)['pocket-roughing'], [6, 5, 4]);
+  const saved = validateProfiles(legacy, sources);
+  assert.deepEqual(
+    saved.materials.map((p) => [p.tool, p.enabled]),
+    [
+      ['first4', true],
+      ['second4', false],
+      ['t6', true],
+      ['t5', true],
+    ],
+  );
+  // Ticking both by hand is still refused: only an unsaved choice falls back to the first.
+  saved.materials[1].enabled = true;
+  assert.throws(() => validateProfiles(saved, sources), /one cutter of each diameter/);
+  // A setup that says "6061 aluminum" must not become plywood because the entry was renamed.
+  const renamed = {
+    ...validateProfiles(legacy, sources),
+    materialList: [{ id: '6061', name: 'Birch plywood', kind: 'wood' as const }],
+  };
+  assert.equal(materialOf('6061 aluminum', renamed), null);
+  assert.throws(() => resolve(renamed, '6061 aluminum'), /material list/);
+  assert.equal(materialOf('Birch plywood', renamed)?.kind, 'wood');
+  const retyped = {
+    ...renamed,
+    materialList: [{ id: '6061', name: '6061 aluminum', kind: 'plastic' as const }],
+  };
+  assert.equal(
+    materialOf('6061 Aluminum', retyped)?.kind,
+    'plastic',
+    'an exact name still matches',
+  );
+  assert.equal(materialOf('6061-T6 sheet', retyped), null);
+  assert.equal(
+    materialOf('6061-T6 sheet', legacy)?.id,
+    '6061',
+    'unchanged defaults keep the old matching',
+  );
+});
+
 test('profile checks: materials, cutter limits and removed materials', () => {
   const base: CamProfiles = {
     revision: 0,
