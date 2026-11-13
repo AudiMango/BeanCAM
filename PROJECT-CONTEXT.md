@@ -124,7 +124,7 @@ Changes to anything in this section need the owner's approval.
 **Operations**
 
 - **Bores:** complete vertical through holes larger than the bore cutter, up to
-  1.875 × the smallest ticked cutter's diameter (7.5 mm for a 4 mm cutter), are
+  1.875 × the bore cutter's diameter (7.5 mm for a 4 mm cutter), are
   bored through the stock and cut to size (zero stock to leave); larger holes are
   pockets. A hole no larger than the cutter stops the job. Depth is through the
   stock; a short cylindrical face alone does not request a blind hole, and there

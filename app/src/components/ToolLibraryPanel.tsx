@@ -44,7 +44,7 @@ export default function ToolLibraryPanel({
     <section className="tool-library-panel">
       <div className="section-heading">
         <h2>Imported tool libraries</h2>
-        <span className="badge">4 / 5 / 6 mm</span>
+        <span className="badge">Flat end mills</span>
       </div>
       <label>
         Import Fusion library
@@ -92,7 +92,7 @@ export default function ToolLibraryPanel({
               ))}
             </select>
           </label>
-          {!tools.length && <p>No 4, 5 or 6 mm cutters found in this library.</p>}
+          {!tools.length && <p>No flat end mills found in this library.</p>}
           <h3>Editable tool numbers</h3>
           {tools.map((t) => (
             <label key={t.id}>

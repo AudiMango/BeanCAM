@@ -190,6 +190,7 @@ For a plate recipe `camProfile` holds:
 | `cutterStrategy` | As in the setup |
 | `geometrySelection` | `plate-brep-v1` |
 | `boreMaxDiameter` | Computed: 1.875 × the smallest ticked cutter's diameter, rounded to 0.0001 mm (7.5 for a 4 mm cutter) |
+| `boreRange` | `1.875`, single-cutter jobs only: each attempt bores up to this many diameters of the cutter it uses, replacing `boreMaxDiameter` for that attempt |
 | `pocketFinishing`, `featureFit`, `entryFit` | Wall finishing on or off; `fusion-planar-offset-v1`; `minimum-helix-v1` |
 | `entryFallback` | `quarter-helix-v1`: the operation's smallest cutter may retry a pocket entry with a helix a quarter of its diameter |
 | `singleTool` | `single-cutter-v1`, only for plastic and wood or composite jobs with "Largest cutter that fits": one of the candidates does the whole job |

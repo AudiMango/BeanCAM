@@ -259,6 +259,20 @@ for material in (None,'plywood','polycarbonate','aluminum'):
         assert wood==frozen
     attempts=[];runner.generate_attempt=lambda job,docs:attempts.append(job['snapshot']['camProfile']['selectedTool'])
     runner.generate(wood,[]);assert attempts==[7],'the largest cutter is used when it passes'
+# The bore range follows the cutter each attempt uses; a job frozen without one keeps its limit.
+seen=[]
+def ranged(job,docs):
+    profile=job['snapshot']['camProfile'];seen.append((profile['operations'][0]['tool']['diameter'],profile.get('boreMaxDiameter')))
+    if len(seen)%2:raise CutterFitRejected('retry')
+runner.generate_attempt=ranged
+runner.generate(cutter_job([6.35,3.175],boreMaxDiameter=5.9531,boreRange=1.875),[])
+assert seen==[(6.35,11.90625),(3.175,5.953125)],seen
+seen.clear();runner.generate(cutter_job([5,4],boreMaxDiameter=7.5),[]);assert seen==[(5,7.5),(4,7.5)],seen
+for bad in (0,1,-2,math.inf,'1.875',True):
+    try:runner.generate(cutter_job([6,4],boreRange=bad),[])
+    except GeometryReview as error:assert str(error)=='Invalid Bore range',error
+    else:raise AssertionError('Invalid bore range accepted: '+repr(bad))
+print('PASS: a single-cutter attempt bores up to its own cutter range (6.35 mm -> 11.906, 3.175 mm -> 5.953); jobs without a range keep one fixed limit.')
 # Up to six sizes, every one tried in order; the last rejection is the job's error.
 six=cutter_job([12.7,8,6.35,6,4,3.175]);attempts=[];messages.clear()
 def always(job,docs):

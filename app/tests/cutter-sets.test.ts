@@ -134,6 +134,9 @@ test('inch cutters and custom materials resolve without any fixed size or name',
   assert.equal(wood.materialKind, 'wood');
   for (const list of Object.values(diameters(wood))) assert.deepEqual(list, [6.35, 3.175]);
   assert.equal(wood.boreMaxDiameter, 5.9531);
+  // ...and each attempt bores up to its own cutter's range, not the smallest cutter's.
+  assert.equal(wood.boreRange, 1.875);
+  assert.equal(metal.boreRange, undefined);
   const plastic = resolve(config, 'HDPE');
   for (const list of Object.values(diameters(plastic))) assert.deepEqual(list, [6.35]);
   assert.equal(plastic.boreMaxDiameter, 11.9063);

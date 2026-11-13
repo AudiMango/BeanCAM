@@ -76,7 +76,7 @@ address, `start:lan`, firewall or network needs checking.
 - One-cutter jobs (plastics, wood): one cutter for the whole job, the largest
   size that passes every check.
 - Screw workholding: each bored hole's position and size is reported so BeanCAM
-  can show which holes suit workholding screws. With "hold parts myself" there
+  can show which holes suit workholding screws. With "My own method" (Hold parts with) there
   is no screw stop and a sheet needs no holes.
 
 Islands, undercuts, sloped walls and features on both sides stop with a review

@@ -594,7 +594,8 @@ export function resolveProfile(
           featureFit: 'fusion-planar-offset-v1',
           entryFit: 'minimum-helix-v1',
           entryFallback: 'quarter-helix-v1',
-          ...(singleTool ? { singleTool: 'single-cutter-v1' } : {}),
+          // One cutter does the whole job, so each attempt bores up to its own cutter's range.
+          ...(singleTool ? { singleTool: 'single-cutter-v1', boreRange: BORE_RANGE } : {}),
         }
       : {}),
     output: {

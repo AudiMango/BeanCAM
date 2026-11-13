@@ -160,7 +160,14 @@ export default function ProfileEditor({
       }
       added.push(id);
     }
-    change({ ...draft, tools, materials: with7075From6061(profiles, added, newId) });
+    change({
+      ...draft,
+      tools,
+      // 7075 starts from the 6061 values only while the shop still lists both materials.
+      materials: ['6061', '7075'].every((id) => materials.some((m) => m.id === id))
+        ? with7075From6061(profiles, added, newId)
+        : profiles,
+    });
     TI(tools[0]?.id || '');
     M(
       `${added.length} flat end mill(s) copied. Only explicitly named material presets were imported (7075 uses the 6061 values); missing values stay blank. Under Material profiles, tick the cutters BeanCAM may use for each material.`,

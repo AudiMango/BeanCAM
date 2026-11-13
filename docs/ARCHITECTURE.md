@@ -174,7 +174,8 @@ For plastic and wood the job is frozen as `singleTool:"single-cutter-v1"`: the
 add-in uses one candidate for the whole job and restarts with the next smaller one
 if a feature rejects it. A larger candidate is dropped before freezing when its
 values are incomplete; the smallest must be complete. The snapshot also gets
-`boreMaxDiameter` (1.875 × the smallest ticked cutter) and
+`boreMaxDiameter` (1.875 × the smallest ticked cutter; a single-cutter job also
+carries `boreRange` so each attempt uses 1.875 × its own cutter) and
 `entryFallback:"quarter-helix-v1"`. The frozen fields are listed in the
 [API reference](API-AND-DATA.md#setup-and-snapshot); how the add-in applies them
 is in the [add-in guide](../app/fusion/README.md#what-the-runner-does).

@@ -275,6 +275,12 @@ def generate(job, documents):
         numbers={op['tool']['number'] for op in selected['operations']}
         if len(numbers)!=1:raise GeometryReview('Single-tool stages must use the same tool number')
         selected['selectedTool']=next(iter(numbers))
+        # A single-cutter job bores with whichever cutter this attempt uses, so its bore range
+        # follows that cutter. Jobs frozen without a range keep their one fixed limit.
+        ratio=selected.get('boreRange')
+        if profile.get('singleTool')==SINGLE_CUTTER_MODE and ratio is not None:
+            if not positive(ratio) or ratio<=1:raise GeometryReview('Invalid Bore range')
+            selected['boreMaxDiameter']=ratio*diameter
         attempt={**job,'snapshot':{**job['snapshot'],'camProfile':selected}}
         owned_start=len(documents)
         try:return generate_attempt(attempt,documents)
