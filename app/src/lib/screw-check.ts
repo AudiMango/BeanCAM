@@ -350,6 +350,7 @@ export function screwCheck(
         String(snapshot.stock?.material || ''),
         snapshot.stock?.t,
         settings,
+        snapshot.camProfile?.materialKind,
       ),
     };
   });

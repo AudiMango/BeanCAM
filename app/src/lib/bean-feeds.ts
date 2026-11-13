@@ -1,4 +1,4 @@
-import type { CamProfiles, Material, MaterialProfile } from './cam-profiles';
+import { defaultMaterials, type CamProfiles, type MaterialProfile } from './cam-profiles';
 
 /** FRC Team 1833 (BEAN) starting feeds and speeds: an optional preset, never applied on its own.
  * They are the team's shop values for single-flute carbide 4, 5 and 6 mm flat end mills on a
@@ -25,7 +25,7 @@ const aluminum: Record<Diameter, Cutting> = {
   5: values(20000, 889, 254, 635, 3.429, 1.25),
   6: values(18000, 1016, 381, 825.5, 3.429, 1.8),
 };
-export const beanFeeds: Record<Material, Record<Diameter, Cutting>> = {
+export const beanFeeds: Record<'6061' | '7075' | 'polycarbonate', Record<Diameter, Cutting>> = {
   '6061': aluminum,
   '7075': aluminum,
   polycarbonate: {
@@ -48,6 +48,7 @@ export function withBeanFeeds(profiles: CamProfiles, newId: () => string) {
   let materials = [...profiles.materials],
     changed = 0;
   const skipped: string[] = [];
+  const known = new Set((profiles.materialList || defaultMaterials).map((m) => m.id));
   for (const tool of profiles.tools) {
     const diameter = diameterOf(tool.diameter);
     if (!diameter) continue;
@@ -56,10 +57,13 @@ export function withBeanFeeds(profiles: CamProfiles, newId: () => string) {
       continue;
     }
     for (const material of ['6061', '7075', 'polycarbonate'] as const) {
+      if (!known.has(material)) continue;
       const target = beanFeeds[material][diameter];
       const existing = materials.find((p) => p.tool === tool.id && p.material === material);
       if (!existing) {
-        materials.push({ id: newId(), tool: tool.id, material, ...target });
+        // Team 1833 cuts polycarbonate with its 4 or 5 mm cutter; its 6 mm values are reference.
+        const enabled = !(material === 'polycarbonate' && diameter === 6);
+        materials.push({ id: newId(), tool: tool.id, material, ...target, enabled });
         changed++;
       } else if (!fields.every((key) => existing[key] === target[key])) {
         materials = materials.map((p) => (p === existing ? { ...p, ...target } : p));

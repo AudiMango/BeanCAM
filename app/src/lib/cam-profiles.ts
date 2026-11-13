@@ -1,13 +1,33 @@
 import {
-  plateRecipe,
+  BORE_RANGE,
+  plateRecipeFor,
   plateStages,
+  stageCutters,
   stageStrategies,
-  preferredDiameters,
+  type MaterialKind,
   type PlateStage,
+  type Workholding,
 } from './plate-recipe';
 import { DEFAULT_CUTTER_STRATEGY, type Stock, type CutterStrategy } from './model';
-export const materials = ['polycarbonate', '6061', '7075'] as const;
-export type Material = (typeof materials)[number];
+/** A material the shop cuts. `kind` decides the cutter rules (see stageCutters) and how much
+ * screw support a part needs. Profiles refer to a material by `id`; jobs by its name. */
+export const materialKinds = ['metal', 'plastic', 'wood'] as const;
+export const materialKindLabels: Record<MaterialKind, string> = {
+  metal: 'Metal',
+  plastic: 'Plastic',
+  wood: 'Wood or composite',
+};
+export type MaterialDef = { id: string; name: string; kind: MaterialKind };
+export const defaultMaterials: MaterialDef[] = [
+  { id: 'polycarbonate', name: 'Polycarbonate', kind: 'plastic' },
+  { id: '6061', name: '6061 aluminum', kind: 'metal' },
+  { id: '7075', name: '7075 aluminum', kind: 'metal' },
+];
+export type Material = string;
+/** The materials of a configuration; ones saved before materials were editable have these three. */
+export const materialList = (config: Pick<CamProfiles, 'materialList'>): MaterialDef[] =>
+  config.materialList?.length ? config.materialList : defaultMaterials;
+export const MAX_CUTTERS = 6;
 export type ToolProfile = {
   id: string;
   name: string;
@@ -41,7 +61,18 @@ export type MaterialProfile = {
   stepover: number | null;
   coolant: 'disabled' | 'flood' | 'mist' | 'air';
   finishing?: FinishingProfile;
+  /** Whether BeanCAM may choose this cutter for this material. Profiles saved before this
+   * existed have no value: see cutterEnabled. */
+  enabled?: boolean;
 };
+/** Profiles saved before cutters could be chosen per material used fixed sizes: 4, 5 and 6 mm
+ * for metals and 4 or 5 mm for polycarbonate. Until such a profile is saved again, it keeps
+ * exactly that meaning. */
+export function cutterEnabled(profile: MaterialProfile, tool: Pick<ToolProfile, 'diameter'>) {
+  if (profile.enabled !== undefined) return profile.enabled;
+  const sizes = profile.material === 'polycarbonate' ? [4, 5] : [4, 5, 6];
+  return sizes.some((d) => Math.abs(tool.diameter - d) < 0.01);
+}
 export const operationFields = {
   stockToLeave: 'Radial stock to leave (mm)',
   verticalStockToLeave: 'Axial stock to leave (mm)',
@@ -70,6 +101,7 @@ export type CamProfiles = {
   tools: ToolProfile[];
   materials: MaterialProfile[];
   templates: OperationTemplate[];
+  materialList?: MaterialDef[];
 };
 export type TemplateSource = {
   id: string;
@@ -97,14 +129,32 @@ export function with7075From6061(
   }
   return next;
 }
-export function materialKey(name: string): Material | null {
-  return /7075/.test(name)
+/** The material a job's stock names, or null. Names match ignoring case and spacing; stock
+ * saved with the older fixed names ("6061 aluminum") still finds its material. */
+export function materialOf(name: string, config?: Pick<CamProfiles, 'materialList'>) {
+  const list = materialList(config || {});
+  const clean = (v: string) => v.trim().toLowerCase().replace(/\s+/g, ' ');
+  const exact = list.find((m) => clean(m.name) === clean(name || ''));
+  if (exact) return exact;
+  const legacy = /7075/.test(name)
     ? '7075'
     : /6061/.test(name)
       ? '6061'
       : /polycarbonate/i.test(name)
         ? 'polycarbonate'
         : null;
+  return (legacy && list.find((m) => m.id === legacy)) || null;
+}
+export const materialKey = (name: string, config?: Pick<CamProfiles, 'materialList'>) =>
+  materialOf(name, config)?.id ?? null;
+/** The cutters BeanCAM may choose for a material, largest first. */
+export function enabledCutters(config: CamProfiles, material: string): ToolProfile[] {
+  return config.tools
+    .filter((t) => {
+      const p = config.materials.find((p) => p.tool === t.id && p.material === material);
+      return !!p && cutterEnabled(p, t);
+    })
+    .sort((a, b) => b.diameter - a.diameter || a.number - b.number);
 }
 export function profileClearance(
   stock: Stock,
@@ -125,20 +175,20 @@ export function profileClearance(
         ),
     )
     .flatMap((op) => {
-      const diameters = template.usePlateRules
-        ? preferredDiameters(
-            materialKey(stock.material) || '',
-            op.stage || 'internal-contours',
-            stock.cutterStrategy || DEFAULT_CUTTER_STRATEGY,
-          )
-        : [];
-      // Job planning already resolved the material's eligible cutters. Its first
-      // choice is the largest still offered to Fusion (5/4 mm or 4 mm-only PC),
-      // not merely a physical tool that happens to exist in the shared library.
+      const material = materialOf(stock.material, config);
+      // Job planning already resolved the material's eligible cutters. Its first choice is
+      // the largest still offered to Fusion, so the nesting envelope allows for it.
       const tool =
         resolved?.operations.find((o) => o.id === op.id)?.tool ||
         (template.usePlateRules
-          ? config.tools.find((t) => Math.abs(t.diameter - diameters[0]) < 0.01)
+          ? material
+            ? stageCutters(
+                material.kind,
+                op.stage || 'internal-contours',
+                stock.cutterStrategy || DEFAULT_CUTTER_STRATEGY,
+                enabledCutters(config, material.id),
+              )[0]
+            : undefined
           : config.tools.find((t) => t.id === op.tool));
       if (!tool) return [];
       const name = 'App operation: ' + op.id;
@@ -179,6 +229,22 @@ function number(v: unknown, min: number, max: number, nullable = false) {
 export function validateProfiles(input: CamProfiles, sources: TemplateSource[]): CamProfiles {
   if (!input || !Number.isInteger(input.revision) || input.revision < 0)
     throw Error('Invalid profile revision');
+  const list = input.materialList ?? defaultMaterials;
+  if (!Array.isArray(list) || !list.length || list.length > 40)
+    throw Error('Keep between 1 and 40 materials');
+  const materialIds = new Set<string>(),
+    materialNames = new Set<string>();
+  for (const m of list) {
+    label(m?.id);
+    label(m.name);
+    if (m.name.length > 60) throw Error('Material names are limited to 60 characters');
+    if (!materialKinds.includes(m.kind)) throw Error('Choose a type for every material');
+    const name = m.name.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (materialIds.has(m.id) || materialNames.has(name))
+      throw Error('Material names must be different');
+    materialIds.add(m.id);
+    materialNames.add(name);
+  }
   for (const key of ['tools', 'materials', 'templates'] as const) {
     if (!Array.isArray(input[key]) || input[key].length > 300) throw Error('Too many profiles');
     const ids = new Set();
@@ -211,8 +277,10 @@ export function validateProfiles(input: CamProfiles, sources: TemplateSource[]):
   }
   const pairs = new Set();
   for (const p of input.materials) {
-    if (!input.tools.some((t) => t.id === p.tool) || !materials.includes(p.material))
+    if (!input.tools.some((t) => t.id === p.tool) || !materialIds.has(p.material))
       throw Error('Select a tool and material');
+    if (p.enabled !== undefined && typeof p.enabled !== 'boolean')
+      throw Error('Invalid cutter choice');
     const pair = p.tool + ':' + p.material;
     if (pairs.has(pair)) throw Error('Only one profile per tool and material');
     pairs.add(pair);
@@ -223,6 +291,13 @@ export function validateProfiles(input: CamProfiles, sources: TemplateSource[]):
         number(p.finishing[key], 0.001, 100000, true);
     }
     if (!['disabled', 'flood', 'mist', 'air'].includes(p.coolant)) throw Error('Select coolant');
+  }
+  for (const m of list) {
+    const cutters = enabledCutters(input, m.id);
+    if (cutters.length > MAX_CUTTERS)
+      throw Error(`Use at most ${MAX_CUTTERS} cutters for ${m.name}`);
+    if (cutters.some((t, i) => i > 0 && Math.abs(t.diameter - cutters[i - 1].diameter) < 0.01))
+      throw Error(`Use only one cutter of each diameter for ${m.name}`);
   }
   for (const t of input.templates) {
     label(t.name);
@@ -260,8 +335,7 @@ export function validateProfiles(input: CamProfiles, sources: TemplateSource[]):
         )
           throw Error('Material stepdowns require a mapped pocket roughing operation');
         for (const [material, depth] of Object.entries(op.materialStepdowns)) {
-          if (!materials.includes(material as Material))
-            throw Error('Unsupported stepdown material');
+          if (!materialIds.has(material)) throw Error('Unsupported stepdown material');
           number(depth, 0.001, 1000);
         }
       }
@@ -304,6 +378,8 @@ export function validateProfiles(input: CamProfiles, sources: TemplateSource[]):
       stepover: p.stepover,
       coolant: p.coolant,
       ...(p.finishing ? { finishing: { ...p.finishing } } : {}),
+      // Saving makes the choice explicit; until then older profiles keep their fixed sizes.
+      enabled: cutterEnabled(p, input.tools.find((t) => t.id === p.tool)!),
     })),
     templates: input.templates.map((t) => ({
       id: t.id,
@@ -325,6 +401,7 @@ export function validateProfiles(input: CamProfiles, sources: TemplateSource[]):
         overrides: { ...o.overrides },
       })),
     })),
+    materialList: list.map((m) => ({ id: m.id, name: m.name.trim(), kind: m.kind })),
   };
 }
 export function resolveProfile(
@@ -334,18 +411,22 @@ export function resolveProfile(
   sources: TemplateSource[],
   cutterStrategy: CutterStrategy = DEFAULT_CUTTER_STRATEGY,
   onePathManufacturing = false,
+  workholding: Workholding = 'screws',
 ) {
+  if (!['screws', 'none'].includes(workholding)) throw Error('Choose how parts are held');
   if (!['minimise-tool-changes', 'maximum-diameter'].includes(cutterStrategy))
     throw Error('Invalid cutter strategy');
   const template = config.templates.find((t) => t.id === id);
   if (!template) throw Error('Saved operation template no longer exists');
-  const key = materialKey(material);
-  if (!key) throw Error('Choose Polycarbonate, 6061 or 7075 for this operation template');
+  const stockMaterial = materialOf(material, config);
+  if (!stockMaterial) throw Error('Choose a material from your material list');
+  const key = stockMaterial.id,
+    kind = stockMaterial.kind;
   const source = sources.find((s) => s.id === template.base);
   if (!source) throw Error('Select a base Fusion template for this recipe');
   if (!template.operations.length) throw Error('Add at least one operation to the template');
   if (template.usePlateRules && !template.operations.some((o) => o.stage === 'bores'))
-    throw Error('A bore stage is required before installing screw workholding');
+    throw Error('Add a bore stage to the plate recipe');
   const active = template.operations.filter(
     (op) =>
       !(
@@ -372,9 +453,9 @@ export function resolveProfile(
     ? [...active].sort((a, b) => plateStages.indexOf(a.stage!) - plateStages.indexOf(b.stage!))
     : active;
   const resolveTool = (tool: ToolProfile | undefined, stage: PlateStage | undefined) => {
-    if (!tool) throw Error('Add the required 4, 5 and 6 mm tool profiles');
+    if (!tool) throw Error('Select a tool for every operation');
     const profile = config.materials.find((p) => p.tool === tool.id && p.material === key);
-    if (!profile) throw Error(`Add a ${key} material profile for ${tool.name}`);
+    if (!profile) throw Error(`Add a ${stockMaterial.name} material profile for ${tool.name}`);
     const cutting = stage === 'pocket-finishing' ? profile.finishing : profile;
     if (
       !cutting ||
@@ -394,27 +475,39 @@ export function resolveProfile(
       }).some((v) => v == null)
     )
       throw Error(
-        `Complete ${stage === 'pocket-finishing' ? 'pocket finishing settings' : 'cutting values and tool geometry'} for ${tool.name} / ${key}`,
+        `Complete ${stage === 'pocket-finishing' ? 'pocket finishing settings' : 'cutting values and tool geometry'} for ${tool.name} / ${stockMaterial.name}`,
       );
     if (cutting.stepover! > tool.diameter) throw Error(`Stepover exceeds ${tool.name}'s diameter`);
     const resolved = { ...profile, ...cutting };
     return { tool: { ...tool }, profile: resolved };
   };
+  // Plastics, wood and composites are cut with one cutter for the whole job.
   const singleTool =
-    template.usePlateRules && key === 'polycarbonate' && cutterStrategy === 'maximum-diameter';
-  // An optional 5 mm profile must be complete for every active stage. Existing
-  // 4 mm-only configurations remain usable; never invent cutting values.
-  let singleDiameters = [4];
+    template.usePlateRules && kind !== 'metal' && cutterStrategy === 'maximum-diameter';
+  let cutters = template.usePlateRules ? enabledCutters(config, key) : [];
+  if (template.usePlateRules && !cutters.length)
+    throw Error(`Turn on at least one cutter for ${stockMaterial.name} under Material profiles`);
+  if (
+    template.usePlateRules &&
+    (cutters.length > MAX_CUTTERS ||
+      cutters.some((t, i) => i > 0 && Math.abs(t.diameter - cutters[i - 1].diameter) < 0.01))
+  )
+    throw Error(
+      `Use up to ${MAX_CUTTERS} cutters of different diameters for ${stockMaterial.name}`,
+    );
   if (singleTool) {
-    const five = config.tools.find((t) => Math.abs(t.diameter - 5) < 0.01);
-    if (five) {
+    // A larger cutter is only offered when its values are complete for every stage; the
+    // smallest is always required and checked below. Cutting values are never invented.
+    const smallest = cutters[cutters.length - 1];
+    cutters = cutters.filter((tool) => {
+      if (tool === smallest) return true;
       try {
-        for (const op of ordered) resolveTool(five, op.stage);
-        singleDiameters = [5, 4];
+        for (const op of ordered) resolveTool(tool, op.stage);
+        return true;
       } catch {
-        // The approved 4 mm profiles are still required and checked below.
+        return false;
       }
-    }
+    });
   }
   const operations = ordered.map((op) => {
     const base = source.operations.find((s) => s.index === op.source);
@@ -451,17 +544,9 @@ export function resolveProfile(
         throw Error('Finishing contour source must support stock to leave');
       overrides.stockToLeave = 0;
     }
-    const diameters = singleTool
-      ? singleDiameters
-      : template.usePlateRules
-        ? preferredDiameters(key, op.stage!, cutterStrategy)
-        : [];
     const candidates = template.usePlateRules
-      ? diameters.map((d) =>
-          resolveTool(
-            config.tools.find((t) => Math.abs(t.diameter - d) < 0.01),
-            op.stage,
-          ),
+      ? stageCutters(kind, op.stage!, cutterStrategy, cutters).map((tool) =>
+          resolveTool(tool, op.stage),
         )
       : [
           resolveTool(
@@ -480,28 +565,36 @@ export function resolveProfile(
   if (
     onePathManufacturing &&
     (!template.usePlateRules ||
+      workholding !== 'screws' ||
       (!singleTool &&
         new Set(operations.flatMap((o) => (o.candidates || [o]).map((c) => c.tool.number))).size !==
           1))
   )
-    throw Error('One path manufacturing requires one cutter throughout a mapped plate recipe');
+    throw Error(
+      'One path manufacturing requires one cutter throughout a plate recipe with screw workholding',
+    );
   return {
     revision: config.revision,
     id: template.id,
     name: template.name,
     base: template.base,
     material: key,
+    materialName: stockMaterial.name,
+    materialKind: kind,
     ...(template.usePlateRules
       ? {
-          recipe: plateRecipe,
+          recipe: plateRecipeFor(workholding),
+          workholding,
           cutterStrategy,
           geometrySelection: 'plate-brep-v1',
-          boreMaxDiameter: 7.5,
+          // Holes above the bore cutter and up to this size are bored; larger are pockets.
+          boreMaxDiameter:
+            Math.round(BORE_RANGE * cutters[cutters.length - 1].diameter * 10000) / 10000,
           pocketFinishing: template.pocketFinishing !== false,
           featureFit: 'fusion-planar-offset-v1',
           entryFit: 'minimum-helix-v1',
-          entryFallback: '4mm-quarter-helix-v1',
-          ...(singleTool ? { singleTool: 'polycarbonate-5-or-4-v1' } : {}),
+          entryFallback: 'quarter-helix-v1',
+          ...(singleTool ? { singleTool: 'single-cutter-v1' } : {}),
         }
       : {}),
     output: {

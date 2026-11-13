@@ -259,7 +259,7 @@ test('screw hold: a part without a safe hole holds the job until approved or can
   process.env.BEANCAM_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'beancam-screws-'));
   const d = db();
   try {
-    assert.deepEqual(readScrewSettings(d), { ...defaultScrewSettings, enabled: true });
+    assert.deepEqual(readScrewSettings(d), defaultScrewSettings);
     writeScrewSettings(d, { headDiameter: 9.525, headHeight: 6.35, clearance: 1 });
     assert.equal(readScrewSettings(d).clearance, 1);
     assert.throws(() => writeScrewSettings(d, { headDiameter: 9, headHeight: 'x', clearance: 0 }));
@@ -288,25 +288,17 @@ test('screw hold: a part without a safe hole holds the job until approved or can
     assert.match(status('job-2').error || '', /screw workholding risk/);
     assert.equal(screwSummary(d, 'job-2').held, false);
     assert.throws(() => cancelScrews(d, 'job-2'), /Completed job not found/);
-    // A shop that holds parts another way turns the check off: nothing is checked or held.
-    assert.equal(
+    // A shop that holds parts its own way has no screws to check: nothing is held.
+    const check = (profile: object) =>
       computeJobScrews(
         d,
-        snapshot,
+        { ...snapshot, camProfile: { ...snapshot.camProfile, ...profile } },
         files().map((f) => ({ name: f.name, bytes: Buffer.from(f.text) })),
-      ).status,
-      'checked',
-    );
-    writeScrewSettings(d, { ...defaultScrewSettings, enabled: false });
-    assert.equal(readScrewSettings(d).enabled, false);
-    const off = computeJobScrews(
-      d,
-      snapshot,
-      files().map((f) => ({ name: f.name, bytes: Buffer.from(f.text) })),
-    );
+      );
+    assert.equal(check({}).status, 'checked');
+    const off = check({ workholding: 'none' });
     assert.equal(off.status, 'unchecked');
-    assert.match((off as { reason: string }).reason, /turned off/);
-    assert.throws(() => writeScrewSettings(d, { ...defaultScrewSettings, enabled: 'no' }));
+    assert.match((off as { reason: string }).reason, /without screws/);
     // Jobs from before Fusion reported bored holes are unchecked and never held.
     assert.equal(screwSummary(d, 'older').status, 'unchecked');
   } finally {

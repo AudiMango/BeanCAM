@@ -8,26 +8,22 @@ import {
 } from './screw-check';
 import { putSetting, setting } from './store';
 
-/** Screw head size and extra clearance used by the screw check (mm), and whether the check
- * runs at all: a shop that holds parts another way turns it off. */
-export type ScrewWorkholding = ScrewSettings & { enabled: boolean };
-export function readScrewSettings(d: DatabaseSync): ScrewWorkholding {
+/** Screw head size and extra clearance used by the screw check (mm). */
+export function readScrewSettings(d: DatabaseSync): ScrewSettings {
   const saved = setting(d, 'screw-workholding');
-  return { ...defaultScrewSettings, enabled: true, ...(saved ? JSON.parse(saved) : {}) };
+  return validScrewSettings({ ...defaultScrewSettings, ...(saved ? JSON.parse(saved) : {}) });
 }
 export function writeScrewSettings(d: DatabaseSync, input: unknown) {
-  const enabled = (input as { enabled?: unknown } | null)?.enabled;
-  if (enabled !== undefined && typeof enabled !== 'boolean')
-    throw Error('Invalid screw check setting.');
-  putSetting(
-    d,
-    'screw-workholding',
-    JSON.stringify({ ...validScrewSettings(input), enabled: enabled !== false }),
-  );
+  putSetting(d, 'screw-workholding', JSON.stringify(validScrewSettings(input)));
 }
 
 export type ScrewDecision = { at: string };
-export type JobScrews = ScrewCheck & { approval?: ScrewDecision; cancelled?: ScrewDecision };
+export type JobScrews = ScrewCheck & {
+  approval?: ScrewDecision;
+  cancelled?: ScrewDecision;
+  /** The job holds parts without screws, so there was nothing to check. */
+  notNeeded?: true;
+};
 const key = (job: string) => 'job-screws:' + job;
 const UNCHECKED: JobScrews = {
   status: 'unchecked',
@@ -42,9 +38,10 @@ export function computeJobScrews(
   files: { name: string; bytes: Uint8Array }[],
 ): JobScrews {
   try {
-    const { enabled, ...settings } = readScrewSettings(d);
-    if (!enabled)
-      return { status: 'unchecked', reason: 'The screw check is turned off in Settings.' };
+    // A shop that holds parts its own way has no screws to check.
+    if (snapshot?.camProfile?.workholding === 'none')
+      return { status: 'unchecked', reason: 'Parts are held without screws.', notNeeded: true };
+    const settings = readScrewSettings(d);
     return screwCheck(
       snapshot,
       files
@@ -74,7 +71,7 @@ export function jobScrewsHeld(d: DatabaseSync, job: string) {
 }
 /** What the queue shows of a completed job's screws; the viewer reads the hole list. */
 export type ScrewSummary = {
-  status: 'checked' | 'unchecked';
+  status: 'checked' | 'unchecked' | 'not-needed';
   held: boolean;
   approved: boolean;
   unsafeParts: {
@@ -88,7 +85,12 @@ export type ScrewSummary = {
 export function screwSummary(d: DatabaseSync, job: string): ScrewSummary {
   const s = jobScrews(d, job);
   if (s.status !== 'checked')
-    return { status: s.status, held: false, approved: false, unsafeParts: [] };
+    return {
+      status: s.notNeeded ? 'not-needed' : s.status,
+      held: false,
+      approved: false,
+      unsafeParts: [],
+    };
   return {
     status: s.status,
     held: screwsHeld(s),

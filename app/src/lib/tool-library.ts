@@ -12,6 +12,8 @@ export type LibraryPreset = {
   stepover: number | null;
   coolant: string;
 };
+/** Tools BeanCAM can use: flat end mills (libraries without a type are taken as such). */
+export const isFlatEndMill = (t: { type?: string }) => !t.type || t.type === 'flat end mill';
 export type LibraryTool = {
   id: string;
   name: string;

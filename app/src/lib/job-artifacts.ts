@@ -44,26 +44,36 @@ export function validateArtifacts(
     )
       throw Error('Invalid run instructions');
     let operations = snapshot.camProfile.operations;
-    if (snapshot.camProfile.singleTool === 'polycarbonate-5-or-4-v1') {
+    // Jobs frozen before cutters were chosen by size name polycarbonate and its 4/5 mm cutters.
+    const legacySingle = snapshot.camProfile.singleTool === 'polycarbonate-5-or-4-v1';
+    if (legacySingle || snapshot.camProfile.singleTool === 'single-cutter-v1') {
       if (
-        snapshot.camProfile.material !== 'polycarbonate' ||
+        (legacySingle && snapshot.camProfile.material !== 'polycarbonate') ||
         snapshot.camProfile.geometrySelection !== 'plate-brep-v1' ||
         !Number.isInteger(run.singleTool) ||
         (singleTool !== undefined && singleTool !== run.singleTool)
       )
-        throw Error('Polycarbonate must use one approved cutter across every sheet');
+        throw Error('This job must use one approved cutter across every sheet');
       singleTool = run.singleTool;
       operations = operations.map((op: any) => {
         const candidate = op.candidates?.find((c: any) => c.tool.number === singleTool);
-        if (!candidate || ![4, 5].includes(candidate.tool.diameter))
-          throw Error('Unapproved polycarbonate single-tool choice');
+        if (!candidate || (legacySingle && ![4, 5].includes(candidate.tool.diameter)))
+          throw Error('Unapproved single-cutter choice');
         return { ...op, ...candidate, candidates: [candidate] };
       });
-    } else if (run.singleTool !== undefined) throw Error('Unexpected single-tool policy');
+    } else if (snapshot.camProfile.singleTool !== undefined)
+      throw Error('Unknown single-cutter policy');
+    else if (run.singleTool !== undefined) throw Error('Unexpected single-tool policy');
+    const fallbackMode: string | undefined = snapshot.camProfile.entryFallback;
+    // Parts held by screws need a screw stop after the bores; a shop that holds parts its own
+    // way (workholding "none") has no stop and may have sheets without bored holes.
+    const screws = !!snapshot.camProfile.recipe && snapshot.camProfile.workholding !== 'none';
+    if (!['screws', 'none', undefined].includes(snapshot.camProfile.workholding))
+      throw Error('Unknown workholding');
     if (snapshot.camProfile.featureFit) {
       if (
-        snapshot.camProfile.entryFallback !== undefined &&
-        snapshot.camProfile.entryFallback !== '4mm-quarter-helix-v1'
+        fallbackMode !== undefined &&
+        !['4mm-quarter-helix-v1', 'quarter-helix-v1'].includes(fallbackMode)
       )
         throw Error('Unknown pocket entry fallback');
       if (
@@ -118,12 +128,18 @@ export function validateArtifacts(
             (nativeCounterbore && (parent.stage !== 'pocket-roughing' || fit.outside !== false))
           )
             throw Error('Invalid native counterbore verification');
+          // The one permitted retry: the 4 mm cutter with a 1 mm helix (older jobs), or the
+          // operation's smallest cutter with a helix a quarter of its diameter.
           const fallbackCandidate =
-            snapshot.camProfile.entryFallback === '4mm-quarter-helix-v1' &&
-            parent.stage === 'pocket-roughing' &&
-            fit.outside === false
-              ? candidates.find((c: any) => c.tool.diameter === 4)
+            fallbackMode && parent.stage === 'pocket-roughing' && fit.outside === false
+              ? fallbackMode === '4mm-quarter-helix-v1'
+                ? candidates.find((c: any) => c.tool.diameter === 4)
+                : [...candidates].sort((a: any, b: any) => a.tool.diameter - b.tool.diameter)[0]
               : undefined;
+          const fallbackHelix =
+            fallbackMode === '4mm-quarter-helix-v1'
+              ? 1
+              : (fallbackCandidate?.tool.diameter ?? 0) / 4;
           if (
             fit.method !== 'fusion-planar-offset-v1' ||
             !Array.isArray(fit.tests) ||
@@ -154,11 +170,12 @@ export function validateArtifacts(
                 .slice(0, candidates.length)
                 .find((t: any) => t.tool === test.tool);
               if (
-                test.entry?.fallback !== '4mm-quarter-helix-v1' ||
-                test.entry.minimumDiameter !== 1 ||
+                test.entry?.fallback !== fallbackMode ||
+                !(fallbackHelix > 0) ||
+                Math.abs(test.entry.minimumDiameter - fallbackHelix) > 1e-9 ||
                 !prior ||
                 !['helical-entry-clearance', 'helical-entry-unresolved'].includes(prior.reason) ||
-                !(prior.entry?.minimumDiameter > 1) ||
+                !(prior.entry?.minimumDiameter > fallbackHelix) ||
                 test.entry.taper !== prior.entry.taper
               )
                 throw Error('Invalid small-helix fallback evidence');
@@ -314,14 +331,18 @@ export function validateArtifacts(
           throw Error('NC tool does not match job');
       }
       const lastBore = boreGroups.length && g === boreGroups[boreGroups.length - 1];
-      if (snapshot.camProfile.recipe && Boolean(g.installScrewsAfter) !== Boolean(lastBore))
+      if (
+        snapshot.camProfile.recipe &&
+        Boolean(g.installScrewsAfter) !== (screws && Boolean(lastBore))
+      )
         throw Error('Screw-installation stop is missing or misplaced');
     }
     const combined = validateCombined(snapshot, run, files, sheet);
     if (combined) expected.add(combined);
     if (covered.size !== operations.length) throw Error('Not every planned operation was exported');
-    if (snapshot.camProfile.recipe && !boreGroups.length)
-      throw Error('Bore stage required before screw workholding');
+    if (screws && !boreGroups.length) throw Error('Bore stage required before screw workholding');
+    if (!screws && run.screwHoles !== undefined)
+      throw Error('Unexpected screw holes for a job held without screws');
   }
   if (expected.size !== files.length || files.some((f) => !expected.has(f.name)))
     throw Error('Unexpected artifacts');

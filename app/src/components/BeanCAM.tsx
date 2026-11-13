@@ -3,8 +3,8 @@ import { useEffect, useState, useMemo, useReducer, useRef } from 'react';
 import { geometry, problems, thicknessTolerance } from '../lib/domain';
 import type { IncludedPart } from '../lib/setup-parts';
 import { DEFAULT_CUTTER_STRATEGY, type Part, type Placement, type Stock } from '../lib/model';
-import { defaultScrewSettings } from '../lib/screw-check';
-import type { ScrewSummary, ScrewWorkholding } from '../lib/screw-workholding';
+import { defaultScrewSettings, type ScrewSettings } from '../lib/screw-check';
+import type { ScrewSummary } from '../lib/screw-workholding';
 import ScrewRiskDialog from './ScrewRiskDialog';
 import { camReadiness } from '../lib/cam-readiness';
 import { cadThumbnail } from '../lib/cad-thumbnail';
@@ -15,6 +15,7 @@ import ToolLibraryPanel from './ToolLibraryPanel';
 import ProfileEditor from './ProfileEditor';
 import {
   emptyProfiles,
+  materialList,
   resolveProfile,
   profileClearance,
   type CamProfiles,
@@ -36,7 +37,6 @@ import { length, unitScale, inputDigits } from '../lib/units';
 import NumberField from './NumberField';
 import { MB, STEP_FILE_LIMIT, STEP_REQUEST_LIMIT } from '../lib/upload-limits';
 import { api, request, OFFLINE } from '../lib/api-client';
-const materialOptions = ['Polycarbonate', '6061 aluminum', '7075 aluminum'];
 /** The quantities and stock/clearance settings an automatic nest was made for. */
 const nestKey = (qty: Record<string, number>, s: Stock) =>
   JSON.stringify([
@@ -74,10 +74,7 @@ export default function BeanCAM() {
     [editorNesting, EditorNesting] = useState(false),
     [clock, Clock] = useState(0);
   const [rapid, Rapid] = useState<RapidRates>(defaultRapidRates),
-    [screwSettings, ScrewSettingsDraft] = useState<ScrewWorkholding>({
-      ...defaultScrewSettings,
-      enabled: true,
-    }),
+    [screwSettings, ScrewSettingsDraft] = useState<ScrewSettings>(defaultScrewSettings),
     [screwJob, ScrewJob] = useState(''),
     [laterScrews, LaterScrews] = useState<string[]>([]),
     rapidLoaded = useRef(false);
@@ -151,6 +148,7 @@ export default function BeanCAM() {
       origin: string;
       profile?: string;
       onePathManufacturing?: boolean;
+      workholding?: 'screws' | 'none';
     }>({ template: '', post: '', origin: 'lower-left-top' }),
     [processing, PS] = useState<{
       online: boolean;
@@ -418,6 +416,8 @@ export default function BeanCAM() {
       return [(e as Error).message];
     }
   }, [qty, placed, stock, sheetCount, parts, geo]);
+  const materialOptions = materialList(profiles).map((m) => m.name);
+  const workholding = machining.workholding === 'none' ? 'none' : 'screws';
   const readiness = camReadiness(setup, parts, processing.assets, true, geo);
   if (machining.profile) {
     try {
@@ -428,6 +428,7 @@ export default function BeanCAM() {
         templateSources,
         stock.cutterStrategy,
         machining.onePathManufacturing === true,
+        workholding,
       );
     } catch (e) {
       readiness.push({ area: 'settings', message: (e as Error).message });
@@ -452,8 +453,11 @@ export default function BeanCAM() {
         stock.material,
         templateSources,
         stock.cutterStrategy,
+        false,
+        workholding,
       );
       return (
+        workholding === 'screws' &&
         !!p.recipe &&
         new Set(p.operations.flatMap((o) => (o.candidates || [o]).map((c) => c.tool.number)))
           .size === 1
@@ -1299,15 +1303,45 @@ export default function BeanCAM() {
                       >
                         <option
                           value="minimise-tool-changes"
-                          title="4 mm cutter for every operation"
+                          title="The smallest cutter turned on for this material does every operation"
                         >
-                          One 4 mm cutter
+                          Smallest cutter only
                         </option>
                         <option
                           value="maximum-diameter"
-                          title="Largest cutter that fits each feature (6, 5 or 4 mm); bores use 4 mm; polycarbonate uses one 5 or 4 mm cutter"
+                          title="Metals: the smallest cutter bores holes and the largest that fits does the rest. Plastics, wood and composites: one cutter for the whole job, the largest that fits"
                         >
                           Largest cutter that fits
+                        </option>
+                      </select>
+                    </label>
+                  )}
+                  {profiles.templates.find((p) => p.id === machining.profile)?.usePlateRules && (
+                    <label>
+                      Hold parts with
+                      <select
+                        aria-label="Hold parts with"
+                        disabled={busy || editorNesting}
+                        value={workholding}
+                        onChange={(e) =>
+                          MC({
+                            ...machining,
+                            workholding: e.target.value as 'screws' | 'none',
+                            ...(e.target.value === 'none' ? { onePathManufacturing: false } : {}),
+                          })
+                        }
+                      >
+                        <option
+                          value="screws"
+                          title="The program stops after the holes are bored so you can screw each part down; BeanCAM checks the screws clear every later cut"
+                        >
+                          Screws through bored holes
+                        </option>
+                        <option
+                          value="none"
+                          title="Vacuum, tape or a fixture. No screw stop and no screw check; parts are cut free"
+                        >
+                          My own method
                         </option>
                       </select>
                     </label>
@@ -1531,41 +1565,27 @@ export default function BeanCAM() {
                 </label>
               ))}
               <h3>Screw workholding</h3>
-              <label
-                className="checkbox-label"
-                title="Checks that later cuts clear the screws installed after the bore files, and picks screw holes for each part"
-              >
-                <input
-                  type="checkbox"
-                  checked={screwSettings.enabled}
-                  onChange={(e) =>
-                    ScrewSettingsDraft({ ...screwSettings, enabled: e.target.checked })
-                  }
-                />
-                Check screw holes
-              </label>
-              {screwSettings.enabled &&
-                (
-                  [
-                    ['headDiameter', 'Screw head diameter', (n: number) => n >= 0.5 && n <= 50],
-                    ['headHeight', 'Screw head height', (n: number) => n >= 0 && n <= 50],
-                    ['clearance', 'Extra clearance', (n: number) => n >= 0 && n <= 25],
-                  ] as const
-                ).map(([k, label, valid]) => (
-                  <label key={k}>
-                    {label} ({unit})
-                    <NumberField
-                      min="0"
-                      value={screwSettings[k]}
-                      scale={unitScale(unit)}
-                      digits={inputDigits(unit)}
-                      valid={valid}
-                      onValue={(n) => {
-                        if (n !== null) ScrewSettingsDraft({ ...screwSettings, [k]: n });
-                      }}
-                    />
-                  </label>
-                ))}
+              {(
+                [
+                  ['headDiameter', 'Screw head diameter', (n: number) => n >= 0.5 && n <= 50],
+                  ['headHeight', 'Screw head height', (n: number) => n >= 0 && n <= 50],
+                  ['clearance', 'Extra clearance', (n: number) => n >= 0 && n <= 25],
+                ] as const
+              ).map(([k, label, valid]) => (
+                <label key={k}>
+                  {label} ({unit})
+                  <NumberField
+                    min="0"
+                    value={screwSettings[k]}
+                    scale={unitScale(unit)}
+                    digits={inputDigits(unit)}
+                    valid={valid}
+                    onValue={(n) => {
+                      if (n !== null) ScrewSettingsDraft({ ...screwSettings, [k]: n });
+                    }}
+                  />
+                </label>
+              ))}
               <h3>Nesting & cutter clearance</h3>
               {(['gap', 'margin', 'minimumWeb'] as const).map((k, i) => (
                 <label key={k}>

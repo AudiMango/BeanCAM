@@ -87,11 +87,11 @@ test('CAM: plate recipe resolution and output contracts', () => {
   );
   assert.equal(alloy.featureFit, 'fusion-planar-offset-v1');
   assert.equal(alloy.entryFit, 'minimum-helix-v1');
-  assert.equal(alloy.entryFallback, '4mm-quarter-helix-v1');
+  assert.equal(alloy.entryFallback, 'quarter-helix-v1');
   assert.equal(alloy.geometrySelection, 'plate-brep-v1');
   assert.equal(alloy.boreMaxDiameter, 7.5);
   assert.equal(alloy.operations[1].overrides.verticalStockToLeave, 0);
-  assert.equal(pc.singleTool, 'polycarbonate-5-or-4-v1');
+  assert.equal(pc.singleTool, 'single-cutter-v1');
   for (const op of pc.operations)
     assert.deepEqual(
       op.candidates.map((c) => c.tool.diameter),
@@ -164,7 +164,12 @@ test('CAM: plate recipe resolution and output contracts', () => {
       (o) => o.tool.diameter === 4,
     ),
   );
-  assert.throws(() => resolveMaximum(onlyFour, 'recipe', '6061', sources), /required 4, 5 and 6/);
+  // One enabled cutter is a complete set: it bores and cuts everything.
+  assert(
+    resolveMaximum(onlyFour, 'recipe', '6061', sources).operations.every(
+      (o) => o.candidates.length === 1 && o.tool.diameter === 4,
+    ),
+  );
   const draft = structuredClone(config);
   draft.templates[0].base = '';
   draft.templates[0].radialStock = null;

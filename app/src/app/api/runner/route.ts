@@ -19,6 +19,7 @@ const capabilities = [
   'plate-recognition-v1',
   'same-tool-pauses-v1',
   '4mm-quarter-helix-v1',
+  'cutter-sets-v1',
 ];
 export async function POST(req: Request) {
   const denied = hostDenied(req);
@@ -65,7 +66,7 @@ export async function POST(req: Request) {
           Array.isArray(b.capabilities) && b.capabilities.includes(c) ? 1 : 0,
         );
         const fits = d.prepare(
-          "SELECT * FROM jobs WHERE rowid=? AND (?=1 OR json_extract(snapshot,'$.camProfile') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.output.split') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.featureFit') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.geometrySelection') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.output.combined') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.entryFallback') IS NULL)",
+          "SELECT * FROM jobs WHERE rowid=? AND (?=1 OR json_extract(snapshot,'$.camProfile') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.output.split') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.featureFit') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.geometrySelection') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.output.combined') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.entryFallback') IS NULL) AND (?=1 OR json_extract(snapshot,'$.camProfile.recipe.cutters') IS NULL)",
         );
         // A lost claim response: the same runner asks again before reporting anything for its job, so send that job again (new token) instead of spending an attempt.
         let job: any;

@@ -72,6 +72,8 @@ export function selectScrews(
   material: string,
   thickness: number | undefined,
   settings: ScrewSettings,
+  /** The job's material type when known; older jobs are judged by the material's name. */
+  kind?: 'metal' | 'plastic' | 'wood',
 ): ScrewPlan {
   for (const h of holes) h.selected = false;
   const shape = geometry && materialSamples(geometry);
@@ -94,9 +96,9 @@ export function selectScrews(
   const t = geometry?.t || thickness;
   const knownGeometry =
     !!shape && positioned && typeof t === 'number' && Number.isFinite(t) && t > 0;
-  const aluminum = /alumin|\b(?:6061|7075)\b/i.test(material);
+  const aluminum = kind ? kind === 'metal' : /alumin|\b(?:6061|7075)\b/i.test(material);
   // Effective width is area / longest dimension, so narrow extensions cost more support.
-  // Six width/thickness geometric means for aluminum, four for more flexible/unknown stock.
+  // Six width/thickness geometric means for metals, four for more flexible/unknown stock.
   const supportRadius = knownGeometry
     ? (aluminum ? 6 : 4) * Math.sqrt((shape!.area / Math.max(geometry!.w, geometry!.h)) * t!)
     : undefined;

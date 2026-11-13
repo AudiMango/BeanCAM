@@ -265,6 +265,84 @@ test('CAM: feature-fit run-order evidence', () => {
     change(corrupt[2].fit.tests);
     assert.throws(() => validateArtifacts(retrySnapshot, artifactSet(corrupt).files));
   }
+  // Jobs made with cutter sets: the operation's smallest cutter retries with a helix a quarter
+  // of its diameter (1 mm for 4 mm, as before).
+  const bySize = structuredClone(retrySnapshot);
+  bySize.camProfile.entryFallback = 'quarter-helix-v1';
+  const bySizeRecords = structuredClone(retryRecords);
+  bySizeRecords[2].fit.tests[3].entry.fallback = 'quarter-helix-v1';
+  validateArtifacts(bySize, artifactSet(bySizeRecords).files);
+  assert.throws(() => validateArtifacts(bySize, artifactSet(retryRecords).files));
+  assert.throws(() => validateArtifacts(retrySnapshot, artifactSet(bySizeRecords).files));
+  const unknownMode = structuredClone(bySize);
+  unknownMode.camProfile.entryFallback = 'half-helix-v9';
+  assert.throws(() => validateArtifacts(unknownMode, artifactSet(bySizeRecords).files));
+  // Without the 4 mm cutter the smallest is 5 mm: its retry helix is 1.25 mm, never 1 mm.
+  const fiveSmallest = structuredClone(bySize);
+  fiveSmallest.camProfile.operations[1].candidates.pop();
+  const fiveRecords = structuredClone(bySizeRecords);
+  fiveRecords[2].tool = 2;
+  fiveRecords[2].fit.tests.splice(2, 2, {
+    tool: 2,
+    diameter: 5,
+    fits: true,
+    residualArea: 0,
+    tolerance: 0.00001,
+    entry: {
+      minimumDiameter: 1.25,
+      taper: 0,
+      sweptDiameter: 6.25,
+      centerArea: 3,
+      fallback: 'quarter-helix-v1',
+    },
+  });
+  validateArtifacts(fiveSmallest, artifactSet(fiveRecords).files);
+  for (const change of [
+    (ts) => ((ts[2].entry.minimumDiameter = 1), (ts[2].entry.sweptDiameter = 6)),
+    (ts) => ((ts[2].tool = 3), (ts[2].diameter = 6)),
+    (ts) => (ts[2].entry.fallback = '4mm-quarter-helix-v1'),
+  ]) {
+    const corrupt = structuredClone(fiveRecords);
+    change(corrupt[2].fit.tests);
+    assert.throws(() => validateArtifacts(fiveSmallest, artifactSet(corrupt).files));
+  }
+  // Parts held without screws: no screw stop, no screw holes, and the older rules still apply
+  // to jobs that never named a workholding.
+  const selfHeld = structuredClone(entrySnapshot);
+  selfHeld.camProfile.recipe = { version: 2 };
+  selfHeld.camProfile.workholding = 'none';
+  const screwHeld = structuredClone(selfHeld);
+  screwHeld.camProfile.workholding = 'screws';
+  const stopped = artifactSet(entryRecords).files;
+  const manifestOf = (files) => files.find((f) => f.name.endsWith('-run-order.json'));
+  const editRun = (files, change) => {
+    const copy = structuredClone(files),
+      m = manifestOf(copy),
+      run = JSON.parse(Buffer.from(m.bytes, 'base64').toString());
+    change(run);
+    m.bytes = Buffer.from(JSON.stringify(run)).toString('base64');
+    return copy;
+  };
+  const withStop = editRun(stopped, (run) => {
+      const bores = run.groups.filter((g) => g.stage === 'bores');
+      bores[bores.length - 1].installScrewsAfter = true;
+    }),
+    withoutStop = editRun(stopped, (run) => run.groups.forEach((g) => delete g.installScrewsAfter));
+  validateArtifacts(screwHeld, withStop);
+  assert.throws(() => validateArtifacts(screwHeld, withoutStop), /Screw-installation stop/);
+  validateArtifacts(selfHeld, withoutStop);
+  assert.throws(() => validateArtifacts(selfHeld, withStop), /Screw-installation stop/);
+  assert.throws(
+    () =>
+      validateArtifacts(
+        selfHeld,
+        editRun(withoutStop, (run) => (run.screwHoles = [])),
+      ),
+    /held without screws/,
+  );
+  const odd = structuredClone(selfHeld);
+  odd.camProfile.workholding = 'tabs';
+  assert.throws(() => validateArtifacts(odd, withoutStop), /Unknown workholding/);
   const singleSnapshot = {
     ...entrySnapshot,
     camProfile: {

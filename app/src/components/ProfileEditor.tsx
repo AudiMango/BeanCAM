@@ -4,7 +4,10 @@ import { newId } from '../lib/new-id';
 import { useEffect, useState, type RefObject } from 'react';
 import { api } from '../lib/api-client';
 import {
-  materials,
+  cutterEnabled,
+  materialKindLabels,
+  materialKinds,
+  materialList,
   operationFields,
   with7075From6061,
   type CamProfiles,
@@ -16,6 +19,7 @@ import {
 import { BEAN_FEEDS_NOTE, withBeanFeeds } from '../lib/bean-feeds';
 import { currentPlateStages, stageLabels, stageStrategies } from '../lib/plate-recipe';
 import type { ToolCatalog } from './ToolLibraryPanel';
+import { isFlatEndMill } from '../lib/tool-library';
 const blankFinishing = {
   rpm: null,
   feed: null,
@@ -23,11 +27,6 @@ const blankFinishing = {
   ramp: null,
   stepdown: null,
   stepover: null,
-};
-const materialName = {
-  polycarbonate: 'Polycarbonate',
-  '6061': '6061 aluminum',
-  '7075': '7075 aluminum',
 };
 /** `saveRef` holds this editor's save while there are unsaved changes (null otherwise); it resolves to an error message, or '' once saved. */
 type Props = {
@@ -70,6 +69,7 @@ export default function ProfileEditor({
       saveRef.current = null;
     };
   });
+  const materials = materialList(draft);
   const tool = draft.tools.find((t) => t.id === toolId) || draft.tools[0],
     template = draft.templates.find((t) => t.id === templateId) || draft.templates[0];
   function change(next: CamProfiles) {
@@ -108,6 +108,8 @@ export default function ProfileEditor({
       stepdown: null,
       stepover: null,
       coolant: 'disabled' as const,
+      // Entering values for a cutter by hand offers it to BeanCAM; untick to keep it out.
+      ...(existing ? {} : { enabled: true }),
       ...existing,
       ...update,
     };
@@ -120,9 +122,7 @@ export default function ProfileEditor({
     const tools = [...draft.tools],
       profiles = [...draft.materials],
       added: string[] = [];
-    for (const t of catalog.tools.filter(
-      (t) => [4, 5, 6].some((d) => Math.abs(t.diameter - d) < 0.01) && t.type === 'flat end mill',
-    )) {
+    for (const t of catalog.tools.filter(isFlatEndMill)) {
       const id = catalog.id + ':' + t.id;
       if (tools.some((t) => t.id === id)) continue;
       let number = numbers[catalog.id]?.[t.id] || 1;
@@ -140,7 +140,7 @@ export default function ProfileEditor({
         shoulderLength: t.shoulderLength ?? null,
         gaugeLength: t.gaugeLength ?? null,
       });
-      for (const material of materials) {
+      for (const { id: material } of materials) {
         const p = t.presets.find((p) => p.material === material);
         if (p)
           profiles.push({
@@ -163,7 +163,7 @@ export default function ProfileEditor({
     change({ ...draft, tools, materials: with7075From6061(profiles, added, newId) });
     TI(tools[0]?.id || '');
     M(
-      `${added.length} tool(s) copied. Only explicitly named material presets were imported (7075 uses the 6061 values); missing values stay blank.`,
+      `${added.length} flat end mill(s) copied. Only explicitly named material presets were imported (7075 uses the 6061 values); missing values stay blank. Under Material profiles, tick the cutters BeanCAM may use for each material.`,
     );
   }
   async function save() {
@@ -218,6 +218,7 @@ export default function ProfileEditor({
       <nav className="profile-tabs" aria-label="Profile sections">
         {[
           ['tools', 'Tools'],
+          ['list', 'Materials'],
           ['materials', 'Material profiles'],
           ['templates', 'Operation templates'],
         ].map(([id, label]) => (
@@ -325,7 +326,8 @@ export default function ProfileEditor({
                     ...draft.materials,
                     ...draft.materials
                       .filter((p) => p.tool === tool.id)
-                      .map((p) => ({ ...p, id: newId(), tool: id })),
+                      // One cutter of each diameter per material: the copy starts unticked.
+                      .map((p) => ({ ...p, id: newId(), tool: id, enabled: false })),
                   ],
                 });
                 TI(id);
@@ -334,6 +336,83 @@ export default function ProfileEditor({
               Duplicate tool and material profiles
             </button>
           </>
+        )}
+        {tab === 'list' && (
+          <div className="material-profiles">
+            {materials.map((m, index) => {
+              const set = (update: Partial<(typeof materials)[number]>) =>
+                change({
+                  ...draft,
+                  materialList: materials.map((v, i) => (i === index ? { ...v, ...update } : v)),
+                });
+              return (
+                <div className="material-profile" key={m.id}>
+                  <div className="profile-grid">
+                    <label>
+                      Name
+                      <input
+                        value={m.name}
+                        maxLength={60}
+                        onChange={(e) => set({ name: e.target.value })}
+                      />
+                    </label>
+                    <label>
+                      Type
+                      <select
+                        value={m.kind}
+                        title="Metals mix cutters in one job. Plastics, wood and composites use one cutter for the whole job"
+                        onChange={(e) =>
+                          set({ kind: e.target.value as (typeof materialKinds)[number] })
+                        }
+                      >
+                        {materialKinds.map((k) => (
+                          <option key={k} value={k}>
+                            {materialKindLabels[k]}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+                  <button
+                    disabled={materials.length < 2}
+                    title="Also removes this material's cutting values"
+                    onClick={() =>
+                      change({
+                        ...draft,
+                        materialList: materials.filter((v) => v.id !== m.id),
+                        materials: draft.materials.filter((p) => p.material !== m.id),
+                        templates: draft.templates.map((t) => ({
+                          ...t,
+                          operations: t.operations.map((o) => {
+                            if (!o.materialStepdowns || !(m.id in o.materialStepdowns)) return o;
+                            const rest = { ...o.materialStepdowns };
+                            delete rest[m.id];
+                            return { ...o, materialStepdowns: rest };
+                          }),
+                        })),
+                      })
+                    }
+                  >
+                    Remove material
+                  </button>
+                </div>
+              );
+            })}
+            <button
+              disabled={materials.length >= 40}
+              onClick={() =>
+                change({
+                  ...draft,
+                  materialList: [
+                    ...materials,
+                    { id: newId(), name: 'New material', kind: 'metal' },
+                  ],
+                })
+              }
+            >
+              Add material
+            </button>
+          </div>
         )}
         {tab === 'materials' && tool && (
           <button
@@ -362,13 +441,24 @@ export default function ProfileEditor({
         )}
         {tab === 'materials' && tool && (
           <div className="material-profiles">
-            {materials.map((material) => {
+            {materials.map(({ id: material, name }) => {
               const p = draft.materials.find((p) => p.tool === tool.id && p.material === material),
                 edit = (update: Partial<MaterialProfile>) =>
                   editMaterial(tool.id, material, update);
               return (
                 <div className="material-profile" key={material}>
-                  <h3>{materialName[material]}</h3>
+                  <h3>{name}</h3>
+                  <label
+                    className="checkbox-label"
+                    title="BeanCAM chooses among the ticked cutters by size: the smallest bores holes, the largest that fits does the rest"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={!!p && cutterEnabled(p, tool)}
+                      onChange={(e) => edit({ enabled: e.target.checked })}
+                    />
+                    Use this cutter for {name}
+                  </label>
                   <div className="profile-grid">
                     {(
                       [
@@ -661,9 +751,9 @@ export default function ProfileEditor({
                             )}
                           {op.stage === 'pocket-roughing' &&
                             base?.parameters.includes('maximumStepdown') &&
-                            materials.map((material) =>
+                            materials.map(({ id: material, name }) =>
                               numeric(
-                                `${materialName[material]} maximum stepdown (mm)`,
+                                `${name} maximum stepdown (mm)`,
                                 op.materialStepdowns?.[material] ?? null,
                                 (n) => {
                                   const next = { ...op.materialStepdowns };

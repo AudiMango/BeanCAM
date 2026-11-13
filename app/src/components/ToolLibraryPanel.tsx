@@ -1,6 +1,6 @@
 'use client';
 import { useState } from 'react';
-import type { LibraryTool } from '../lib/tool-library';
+import { isFlatEndMill, type LibraryTool } from '../lib/tool-library';
 import NumberField from './NumberField';
 export type ToolCatalog = { id: string; name: string; tools: LibraryTool[] };
 export default function ToolLibraryPanel({
@@ -25,8 +25,7 @@ export default function ToolLibraryPanel({
     [selected, Selected] = useState(''),
     [draft, Draft] = useState<Record<string, Record<string, number>>>({});
   const catalog = catalogs.find((c) => c.id === library) || catalogs[0],
-    tools =
-      catalog?.tools.filter((t) => [4, 5, 6].some((d) => Math.abs(t.diameter - d) < 0.01)) || [],
+    tools = catalog?.tools.filter(isFlatEndMill) || [],
     tool = tools.find((t) => t.id === selected) || tools[0];
   const numbers = catalog
     ? draft[catalog.id] ||

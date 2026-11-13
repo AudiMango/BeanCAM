@@ -2,7 +2,7 @@ import { readJobProgress } from '../../../lib/job-progress';
 import { expireLeases, readAttempts, retryJob, MAX_ATTEMPTS } from '../../../lib/job-recovery';
 import { readProfiles, templateSources, templateOperations } from '../../../lib/profile-store';
 import { resolveProfile, profileClearance } from '../../../lib/cam-profiles';
-import { readToolLibrary, readToolLibraries } from '../../../lib/tool-library';
+import { isFlatEndMill, readToolLibrary, readToolLibraries } from '../../../lib/tool-library';
 import { readRapidRates, writeRapidRates } from '../../../lib/rapid-rates';
 import { db, parts, guard, insertJob, jobList, setting } from '../../../lib/store';
 import {
@@ -254,9 +254,7 @@ export async function POST(req: Request) {
         .prepare("SELECT bytes FROM assets WHERE id=? AND kind='tools'")
         .get(b.library);
       if (!asset) throw Error('Tool library not found');
-      const tools = readToolLibrary(asset.bytes).filter((t) =>
-        [4, 5, 6].some((v) => Math.abs(v - t.diameter) < 0.01),
-      );
+      const tools = readToolLibrary(asset.bytes).filter(isFlatEndMill);
       const numbers = b.numbers;
       if (!numbers || typeof numbers !== 'object') throw Error('Enter tool numbers');
       const values = tools.map((t) => numbers[t.id]);
@@ -313,6 +311,8 @@ export async function POST(req: Request) {
         throw Error('Choose the supported lower-left stock-top origin');
       for (const kind of ['template', 'post'] as const)
         if (assetMissing(d, m, kind)) throw Error(selectAsset[kind]);
+      if (m.workholding !== undefined && !['screws', 'none'].includes(m.workholding))
+        throw Error('Choose how parts are held');
       if (m.onePathManufacturing && !m.profile)
         throw Error('Select a mapped plate recipe for one path manufacturing');
       const profile = m.profile
@@ -323,6 +323,7 @@ export async function POST(req: Request) {
             templateSources(d),
             b.setup.stock.cutterStrategy,
             m.onePathManufacturing === true,
+            m.workholding === 'none' ? 'none' : 'screws',
           )
         : null;
       if (!profile && !uncheckedAllowed()) throw Error(needsRecipe);

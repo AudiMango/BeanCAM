@@ -751,7 +751,7 @@ export default function ToolpathViewer({
                 ))}
             </ul>
           </section>
-          {data?.screws && (
+          {data?.screws && !data.screws.notNeeded && (
             <section aria-labelledby="toolpath-screws">
               <h3 id="toolpath-screws">Screws</h3>
               {!screws ? (
