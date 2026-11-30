@@ -47,6 +47,7 @@ class Operation:
     def __init__(self,spec,geometry,cam):
         self.name='BeanCAM_'+spec['id'].replace('~','_');self.spec=spec;self.cam=cam;self.value=Value(geometry)
         self.parameters=Params('pockets' if spec['stage']=='pocket-roughing' else 'contours',self.value)
+        self.parameters.diameter=spec['tool']['diameter']
     def deleteMe(self):self.cam.operations.remove(self);return True
 adsk=types.ModuleType('adsk');adsk.core=types.ModuleType('adsk.core');adsk.fusion=types.ModuleType('adsk.fusion');adsk.cam=types.ModuleType('adsk.cam')
 adsk.core.Plane=types.SimpleNamespace(cast=lambda obj:obj if isinstance(obj,Plane) else None)
@@ -89,3 +90,136 @@ try:adapter.extract_features(op,'pocket-roughing',Kernel())
 except adapter.GeometryReview:pass
 else:raise AssertionError('Nonplanar source must be flagged')
 print('PASS: actual adapter expansion flow, mixed 6/5 features, duplicate face filtering, per-feature source selections, probe removal, stock-to-floor depth, outside contour selection, skipped empty stages and frozen-profile preservation. Fusion kernel remains unexecuted.')
+
+# Native CAM: lengths are centimeters, angles are degrees (Fusion 2706.1.17).
+class EntryParams:
+    def __init__(self,values):self.values=values
+    def itemByName(self,name):
+        return types.SimpleNamespace(value=types.SimpleNamespace(value=self.values[name])) if name in self.values else None
+entry_op=types.SimpleNamespace(name='test-adaptive',parameters=EntryParams(dict(rampType='helix',minimumRampDiameter=.2,rampTaperAngle=0)))
+assert adapter.helical_entry(entry_op)==dict(minimumDiameter=2,taper=0)
+entry_op.parameters=EntryParams(dict(rampType='helix',minimumRampDiameter=.2,rampTaperAngle=1))
+native_entry=adapter.helical_entry(entry_op)
+assert math.isclose(native_entry['taper'],math.pi/180)
+# Reproduce the native 1-degree setting across the adapter and fit calculation.
+# The former radians assumption demanded 25.78 mm instead of about 6.22 mm.
+four=candidate(1,4)
+picked,evidence=adapter.select_candidate([four],Region(20,6.45,3.225),Kernel(),
+                                       depth=6.35,entries={1:native_entry})
+assert picked is four
+assert 6.22<evidence['tests'][-1]['entry']['sweptDiameter']<6.23
+for values in [dict(rampType='plunge',minimumRampDiameter=.2,rampTaperAngle=0),dict(rampType='helix',minimumRampDiameter=0,rampTaperAngle=0),dict(rampType='helix'),dict(rampType='helix',minimumRampDiameter=.2,rampTaperAngle=90),dict(rampType='helix',minimumRampDiameter=.2,rampTaperAngle=-1),dict(rampType='helix',minimumRampDiameter=.2,rampTaperAngle=math.inf)]:
+    entry_op.parameters=EntryParams(values)
+    try:adapter.helical_entry(entry_op)
+    except adapter.GeometryReview:pass
+    else:raise AssertionError('Unknown or invalid entry cannot be accepted')
+print('PASS: native CAM degree-to-radian conversion, 1-degree tapered entry on 6.35 mm stock, evaluated length units and fail-closed parameter checks.')
+
+class AppliedParameter:
+    def __init__(self,value):self.value=types.SimpleNamespace(value=value);self._expression=''
+    @property
+    def expression(self):return self._expression
+    @expression.setter
+    def expression(self,value):
+        self._expression=value
+        self.value.value=float(value.split()[0])/10
+minimum=AppliedParameter(.2)
+values={key:AppliedParameter(value) for key,value in dict(rampType='helix',rampTaperAngle=1).items()}
+values['minimumRampDiameter']=minimum
+entry_op.parameters=types.SimpleNamespace(itemByName=values.get)
+retry_fit={'tests':[{'diameter':4,'entry':dict(minimumDiameter=1,taper=math.pi/180,fallback=adapter.ENTRY_FALLBACK)}]}
+adapter.apply_entry_fit(entry_op,retry_fit)
+assert minimum.expression=='1 mm' and minimum.value.value==.1
+values['rampTaperAngle'].value.value=2
+try:adapter.apply_entry_fit(entry_op,retry_fit)
+except adapter.GeometryReview:pass
+else:raise AssertionError('Selected native entry must match the geometry evidence')
+print('PASS: verified fallback is applied to the actual CAM operation and native readback refuses mismatched taper.')
+
+# 0.9.0 quarter-helix-v1: the smallest cutter of the stage with a quarter of its diameter, in mm.
+taper=math.pi/180
+def entry_fit(diameter,minimum,mode):return {'tests':[{'diameter':diameter,'entry':dict(minimumDiameter=minimum,taper=taper,fallback=mode)}]}
+def reset_entry():values['rampTaperAngle'].value.value=1;minimum.expression='2 mm'
+for stage_candidates,diameter,quarter,expression in (([candidate(3,8),candidate(2,6)],6,1.5,'1.5 mm'),
+                                                    ([candidate(2,3.175),candidate(1,6.35)],3.175,0.79375,'0.79375 mm'),
+                                                    ([candidate(1,6.35)],6.35,1.5875,'1.5875 mm'),
+                                                    ([candidate(2,5),candidate(1,4)],4,1,'1 mm'),
+                                                    (None,6.35,1.5875,'1.5875 mm')):
+    reset_entry()
+    adapter.apply_entry_fit(entry_op,entry_fit(diameter,quarter,adapter.QUARTER_HELIX_FALLBACK),stage_candidates)
+    assert minimum.expression==expression and math.isclose(minimum.value.value,quarter/10),(diameter,minimum.expression)
+# The old mode still means only: 4 mm with exactly 1 mm.
+reset_entry();adapter.apply_entry_fit(entry_op,entry_fit(4,1,adapter.ENTRY_FALLBACK),[candidate(3,6),candidate(2,5),candidate(1,4)])
+assert minimum.expression=='1 mm' and minimum.value.value==.1
+for fit,stage_candidates in ((entry_fit(6,1,adapter.QUARTER_HELIX_FALLBACK),None),            # not a quarter of 6 mm
+                             (entry_fit(6,1.5,adapter.ENTRY_FALLBACK),None),                 # old mode is 4 mm only
+                             (entry_fit(4,.5,adapter.ENTRY_FALLBACK),None),
+                             (entry_fit(6,1.5,adapter.ENTRY_FALLBACK),[candidate(3,6),candidate(1,4)]),
+                             (entry_fit(4,1,adapter.ENTRY_FALLBACK),[candidate(3,6),candidate(2,5)]),  # no 4 mm candidate in the stage
+                             (entry_fit(8,2,adapter.QUARTER_HELIX_FALLBACK),[candidate(3,8),candidate(2,6)]),  # not the smallest cutter
+                             (entry_fit(6,1.5,adapter.QUARTER_HELIX_FALLBACK),[]),
+                             (entry_fit(6,1.5,'half-helix-v1'),None)):
+    reset_entry()
+    try:adapter.apply_entry_fit(entry_op,fit,stage_candidates)
+    except adapter.GeometryReview as error:assert str(error)=='Invalid selected pocket entry fallback',error
+    else:raise AssertionError('Unauthorized entry fallback applied')
+    assert minimum.expression=='2 mm','a rejected fallback must not touch the operation'
+reset_entry();values['rampTaperAngle'].value.value=2
+try:adapter.apply_entry_fit(entry_op,entry_fit(6,1.5,adapter.QUARTER_HELIX_FALLBACK),[candidate(2,6)])
+except adapter.GeometryReview as error:assert str(error)=='Generated operation differs from verified pocket entry'
+else:raise AssertionError('Selected native entry must match the geometry evidence')
+print('PASS: quarter-helix-v1 writes the quarter-diameter helix in mm (1.5 mm, 1.5875 mm, 0.79375 mm, 1 mm) and reads it back; wrong cutter, wrong minimum, wrong mode and mismatched readback are refused.')
+
+# Exercise the actual adapter's native-offset failure classification.
+wire=types.SimpleNamespace()
+def shifted(normal,distance,corner):
+    if distance<0:raise RuntimeError('3 : offset compute failed')
+    return types.SimpleNamespace(area=120)
+wire.offsetPlanarWire=shifted
+wire_body=types.SimpleNamespace(wires=Collection([wire]),area=100)
+native=NativeFusionKernel.__new__(NativeFusionKernel)
+native.normal=object();native.check_plane=lambda region:None;native.wire_body=lambda loop:wire_body
+native.manager=types.SimpleNamespace(createFaceFromPlanarWires=lambda bodies:bodies[0])
+adsk.fusion.OffsetCornerTypes=types.SimpleNamespace(CircularOffsetCornerType=0)
+region=types.SimpleNamespace(faces=Collection([types.SimpleNamespace(loops=Collection([types.SimpleNamespace(isOuter=True)]))]))
+try:native.offset(region,-4.5)
+except adapter.OffsetFailure as error:assert 'offset compute failed' in str(error)
+else:raise AssertionError('Native compute failure must remain distinct from an empty offset')
+
+# Offset curves can exist even when Fusion cannot rebuild them as planar faces.
+# This is cutter-dependent geometry, including disconnected center regions that
+# touch again during restoration. Source-loop failures must still stop the job.
+def shifted_faces(normal,distance,corner):
+    return types.SimpleNamespace(area=80 if distance<0 else 120)
+wire.offsetPlanarWire=shifted_faces
+def face_builder(fail_at,returns_none=False):
+    calls=0
+    def build(bodies):
+        nonlocal calls
+        calls+=1
+        if calls in fail_at:
+            if returns_none:return None
+            raise RuntimeError('3 : wires intersect or touch')
+        return bodies[0]
+    return build
+for fail_at,returns_none in [({2},False),({2},True),({4},False),({4},True)]:
+    native.manager.createFaceFromPlanarWires=face_builder(fail_at,returns_none)
+    try:native.offset(region,-3)
+    except adapter.OffsetFailure:pass
+    else:raise AssertionError('Failed offset-face measurement/assembly cannot be a fit or an empty region')
+# A failed opposite-direction probe must not discard a verified wanted direction.
+native.manager.createFaceFromPlanarWires=face_builder({3})
+assert native.offset(region,-3).area==80
+native.manager.createFaceFromPlanarWires=face_builder({1})
+try:native.offset(region,-3)
+except RuntimeError as error:assert 'wires intersect or touch' in str(error)
+else:raise AssertionError('Invalid original source loop must not become a cutter rejection')
+split_region=types.SimpleNamespace(faces=Collection([region.faces.item(0),region.faces.item(0)]))
+def touching_faces(bodies):
+    if len(bodies)>1:raise RuntimeError('3 : wires intersect or touch')
+    return bodies[0]
+native.manager.createFaceFromPlanarWires=touching_faces
+try:native.offset(split_region,3)
+except adapter.OffsetFailure as error:assert 'wires intersect or touch' in str(error)
+else:raise AssertionError('Touching restoration wires from two faces must reject only this cutter')
+print('PASS: offset face reconstruction failures/null results reject the candidate; valid opposite-direction alternatives survive; original source failures remain fatal.')

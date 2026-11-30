@@ -1,67 +1,92 @@
-# Separate Fusion computer setup
+# BeanCAM Fusion runner setup
 
-For Windows Fusion with BeanCAM on another host; also applicable to a separate
-Mac runner. Current active test deployment runs both app and Fusion on one Mac.
-Use this guide only when creating a separate runner.
+For **BeanCAM by Team 1833** with Autodesk Fusion on Windows or macOS. Fusion can
+be on the same computer as BeanCAM or on another computer on your network.
 
-## Web host
+You need: BeanCAM running, Autodesk Fusion, and the runner key (below). The Fusion
+computer needs no Node or separate Python.
 
-From the app checkout with Node.js 24+, pnpm and configured private server key:
+## 1. BeanCAM computer
+
+From the BeanCAM `app` folder (Node.js 24+ and pnpm):
 
 ```sh
 pnpm install --frozen-lockfile
+npm run setup:runner
 npm run build
-npm run start:lan
+npm run start
 ```
 
-Open `http://YOUR_MAC_IP:3002` on the runner computer to verify connectivity.
-Use the host's current reachable LAN address; localhost on the runner will not
-reach another machine. The host's IP address or computer name works as is; any
-other name (a DNS alias, for example) must be added to `BEANCAM_ALLOWED_HOSTS` on
-the server, or BeanCAM answers 403. This is a local test service, not a public authenticated
-production deployment. Full operational details are in the repository's
-`docs/OPERATIONS.md` (not included in the runner ZIP).
+`npm run setup:runner` creates the private runner key (`BEANCAM_RUNNER_KEY` in
+`.env.local`). Keep it private. With Fusion on the same computer it also creates
+`fusion/BeanCAM/config.json`, so you can skip to step 3.
 
-## Runner configuration
+For Fusion on another computer, start BeanCAM with `npm run start:lan` instead
+and open `http://BEANCAM_HOST_IP:3002` in a browser on the Fusion computer to check
+that it is reachable. Use the BeanCAM computer's IP address or computer name; any
+other name must be listed in `BEANCAM_ALLOWED_HOSTS` on the server, or BeanCAM
+answers 403. Your firewall must allow the port. The key travels with each request,
+so use plain `http` only on a network you trust.
 
-1. Extract the credential-free runner bundle into a permanent folder.
-2. Obtain the matching web host runner key privately. Do not commit or share it.
-3. Open the bundled `Configure-BeanCAM.html`, enter the web host address and matching
-   key (or import its private configuration). Keep **Connection test only** selected.
-4. Download `config.json` and put it beside `BeanCAM.py` in the `BeanCAM` folder.
-   The filename must be exactly `config.json`, not `config (1).json`.
-5. In Fusion → Utilities → Scripts and Add-ins → Add-ins, add that folder and Run.
-   Leave Fusion open. No Node/app/separate Python installation is needed on a
-   Fusion-only runner computer.
+## 2. Fusion computer: configuration
 
-The app should report the connected runner in test-only mode. This only proves
-HTTP connectivity/authentication, not CAD import or toolpath generation. Test-only
-mode does not claim queued jobs. Check the installed `BeanCAM-runner.log` if it
-fails: invalid credential means keys disagree; connection failure means address,
-server binding or network reachability needs diagnosis.
+1. Put the `BeanCAM` add-in folder somewhere permanent.
+2. Open `Configure-BeanCAM.html`. Enter the BeanCAM address
+   (`http://127.0.0.1:3002` on the same computer, otherwise
+   `http://BEANCAM_HOST_IP:3002`) and the runner key.
+3. Leave **Computer name** blank to use this computer's own name. Give each Fusion
+   computer a different name if you set one.
+4. Keep **Connection test only** ticked for the first run.
+5. Download `config.json` and put it beside `BeanCAM.py`. The name must be exactly
+   `config.json`, not `config (1).json`.
 
-## Enable processing
+## 3. Fusion
 
-Review pending jobs and machine/template/post/profiles first. Set connection-only
-to false in private config, then Stop and Run the add-in (it rereads `config.json`).
-The runner then claims queued jobs. A mapped BEAN profile activates
-recognition; an empty-selection imported template alone is insufficient. Real
-Part 48 generation was verified on the Mac; this does not establish Windows parity
-or new-machine/template correctness. Check exact stock, WCS, selections, outputs
-and exported archive before treating a new installation as validated.
+**Utilities → Add-Ins → Scripts and Add-Ins → Add-Ins**: add the `BeanCAM` folder
+and **Run**. This is needed once; the add-in starts with Fusion after that. Leave
+Fusion open. If `config.json` is missing, the add-in says so and does nothing.
+
+BeanCAM should now show the runner as connected. In connection-test mode this
+proves only the address and key; no job is taken.
+
+If it does not connect, read `BeanCAM-runner.log` beside `BeanCAM.py`:
+"Invalid runner credential" means the keys differ; a connection error means the
+address, `start:lan`, firewall or network needs checking.
+
+## 4. Start processing
+
+1. In BeanCAM Settings, upload your own CAM template and post processor and
+   complete the tool and material profiles. None are included.
+2. Set `"connectionOnly": false` in `config.json` (or untick the box and download
+   again), then Stop and Run the add-in. It now takes queued jobs.
+3. Treat the first jobs as a test. Open the exported F3D, check stock, work origin,
+   selections, tools and depths, and simulate before cutting. Generated toolpaths
+   do not verify your machine setup.
+
+## What is supported
+
+- Flat plates, one solid per STEP file, cut from one side.
+- Any cutter sizes: BeanCAM picks cutters by diameter from your tool profiles.
+- Through holes larger than the bore cutter, up to 1.875 × its diameter (7.5 mm
+  for a 4 mm cutter), are bored. Closed pockets and cutouts, outside contours.
+- Counterbores and stepped pockets with flat floors and vertical walls.
+- Normal jobs: the largest approved cutter that fits each feature. If nothing can
+  enter a small pocket, the smallest cutter may retry with a helix a quarter of
+  its diameter when the job allows it.
+- One-cutter jobs (plastics, wood): one cutter for the whole job, the largest
+  size that passes every check.
+- Screw workholding: each bored hole's position and size is reported so BeanCAM
+  can show which holes suit workholding screws. With "My own method" (Hold parts with) there
+  is no screw stop and a sheet needs no holes.
+
+Islands, undercuts, sloped walls and features on both sides stop with a review
+message instead of guessing.
 
 ## Updating the add-in
 
-1. Wait until the runner is not processing a job.
-2. From the new bundle's `BeanCAM` folder, copy **all** `.py` files and
-   `BeanCAM.manifest` over the installed `BeanCAM` folder. Keep the installed
-   `config.json`. If the installed manifest had `"runOnStartup": true`, set it to
-   true again in the copied manifest.
-3. Fully quit Fusion and start it again, then Run the add-in. Stop/Run alone can
-   keep the old code loaded.
-4. Check `BeanCAM-runner.log` in the `BeanCAM` folder for
-   `Runner starting (version 0.5.0)`, the version in the new manifest. No version,
+1. Wait until no job is running, then Stop the add-in.
+2. Copy **all** `.py` files and `BeanCAM.manifest` from the new `BeanCAM` folder
+   over the installed one. Keep your `config.json`.
+3. Quit Fusion completely and start it again.
+4. `BeanCAM-runner.log` should say `Runner starting (version 0.9.0)`. No version,
    or an older one, means the old code is still loaded.
-
-Capabilities and limitations are described in `app/fusion/README.md` in the BeanCAM
-repository (not included in the runner ZIP).

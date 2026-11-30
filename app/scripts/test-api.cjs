@@ -1,6 +1,6 @@
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),assert=require('node:assert/strict'),ts=require('typescript');
 require.extensions['.ts']=(m,file)=>m._compile(ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2022,esModuleInterop:true}}).outputText,file);
-const folder=fs.mkdtempSync(path.join(os.tmpdir(),'beancam-test-'));process.env.BEANCAM_DATA_DIR=folder;process.env.BEANCAM_RUNNER_KEY='test-only-key';
+const folder=fs.mkdtempSync(path.join(os.tmpdir(),'beancam-test-'));process.env.BEANCAM_DATA_DIR=folder;process.env.BEANCAM_ALLOW_UNCHECKED='true';process.env.BEANCAM_RUNNER_KEY='test-only-key';
 const workspace=require('../src/app/api/workspace/route.ts'),processing=require('../src/app/api/processing/route.ts'),runner=require('../src/app/api/runner/route.ts'),{db}=require('../src/lib/store.ts'),{problems,arrange}=require('../src/lib/domain.ts');
 const mesh=[{positions:[0,0,0,20,0,0,20,10,0,0,10,0,0,0,3,20,0,3,20,10,3,0,10,3],indices:[0,1,2,0,2,3,4,5,6,4,6,7]}],source={id:'part',name:'test.step',meshes:mesh};let d=db();d.prepare('INSERT INTO parts VALUES(?,?,?,?)').run('part','test.step',Buffer.from('test geometry'),JSON.stringify(mesh));d.close();
 const stock={w:100,h:100,t:3,gap:5,margin:5,material:'test'},setup={qty:{part:1},stock,placed:arrange([source],{part:1},stock).placed,machining:{template:'',post:'',origin:'lower-left-top'}};
@@ -29,7 +29,7 @@ d=db();d.prepare('UPDATE parts SET name=? WHERE id=?').run('renamed.step','part'
 assert.equal((await (await get()).json()).jobs.find(j=>j.id===id).parts[0].name,'test.step');assert.equal((await (await ws()).json()).setups[0].parts[0].name,'test.step');
 // Jobs stored before summaries existed get one from their snapshot, once.
 d=db();assert(d.prepare('SELECT value FROM settings WHERE key=?').get('job-summary:'+secondId),'generate stores the queue summary');d.prepare('DELETE FROM settings WHERE key=?').run('job-summary:'+secondId);d.close();assert.deepEqual((await (await get()).json()).jobs.find(j=>j.id===secondId).parts,[{id:'part',name:'test.step',quantity:2}]);d=db();assert.deepEqual(JSON.parse(d.prepare('SELECT value FROM settings WHERE key=?').get('job-summary:'+secondId).value),{parts:[{id:'part',name:'test.step',quantity:2}],retryOf:null});d.close();
-assert.equal((await post(runner,{runner:'test',action:'claim'})).status,400);
+assert.equal((await post(runner,{runner:'test',action:'claim'})).status,401);
 let claim=await (await post(runner,{runner:'test',action:'claim'},true)).json();assert.equal(claim.job.id,id);assert.deepEqual(claim.job.snapshot.placed,setup.placed);
 // A lost claim response: the same runner asks again before reporting anything and gets the same job with a new token.
 const lost=claim.job.token;assert.equal((await (await post(runner,{runner:'other',action:'claim'},true)).json()).job.id,secondId,'another runner never gets it');d=db();d.prepare("UPDATE jobs SET status='queued',token=NULL,lease=0 WHERE id=?").run(secondId);d.prepare('DELETE FROM settings WHERE key=?').run('job-progress:'+secondId);d.close();

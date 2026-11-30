@@ -115,7 +115,7 @@ print('PASS: unique STEP imports per sheet, distinct occurrences, original trans
 # Execute the actual import/placement loops with Fusion's observed direct-design
 # behavior: moving a sole occurrence can bake its move into shared geometry.
 tree=ast.parse(source.read_text())
-generate=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='generate')
+generate=next(n for n in tree.body if isinstance(n,ast.FunctionDef) and n.name=='generate_attempt')
 sheet=next(n for n in ast.walk(generate) if isinstance(n,ast.For) and isinstance(n.target,ast.Tuple) and any(isinstance(t,ast.Name) and t.id=='sheet_index' for t in n.target.elts))
 start=next(i for i,n in enumerate(sheet.body) if isinstance(n,ast.Assign) and any(isinstance(t,ast.Name) and t.id=='imported' for t in n.targets))
 end=next(i for i,n in enumerate(sheet.body) if isinstance(n,ast.Expr) and isinstance(n.value,ast.Call) and any(isinstance(a,ast.Constant) and a.value=='Creating stock and work origin' for a in n.value.args))

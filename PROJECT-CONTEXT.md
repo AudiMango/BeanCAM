@@ -1,198 +1,260 @@
-# BeanCAM project decisions
+# BeanCAM specification
 
-October 26 aluminum tool-profile updates: user set 35% stepover for 5/6 mm
-cutters in 6061 and 7075 (1.75/2.10 mm). The 7075 profiles remain incomplete
-drafts, with other cutting values unset. For 6061 the user reports checked
-feeds: 5 mm cutting/ramp 1000 mm/min, 6 mm cutting/ramp 1200 mm/min. Current
-saved RPM is 24000 for 5 mm and 17000 for 6 mm. The 4 mm settings are unchanged.
-Keep the pocket ramp angle at 2 degrees. No height/stay-down/linking change
-was authorized by the settings review.
+Current as of November 13, 2026. This document says what BeanCAM is meant to do and
+the decisions behind it. [PROJECT-STATUS.md](PROJECT-STATUS.md) records what has
+actually been verified; a statement here is not proof that it works.
 
-October 26 feature-up orientation requirement: face countersinks, counterbores,
-blind pockets and other partial-depth features upward in the single-sided setup.
-Use feature-side geometry rather than arbitrary bounding-box axis handedness;
-never mirror parts. Features on opposing sides require review/two-sided machining,
-not a guessed face. Orientation does not expand the runner's supported machining
-features. Existing generated jobs retain their original frozen geometry.
+## What BeanCAM is
 
-October 26 Adaptive depth update: user set pocket roughing maximum stepdown
-for 6061 aluminum to 0.127 in (3.2258 mm), superseding its earlier 0.08 in
-pocket limit. Store this as a 6061 material-specific pocket override; retain
-the polycarbonate 0.30 in override and outside-contour 2.117 mm limit.
-No 50% stepover change was authorized; 4 mm keeps 1.25 mm optimal load, while
-the later 5/6 mm decision above uses 35%.
+**BeanCAM by Team 1833** is a public, standalone app: flat STEP plates → nested
+sheets → an Autodesk Fusion add-in generates an editable F3D and posted NC per
+sheet → a 3D toolpath viewer. It is for FRC teams and small shops, including
+students in their first season.
 
-October 26 three-pass contour update (supersedes the 0.08 in outside limit below):
-user authorized three depth passes through 0.25 in aluminum, with short 2 degree
-ramps between levels. Outside maximum stepdown is 2.117 mm (approximately
-0.08333 in), with even stepdowns. Pocket depth overrides and Bore stay unchanged.
-The local BEAN-three-pass-contours template disables alwaysMakeContourRamp and
-sets rampAngle=2 deg; maximumRampZStepdown=100 mm removes the separate full-lap
-ramp limiter while doMultipleDepths and maximumStepdown still bound each actual
-cutting level. Verified posted depths are -2.117, -4.233 and -6.35 mm for Part
-4005; the ramp segments between levels are about 60.6 mm long. The original
-template remains stored. This is local configuration, not a source-code default
-or deployment to another host; physical cutting remains unverified.
+Included: flat plates cut from one side; holes and bores; pockets, counterbores and
+stepped pockets with flat floors and vertical walls; internal cutouts; outside
+profiles; automatic and manual arrangement; reusable tool, material and recipe
+settings; a processing queue; permanent saved files; F3D, NC and run-order
+downloads; the toolpath viewer.
 
-October 26 contour clarification: the 0.08 in (2.032 mm) maximum stepdown
-also applies to outside contours, not only pocket roughing. Apply an
-outside-contours operation override; preserve Bore and shared tool/material
-profiles. The polycarbonate 0.30 in exception remains pocket-only.
+Excluded: tubes, general 3D machining, two-sided machining, direct machine control,
+and everything that belongs to a parts-management tool (jobs and manufacturing
+tracking, bill of materials, inventory, ordering, shared login).
 
-Optional one-path output decision, October 25: Create CAM may enable "One path
-manufacturing" only for a complete BEAN recipe using one cutter throughout.
-Default is off. Keep individual stage/tool files and add one alternative combined
-NC per occupied sheet; never combine different cutters. Pause between operation
-GROUPS, not between each pocket/feature. Every pause retracts Z to established
-machine home and stops spindle. Only after the Bore group does XY also park at
-machine home for screws. Resume reasserts modes/G54, retracts Z again, returns to
-pre-pause XY while raised, restarts spindle with configured dwell and approaches
-the next group at raised Z before descending. Uses G53 machine X0/Y0/Z0 (user
-confirmed AltMill established home), never G54 work zero or saved G28 park.
-Current implementation wraps a compatible reviewed grblHAL post; no arbitrary
-custom-command editor. Physical machine execution remains to validate.
+## Product decisions (owner, November 12, 2026)
 
-Polycarbonate pocket clarification, October 25: maximum pocket stepdown is
-0.30 in (7.62 mm) for polycarbonate; aluminum keeps 0.08 in (2.032 mm).
-These are maximum depths, not a command to cut below a feature's CAD bottom.
-Pocket operation materialStepdowns overrides the common maximumStepdown for
-that material only. Bore/outside and existing material feed profiles are unchanged.
+1. **Self-hosted now, hosted-ready.** Anyone downloads BeanCAM and runs the web app
+   and the Fusion add-in on their own computer or shop network. There are no
+   accounts. All data access goes through a workspace (`app/src/lib/workspace.ts`):
+   one SQLite database per workspace. A self-hosted install has exactly one, `local`,
+   stored where BeanCAM has always stored its data. A hosted multi-team version can
+   be added later on this seam; accounts and hosting are not built.
+2. **Bundle nothing.** No post processor, Fusion template, tool library or cutting
+   values ship with BeanCAM. Each user uploads their own in Settings and enters their
+   own cutting values. When a first template is selected and saved and no recipe
+   exists, BeanCAM adds a "Plate recipe" on that template automatically; a recipe a
+   person made or chose is never replaced.
+3. **Machining defaults** are listed under [Machining decisions](#machining-decisions).
+   Settings saved on an existing install are kept; new defaults apply only where
+   nothing was saved.
+4. **Branding.** "BeanCAM by Team 1833", with the existing look and logo. Text must
+   not assume the reader is on Team 1833 or uses any other Team 1833 tool.
+5. Earlier rules are superseded: there is no feature freeze, no integration with
+   another app is planned, and no other team's sign-off is needed.
 
-October 25 pocket-settings update: user set maximum pocket roughing stepdown to
-0.08 in (2.032 mm), cutting feed 540 mm/min, zero radial/axial stock and no pocket
-finishing. Applied to the active BEAN initial-test recipe via pocket-only
-maximumStepdown override, preserving shared Bore/outside profiles. Adaptive remains
-the required strategy. Length inputs default to inches; explicit unit preference
-is remembered per browser. In inch mode lengths show in inches except tool sizes
-(tool geometry in the profile editor and the Settings clearance cutter diameter),
-which stay mm. Feeds remain mm/min in profiles; profile stepdown, stepover and
-stock to leave show in inches to 5 decimals; rapid speeds show in in/min (the
-user's ipm). Stored geometry/NC contracts remain metric. Fresh installs default to
-round inches: 24 × 24 × 0.25 in stock, 5/16 in spacing, 1/2 in margin, 1/16 in
-snap (spacing and margin saved in Settings still win).
+## Workflow
 
-Current specification, consolidated October 25, 2026. This defines intended
-behavior; [PROJECT-STATUS.md](PROJECT-STATUS.md) records verification. The original
-chronological notes are preserved in [the archive](docs/archive/PROJECT-CONTEXT-through-2026-10-25.md)
-and must not be used as current operating instructions.
+1. Upload STEP parts and set quantities.
+2. Enter stock size and material; choose the cutter strategy and how the parts are
+   held if wanted.
+3. **Create CAM** nests the parts and queues a validated, frozen arrangement.
+4. Follow processing, answer the screw review if one appears, check the posted NC in
+   the toolpath viewer, download F3D, NC and run order.
 
-## Ownership and scope
+Manual arrangement is optional. Template, post, tools and cutting values are set
+once in Settings, not per job. Nesting uses the real projected outlines, keeps
+enclosed holes reserved, tries the allowed rotations and adds sheets when needed. It
+is a timed multi-start search that reports progress and can be stopped, keeping the
+best complete layout found. It is heuristic, not guaranteed optimal.
 
-BeanCAM is a focused flat-plate STEP-to-CAM application for Team 1833. It stays a
-separate app/repository until integration work explicitly changes that. Future
-hierarchy: Bean Tools → BeanParts → BeanCAM module. BeanParts owns part records,
-BOMs, inventory, manufacturing tracking and eventual job-history presentation.
-Fusion remains a separate desktop processing service behind an API; BeanParts
-must not need to run Fusion inside its web process.
+Create CAM queues a valid hand-edited layout as it is, re-nests an automatic layout
+made for other quantities or settings, and shows the issues when a hand-edited
+layout has problems. It never silently re-nests over hand edits.
 
-The user assigned implementation of the main integration to another AI agent.
-The current handoff task is documentation of the system, its dependencies,
-development decisions and integration gaps. No BeanParts changes or production
-migration are part of this documentation task.
+## Machining decisions
 
-Included: flat plates, holes/bores, supported pockets/counterbores, internal
-cutouts, outside profiles, arrangements, reusable machining profiles, technical
-processing queue, permanent saved files, editable F3D and posted NC downloads.
-Excluded: tubes, general 3D machining, purchasing, BOM/inventory management,
-manufacturing-completion tracking and direct CNC/router control.
+Changes to anything in this section need the owner's approval.
 
-## Feature freeze (user decision, October 27, 2026)
+**Materials**
 
-**Do not add new features.** Work is limited to verifying, fixing and simplifying
-what exists: native Fusion checks, desktop deployment, physical testing, bug
-fixes and UI simplification. A fix should be the smallest change that solves the
-problem. New capabilities (for example counterbore/stepped-pocket support,
-integrations or new tools) need the user's explicit approval first.
+- Materials are the user's own list (Settings → CAM profiles → Materials), 1 to 40
+  of them. Each has a name and a type: **Metal**, **Plastic** or **Wood or
+  composite**. A new install starts with Polycarbonate (plastic), 6061 aluminum
+  and 7075 aluminum (metal).
+- The type decides two things: the cutter rule below, and the screw-support
+  estimate (metals are treated as stiffer, so their screws may be further apart).
+- The metal and plastic rules are the ones BeanCAM already had for aluminum and
+  polycarbonate. **The wood and composite rules are BeanCAM's own choice: they are
+  the same as the plastic rules. They are not taken from any shop's practice and
+  have not been cut.**
+- Removing a material also removes its cutting values.
 
-## User workflow and appearance
+**Cutters**
 
-1. Select/upload STEP parts and quantities.
-2. Enter stock dimensions/material and cutter strategy.
-3. Create CAM automatically nests and submits a validated frozen arrangement.
-4. Follow processing, review posted NC in the 3D toolpath viewer, download F3D/NC/run instructions.
+- Flat end mills only, of any diameter, metric or inch (sizes are stored and shown
+  in mm).
+- Under Material profiles every tool-and-material card has a tick, **Use this
+  cutter for <material>**. BeanCAM chooses only among the ticked cutters: at most
+  6 per material, one per diameter. A material with no ticked cutter stops the job.
+- Roles are assigned by size. Default cutter strategy: **Largest cutter that fits**.
+  - Metals mix cutters in a job. The smallest ticked cutter bores the holes.
+    Pockets try every ticked cutter from the largest down. Outside contours try
+    all but the smallest, largest first (with only one ticked cutter, it does
+    everything). The first cutter that passes every fit check is used.
+  - Plastics and wood or composites use one cutter for the whole job on every
+    sheet, never mixed. Each ticked cutter is offered, largest first. A larger
+    cutter is offered only when its values are complete; the smallest must be
+    complete. If any feature rejects the cutter, the whole job restarts with the
+    next smaller one.
+- **Smallest cutter only** (formerly "One 4 mm cutter") stays selectable: the
+  smallest ticked cutter does every operation.
+- If no normal cutter can enter a small pocket, the operation's smallest cutter, if
+  it fits, may retry with a minimum helix a quarter of its diameter (1 mm for a
+  4 mm cutter). There is no plunge and no smaller-tool fallback.
+- With 4, 5 and 6 mm ticked for a metal and 4 and 5 mm for a plastic, these rules
+  give exactly the earlier fixed behaviour (bores 4 mm; pockets 6, 5, 4 mm;
+  outside contours 6, 5 mm; polycarbonate 5 mm, otherwise 4 mm).
+- **Settings saved before cutters could be chosen** have no material list and no
+  ticks. Until the profiles are saved again they mean what they did: the three
+  original materials, 4, 5 and 6 mm cutters for the two aluminums and 4 and 5 mm
+  for polycarbonate. Saving writes the ticks explicitly. Jobs frozen earlier stay
+  valid.
+- **Team 1833 feeds and speeds** are an optional preset (Settings → Material
+  profiles → Use Team 1833 feeds and speeds). It fills 6061, 7075 and polycarbonate
+  values (skipping any of the three the user removed) for single-flute 4, 5 and
+  6 mm tools as an unsaved draft the user checks and saves; it is never applied
+  automatically. It does not tick the 6 mm cutter for polycarbonate, because that
+  team does not use it there. The values are that team's starting values for its
+  own cutters and router, not a recommendation for others.
+- Never invent cutting values. Missing tool geometry or cutting values for a needed
+  cutter and material stop the job with a message. When tools are copied from a
+  library that has 6061 values but none for 7075, the 6061 values are copied to
+  7075 as a starting point; an existing 7075 profile is never replaced.
 
-Manual arrangement editing is optional. Machine/template/post/tool configuration
-is reusable, not a required manual step for every job. Nest actual projected
-silhouettes, reserve enclosed holes, allow configured rotations and extra sheets.
-Nesting is heuristic, not guaranteed optimal.
+**Operations**
 
-**Matches BEANParts (user decision, October 27, 2026):** BeanCAM uses the
-current BEANParts look — dark by default with a light mode toggle, BEANParts
-colour tokens for both themes, Segoe UI/Inter type, coral accent line, icon
-navigation tabs and teal primary actions. Light mode remains fully supported.
-Keep the UI compact and nontechnical.
+- **Bores:** complete vertical through holes larger than the bore cutter, up to
+  1.875 × the bore cutter's diameter (7.5 mm for a 4 mm cutter), are
+  bored through the stock and cut to size (zero stock to leave); larger holes are
+  pockets. A hole no larger than the cutter stops the job. Depth is through the
+  stock; a short cylindrical face alone does not request a blind hole, and there
+  is no blind-bore editor. Stock/body alignment and reach checks stay.
+- **Pockets and internal cutouts:** 2D Adaptive, optionally followed by 2D Contour
+  wall finishing. New recipes have wall finishing **off**; with it off, roughing
+  leaves zero radial stock and no finishing feeds are needed. Axial stock is zero.
+  2D Pocket is not used.
+- Blind pocket floors use the CAD depth; through cutouts use the stock depth. A
+  counterbore's upper diameter is a partial-depth pocket to its exact floor; its
+  throat stays a through bore.
+- **Outside profile:** 2D Contour, always last.
+- Pocket finishing and outside contours run after the screws are in: they retract
+  to 0.5 in above the stock and retract fully between passes. This is the same
+  when parts are held another way.
+- No tabs, no onion skin, no extra clamp allowance.
+- Islands, undercuts, sloped walls and features on both sides stop for review. Do
+  not guess, and never treat "toolpath is valid" as proof that the geometry was
+  covered.
 
-**Beginner-first UX (user rule, October 27, 2026):** rookie and junior FRC team
-members must be able to use BeanCAM. Keep the common path as simple as possible:
-plain words over CAM jargon, the fewest visible controls, one obvious primary
-action per screen, and advanced machine configuration kept out of the way in
-Settings. The UI speaks for itself; no extra notes or comments.
+**Depths**
 
-**No slogans, filler text or subtitles (user rule, October 26, 2026).** Let the UX speak for itself. On-screen text is limited to labels, headings, values, status, actionable errors, short empty states and what a destructive action removes. No taglines, eyebrow captions, page subtitles, explanatory paragraphs, disclaimers or on-screen mouse/keyboard hints; put optional explanations in tooltips (`title`) and keep keyboard instructions available to screen readers only.
+- Stepdown, stepover, feeds and speeds come from the user's tool and material
+  profiles. A maximum stepdown is a limit, never an instruction to cut below a
+  feature's CAD bottom.
+- Pocket roughing can have its own maximum stepdown, and one per material. With no
+  pocket stepdown set, cutters 5 mm and larger enter by helix and clear at full
+  feature depth; smaller cutters keep the profile's depth passes. An explicit
+  pocket stepdown always wins. The template's pocket roughing must use a helical
+  ramp.
+- Outside contours can have their own maximum stepdown, applied as even depth
+  passes; the template's ramp limit is never loosened beyond that depth.
+- For reference only (not shipped): Team 1833 cuts 0.25 in 6061 with a 0.127 in
+  pocket stepdown, three even outside passes (2.117 mm) with 2° ramps, and
+  polycarbonate pockets up to 0.30 in.
 
-**Toolpath viewer (user decision, October 26, 2026; supersedes the earlier
-"CAM path preview stays 2D only" decision):** completed jobs open a 3D viewer
-built from the posted NC files only (no runner changes, no local NC upload).
-It shows stock, the frozen part placements and tool-centre paths coloured by
-stage, with playback, per-file toggles, pause markers and a G-code readout.
-Time estimates assume user-provided rapid limits of 200 ipm X/Y and 100 ipm Z,
-editable in Machine settings; acceleration is ignored. One window for now; a
-full page may be tried later. Still no stock-removal or collision simulation.
+**Setup and workholding**
 
-## Machining decisions to preserve
+- Work origin is the lower-left corner of the stock, at the stock top. Fusion must
+  reproduce the reviewed placement, stock and origin exactly, and read them back
+  before posting.
+- Parts with partial-depth features are turned feature-side up using the geometry,
+  not bounding-box guesses. Parts are never mirrored.
+- The stock is fixed to the machine bed by the user's own method. How the parts
+  are held is chosen per job in Create CAM, under **Hold parts with**:
+  - **Screws through bored holes** (default): screws through bored holes hold the
+    parts to the spoilboard, installed after the bore program. Every sheet needs
+    at least one bored hole.
+  - **My own method** (vacuum, tape, a fixture): no screw stop, no screw check and
+    no hold for review; a sheet without bored holes is allowed; one path
+    manufacturing is not available. BeanCAM does nothing to keep the parts in
+    place when they are cut free.
+- **Screw check** (screw jobs only): after generation BeanCAM tests every bored
+  hole against all later moves, using the screw head size from Settings. A hole a
+  cutter would reach, and every counterbored hole, is no-go. BeanCAM selects a
+  spread-out set of screws per part. If a part would need a no-go hole or cannot
+  be supported well, the job is held: its NC files are not offered until someone
+  chooses **Approve** (after acknowledging the risk) or **Cancel job**. The
+  selection is a planning aid, not a strength calculation.
+- Default part spacing 6 mm (never less than the outside cutter needs), stock edge
+  margin 0.5 in, rotation step 15°.
 
-- Default cutter strategy: 4 mm throughout ("Minimize tool changes").
-- "Use maximum cutter diameter": Bore remains 4 mm; aluminum non-bore features
-  prefer 6 mm, then 5 mm by geometric fit. Polycarbonate remains 4 mm.
-- Bore covers supported full cylindrical holes above 4 mm through 7.5 mm inclusive.
-  Bore depth defaults through stock unless explicitly specified otherwise; a short
-  cylindrical CAD face alone does not request a blind hole. Explicit blind-Bore
-  editing is not implemented. Retain stock/body alignment and reach checks.
-- Internal pockets/cutouts: 2D Adaptive, optionally followed by 2D Contour wall
-  finishing. Intended finishing remains supported, but the current Part 48 initial
-  test recipe disables it. Disabled finishing means zero roughing radial stock.
-  Do not require or invent missing finishing feeds for a disabled pass.
-- Outside profile: 2D Contour, last. No 2D Pocket strategy in the BEAN recipe.
-- Closed blind pocket floors use CAD depth; through cutouts use stock depth.
-  Plate scope does not mean that every future pocket is through.
-- Toe clamps hold stock; wood screws through machined bores hold parts to wasteboard.
-  No extra clamp allowance, tabs or onion skin in the current BEAN recipe.
-- Export stage/tool NC files per occupied sheet, F3D per sheet, and run-order JSON.
-  Run instructions call for screw installation after the last bore file. Default split output has no combined-program M0. The optional one-path mode
-  adds the separately specified pause/home sequence.
-- Preserve exact reviewed placement, stock and lower-left/stock-top origin in Fusion.
-  Missing/unsupported geometry and missing cutting profiles require review.
-  Never fabricate cutting presets or treat valid-toolpath status as proof of geometry coverage.
+**Output**
 
-## Editing, deletion and file retention
+- Per occupied sheet: one F3D, one NC file per stage and cutter (bores first,
+  outside contours last) and a run-order JSON. The run order marks the stop for
+  installing screws after the last bore file (jobs held by "My own method" have no
+  such stop). Split output has no combined program.
+- NC downloads are named after the job, cutter and step, for example
+  `MyJob-sheet1-T1_4mm-op1.nc`.
+- Posted NC is checked against the placed parts before a job completes. A program
+  that cuts into a part, or cannot be fully checked, is never offered for download.
+- **One path manufacturing** (optional, off by default): only when one cutter is
+  used throughout. It adds one combined NC per sheet as an alternative to the
+  individual files; never run both, and never combine different cutters. It needs
+  screw workholding.
+  - Pauses come between operation groups, not between features.
+  - Every pause retracts Z to machine home and stops the spindle. Only after the
+    bores does XY also park at machine home, for installing screws.
+  - Resume restores modes and G54, retracts Z again, returns to the pre-pause XY
+    while raised, restarts the spindle with the configured dwell, then approaches.
+  - Uses `G53` machine X0 Y0 Z0 (the machine must be homed), never G54 zero or a
+    saved G28 position.
+  - Works only with a compatible grblHAL post; other posts fail instead of guessing.
+    There is no custom-command editor.
 
-Editing is open to authorized BEAN users; do not invent admin-only restrictions
-on arrangements, stock, profiles or settings. Source STEP and generated F3D/NC
-are permanent until explicitly removed. No expiry or automated user-file cleanup.
+## Files, editing and removal
 
-Future shared integration: only admins delete stored files. **Approved local-test
-exception:** everyone using the standalone test app can remove when the server has
-`BEANCAM_LOCAL_DELETE=true`. That exception is not shared authentication. The
-current endpoint otherwise requires a separate admin key; shared-role enforcement
-remains to implement. Keep the popup with an unchecked confirmation checkbox and
-a final explicit Remove action. Removing a generation removes its output set,
-not the source files. Protect saved-setup and active-generation source dependencies.
+- Everyone who can open the app can edit arrangements, stock, profiles and
+  settings. Do not add admin-only restrictions.
+- Source STEP files and generated F3D/NC are kept until someone removes them. No
+  expiry and no automatic cleanup.
+- Removal is off unless the server has `BEANCAM_LOCAL_DELETE=true`, which lets
+  everyone who can open the app remove stored files. Without it, removal needs a
+  separate admin key through the API and the app shows no Remove buttons.
+- Remove always opens a dialog with an unchecked confirmation checkbox and a final
+  explicit **Remove**. Removing a job removes its outputs, not its source parts. A
+  part used by a saved setup or by a queued or running job cannot be removed.
 
-## Integration direction and unresolved decisions
+## Interface rules
 
-Reuse BeanParts identity, parts, stock and history rather than duplicating them.
-Preserve many-to-many links between each generation and all included parts and
-quantities, including the exact CAD revision used. Maintain independent STEP
-uploads/testing. Current IDs are local BeanCAM UUIDs, not BeanParts IDs.
+- **Beginner-first.** A first-year student must be able to use BeanCAM. Plain words
+  over CAM jargon, the fewest visible controls, one obvious primary action per
+  screen, advanced machine configuration kept in Settings.
+- **No slogans, filler text or subtitles.** On-screen text is limited to labels,
+  headings, values, status, actionable errors, short empty states and what a
+  destructive action removes. No taglines, eyebrow captions, page subtitles,
+  explanatory paragraphs, disclaimers or on-screen mouse/keyboard hints. Optional
+  explanations go in tooltips; keyboard instructions stay available to screen
+  readers only.
+- **Look.** Dark by default with a light toggle, both fully supported; compact;
+  teal primary actions, coral accent line, icon navigation tabs.
+- **Units.** Everything is stored in mm. Inputs default to inches and the choice is
+  remembered per browser. In inch mode lengths show in inches except tool sizes,
+  which stay in mm. Profile feeds stay in mm/min; profile stepdown, stepover and
+  stock to leave show in inches to 5 decimals; viewer rapid speeds show in in/min.
+  A fresh install starts with 24 × 24 × 0.25 in stock.
 
-The entry point (BOM selection, dedicated CAM page or both), identity contract,
-CAD revision mapping, stock mapping, writeback/idempotency contract, durable file
-storage and database migration remain unresolved. Do not claim they exist.
-Team production/shared-login migration still needs separate review/authorization.
-The previously inspected `team1833/tools` Azure/shared-login configuration is
-historical context, not evidence of current production deployment.
+## Toolpath viewer
 
-References: [architecture](docs/ARCHITECTURE.md),
-[integration handoff](docs/BEANPARTS-INTEGRATION.md),
-[history](docs/DEVELOPMENT-HISTORY.md),
-[dated UI reference](BEANPARTS-UI-REFERENCE.md).
+Completed jobs open a 3D viewer built only from the posted NC files and the job's
+frozen layout: stock, part placements and tool-centre paths coloured by stage, with
+playback, per-file toggles, pause markers and a G-code readout. From the screw stop
+onward it shows the selected screws and no-go holes, and colours outside contours
+green to red by how well the nearby screws support the part there (a visual guide,
+not a calculation of forces). Time estimates use the rapid limits in Settings
+(default 200 in/min X/Y, 100 in/min Z) and ignore acceleration. It is not a
+material-removal or collision simulation.
+
+## Not decided
+
+- A licence for BeanCAM.
+- How a hosted version would handle accounts, storage and runner keys.

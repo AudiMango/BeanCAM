@@ -59,7 +59,9 @@ export default function CadScene({ meshes }: { meshes: CadMesh[] }) {
       view: top ? 'top' : 'iso',
       label: 'Interactive 3D CAD model',
       onLost: () =>
-        setError('3D graphics were interrupted. Close and reopen the preview, or download the STEP.'),
+        setError(
+          '3D graphics were interrupted. Close and reopen the preview, or download the STEP.',
+        ),
     });
     if (!stage) {
       setError('3D graphics are unavailable in this browser. Download the STEP to view it in CAD.');
@@ -75,7 +77,11 @@ export default function CadScene({ meshes }: { meshes: CadMesh[] }) {
   }, [meshes, top]);
   return (
     <>
-      <div className="cad-canvas" ref={host} title="Drag to rotate · Right-drag to pan · Scroll to zoom" />
+      <div
+        className="cad-canvas"
+        ref={host}
+        title="Drag to rotate · Right-drag to pan · Scroll to zoom"
+      />
       <div className="cad-view-controls">
         <button onClick={() => actions.current?.fit()}>Fit</button>
         <button onClick={() => setTop(!top)}>{top ? '3D' : 'Top'}</button>

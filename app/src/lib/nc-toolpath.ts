@@ -70,7 +70,15 @@ export type Toolpath = {
    * not drawn or timed, but the safety check still checks where they end. */
   jumps: ToolpathJump[];
 };
-export type ToolpathJump = { line: number; x: number; y: number; z: number; tool: number; section: number; rapid: boolean };
+export type ToolpathJump = {
+  line: number;
+  x: number;
+  y: number;
+  z: number;
+  tool: number;
+  section: number;
+  rapid: boolean;
+};
 export type ParseOptions = {
   rapid?: RapidRates;
   /** Optional stock (mm) for outside-stock / below-bottom checks. */
@@ -80,8 +88,8 @@ export type ParseOptions = {
 
 const tau = Math.PI * 2;
 const allowedG = new Set([
-  0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 28, 30, 40, 43, 43.1, 49, 53, 54, 61, 61.1, 64, 80, 90, 90.1, 91,
-  91.1, 94,
+  0, 1, 2, 3, 4, 17, 18, 19, 20, 21, 28, 30, 40, 43, 43.1, 49, 53, 54, 61, 61.1, 64, 80, 90, 90.1,
+  91, 91.1, 94,
 ]);
 const knownM = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 30]);
 const word = /([A-Z])\s*([-+]?(?:\d+\.?\d*|\.\d+))/g;
@@ -97,7 +105,10 @@ function sweep(a: number, b: number, cw: boolean) {
 class Growable<T extends Float32Array | Float64Array | Uint8Array | Uint16Array | Uint32Array> {
   data: T;
   length = 0;
-  constructor(private make: (n: number) => T, private width: number) {
+  constructor(
+    private make: (n: number) => T,
+    private width: number,
+  ) {
     this.data = make(1024 * width);
   }
   reserve() {
@@ -163,13 +174,21 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
   const count = () => kinds.length;
   const section = () => {
     if (!sectionList.length)
-      sectionList.push({ name: 'Program', stage: 'other', feature: null, line: 0, segment: 0, time: 0 });
+      sectionList.push({
+        name: 'Program',
+        stage: 'other',
+        feature: null,
+        line: 0,
+        segment: 0,
+        time: 0,
+      });
     return sectionList.length - 1;
   };
   const stock = options.stock;
   function add(a: number[], b: number[], kind: MoveKind, line: number) {
     if (![...a, ...b].every(Number.isFinite)) throw Error('Nonfinite NC coordinates');
-    if (count() >= maxSegments) throw Error('Toolpath exceeds the viewer limit of ' + maxSegments + ' segments');
+    if (count() >= maxSegments)
+      throw Error('Toolpath exceeds the viewer limit of ' + maxSegments + ' segments');
     const dx = Math.abs(b[0] - a[0]),
       dy = Math.abs(b[1] - a[1]),
       dz = Math.abs(b[2] - a[2]),
@@ -182,7 +201,8 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
       else missingFeed = true;
     }
     const seconds = minutes * 60;
-    for (const g of [positions, kinds, lineIds, sectionIds, toolIds, feeds, starts, ends]) g.reserve();
+    for (const g of [positions, kinds, lineIds, sectionIds, toolIds, feeds, starts, ends])
+      g.reserve();
     positions.data.set([a[0], a[1], a[2], b[0], b[1], b[2]], positions.length * 6);
     const i = count();
     kinds.data[i] = kind;
@@ -193,7 +213,8 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
     starts.data[i] = time;
     time += seconds;
     ends.data[i] = time;
-    for (const g of [positions, kinds, lineIds, sectionIds, toolIds, feeds, starts, ends]) g.length++;
+    for (const g of [positions, kinds, lineIds, sectionIds, toolIds, feeds, starts, ends])
+      g.length++;
     if (kind === MOVE_RAPID) {
       totals.rapidTime += seconds;
       totals.rapidLength += length;
@@ -215,7 +236,9 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
       const tol = 0.01;
       if (
         low < 0 &&
-        [a, b].some((p) => p[0] < -tol || p[1] < -tol || p[0] > stock.w + tol || p[1] > stock.h + tol)
+        [a, b].some(
+          (p) => p[0] < -tol || p[1] < -tol || p[0] > stock.w + tol || p[1] > stock.h + tol,
+        )
       ) {
         outsideStock++;
         if (firstOutsideLine < 0) firstOutsideLine = line;
@@ -242,10 +265,12 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
       const sectionMatch = /^BeanCAM[_:]([a-z-]+?)(?:[_~]f(\d+))?$/i.exec(comment);
       const header = /^T(\d+)\s+D=([\d.]+)/i.exec(comment);
       if (sectionMatch) {
-        const stage = sectionMatch[1].toLowerCase();
+        // Recipe operations are named after their id, e.g. BeanCAM_bean-plate-recipe-bores.
+        const id = sectionMatch[1].toLowerCase(),
+          stage = knownStages.find((s) => id === s || id.endsWith('-' + s));
         sectionList.push({
           name: comment,
-          stage: (knownStages as readonly string[]).includes(stage) ? stage : 'other',
+          stage: stage || 'other',
           feature: sectionMatch[2] ? Number(sectionMatch[2]) : null,
           line: index,
           segment: count(),
@@ -257,7 +282,9 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
     const line = outside.split(';')[0].toUpperCase();
     if (!line.trim()) continue;
     if (/[#[\]/]/.test(line) || /\bO\s*\d/.test(line) || /[ABCUVW]\s*[-+.\d]/.test(line))
-      throw Error(`Line ${index + 1}: NC contains unsupported expressions, subprograms or additional axes; viewer stopped`);
+      throw Error(
+        `Line ${index + 1}: NC contains unsupported expressions, subprograms or additional axes; viewer stopped`,
+      );
     const words = [...line.matchAll(word)];
     if (line.replace(word, '').replace(/[\s%]/g, ''))
       throw Error(`Line ${index + 1}: NC contains unreadable instructions; viewer stopped`);
@@ -266,8 +293,11 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
     const gs = words.filter((w) => w[1] === 'G').map((w) => Number(w[2]));
     const ms = words.filter((w) => w[1] === 'M').map((w) => Number(w[2]));
     if (gs.some((g) => [10, 52, 92, 55, 56, 57, 58, 59, 41, 42, 93].includes(g)))
-      throw Error(`Line ${index + 1}: NC uses an offset, compensation or feed mode this viewer does not support`);
-    if (gs.some((g) => g >= 81 && g <= 89)) throw Error(`Line ${index + 1}: canned cycles are not supported by this viewer`);
+      throw Error(
+        `Line ${index + 1}: NC uses an offset, compensation or feed mode this viewer does not support`,
+      );
+    if (gs.some((g) => g >= 81 && g <= 89))
+      throw Error(`Line ${index + 1}: canned cycles are not supported by this viewer`);
     if (gs.some((g) => !allowedG.has(g)) || ms.some((m) => m === 98 || m === 99))
       throw Error(`Line ${index + 1}: NC contains an unsupported command; viewer stopped`);
     for (const m of ms) if (!knownM.has(m)) warnings.add(`M${m} is not interpreted by the viewer.`);
@@ -292,7 +322,11 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
     } else if ('T' in values && !tool) tool = values.T;
     if (ms.includes(0) || ms.includes(1)) {
       totals.pauses++;
-      event('pause', index, lastComment || (ms.includes(0) ? 'Program stop (M0)' : 'Optional stop (M1)'));
+      event(
+        'pause',
+        index,
+        lastComment || (ms.includes(0) ? 'Program stop (M0)' : 'Optional stop (M1)'),
+      );
     }
     if (ms.includes(2) || ms.includes(30)) event('end', index, 'Program end');
     if (gs.includes(4)) {
@@ -306,7 +340,11 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
       continue;
     }
     // Tool length offsets (G43/G49) do not move the tool unless the line has axis words.
-    if (gs.some((g) => g === 43 || g === 43.1 || g === 49) && !['X', 'Y', 'Z'].some((k) => k in values)) continue;
+    if (
+      gs.some((g) => g === 43 || g === 43.1 || g === 49) &&
+      !['X', 'Y', 'Z'].some((k) => k in values)
+    )
+      continue;
     const axes = (['X', 'Y', 'Z'] as const).filter((a) => a in values);
     if (gs.includes(53)) {
       // Machine coordinates cannot be placed in work coordinates without the
@@ -320,7 +358,8 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
       continue;
     }
     if (gs.includes(28) || gs.includes(30)) {
-      for (const axis of axes.length ? axes : (['X', 'Y', 'Z'] as const)) pos['XYZ'.indexOf(axis)] = NaN;
+      for (const axis of axes.length ? axes : (['X', 'Y', 'Z'] as const))
+        pos['XYZ'.indexOf(axis)] = NaN;
       totals.undrawnMoves++;
       event('gap', index, 'Machine home move not drawn');
       warnings.add('Machine home (G28/G30) moves are not drawn or timed.');
@@ -335,10 +374,19 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
       next[k] = (absolute ? 0 : pos[k]) + values[axis] * scale;
     }
     if (motion < 2) {
-      if (pos.every(Number.isFinite) && next.every(Number.isFinite)) add(pos, next, classify(pos, next), index);
+      if (pos.every(Number.isFinite) && next.every(Number.isFinite))
+        add(pos, next, classify(pos, next), index);
       else {
         if (next.every(Number.isFinite))
-          jumps.push({ line: index, x: next[0], y: next[1], z: next[2], tool, section: sectionList.length - 1, rapid: motion === 0 });
+          jumps.push({
+            line: index,
+            x: next[0],
+            y: next[1],
+            z: next[2],
+            tool,
+            section: sectionList.length - 1,
+            rapid: motion === 0,
+          });
         if (count()) totals.undrawnMoves++;
       }
       pos = next;
@@ -361,12 +409,17 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
         d = Math.hypot(dx, dy);
       if (d < 1e-9 || d > 2 * r + 1e-5) throw Error(`Line ${index + 1}: invalid radius arc`);
       const h = Math.sqrt(Math.max(0, r * r - (d * d) / 4));
-      const candidates = [-1, 1].map((s) => ({ x: (sx + ex) / 2 - (s * dy * h) / d, y: (sy + ey) / 2 + (s * dx * h) / d }));
+      const candidates = [-1, 1].map((s) => ({
+        x: (sx + ex) / 2 - (s * dy * h) / d,
+        y: (sy + ey) / 2 + (s * dx * h) / d,
+      }));
       const chosen =
         candidates.find(
           (c) =>
-            (Math.abs(sweep(Math.atan2(sy - c.y, sx - c.x), Math.atan2(ey - c.y, ex - c.x), motion === 2)) >
-              Math.PI + 1e-8) ===
+            Math.abs(
+              sweep(Math.atan2(sy - c.y, sx - c.x), Math.atan2(ey - c.y, ex - c.x), motion === 2),
+            ) >
+              Math.PI + 1e-8 ===
             values.R < 0,
         ) || candidates[0];
       cx = chosen.x;
@@ -385,7 +438,9 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
       angle = sweep(start, Math.atan2(ey - cy, ex - cx), motion === 2);
     const steps = Math.max(
       1,
-      Math.ceil(Math.abs(angle) / Math.min(Math.PI / 36, 2 * Math.acos(Math.max(-1, 1 - 0.01 / radius)))),
+      Math.ceil(
+        Math.abs(angle) / Math.min(Math.PI / 36, 2 * Math.acos(Math.max(-1, 1 - 0.01 / radius))),
+      ),
     );
     if (steps > 200000) throw Error(`Line ${index + 1}: arc exceeds the viewer limit`);
     let previous = pos;
@@ -401,12 +456,18 @@ export function parseToolpath(text: string, options: ParseOptions = {}): Toolpat
     pos = next;
   }
   if (!count()) throw Error('No drawable toolpath found in this file');
-  if (missingFeed) warnings.add('Some feed moves have no feed rate; their time uses axis limits only.');
+  if (missingFeed)
+    warnings.add('Some feed moves have no feed rate; their time uses axis limits only.');
   if (belowBottom)
-    warnings.add(`${belowBottom} cutting moves go below the stock bottom (deepest Z ${deepest.toFixed(3)} mm / ${(deepest / 25.4).toFixed(4)} in).`);
+    warnings.add(
+      `${belowBottom} cutting moves go below the stock bottom (deepest Z ${deepest.toFixed(3)} mm / ${(deepest / 25.4).toFixed(4)} in).`,
+    );
   if (outsideStock)
-    warnings.add(`${outsideStock} cutting moves below the stock top are outside the stock outline (first at line ${firstOutsideLine + 1}).`);
-  if (headerScale !== 1) for (const key of Object.keys(headerTools)) headerTools[Number(key)] *= headerScale;
+    warnings.add(
+      `${outsideStock} cutting moves below the stock top are outside the stock outline (first at line ${firstOutsideLine + 1}).`,
+    );
+  if (headerScale !== 1)
+    for (const key of Object.keys(headerTools)) headerTools[Number(key)] *= headerScale;
   totals.time = time;
   return {
     segmentCount: count(),
@@ -454,7 +515,11 @@ export function toolAt(path: Toolpath, t: number) {
     o = i * 6;
   return {
     segment: i,
-    point: [0, 1, 2].map((k) => p[o + k] + (p[o + 3 + k] - p[o + k]) * f) as [number, number, number],
+    point: [0, 1, 2].map((k) => p[o + k] + (p[o + 3 + k] - p[o + k]) * f) as [
+      number,
+      number,
+      number,
+    ],
   };
 }
 

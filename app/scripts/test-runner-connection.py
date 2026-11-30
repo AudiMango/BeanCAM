@@ -191,6 +191,12 @@ for idle in (False,True):
         assert runner.STALLED.is_set() and 'claim' not in [a for a,d in actions]
     assert not runner.BUSY.is_set() and runner.CURRENT is None
     runner.time=real_time;runner.stop(None)
+# Without a runner name each computer uses its own name; without config.json a plain message shows.
+Path(private.name,'config.json').write_text(json.dumps({'url':'http://127.0.0.1:3002','key':'test-only-key'}),encoding='utf-8')
+app=App(True);adsk.core.Application=types.SimpleNamespace(get=lambda:app)
+runner.run(None);assert runner.CONFIG['runner']==runner.default_runner()==(runner.socket.gethostname().strip()[:100] or 'fusion-runner');runner.stop(None)
+Path(private.name,'config.json').unlink();app=App(True);runner.run(None)
+assert len(app.messages)==1 and 'Configure-BeanCAM.html' in app.messages[0] and 'Traceback' not in app.messages[0]
 log=Path(runner.LOG_PATH).read_text(encoding='utf-8')
 assert runner.VERSION==json.loads((folder/'BeanCAM.manifest').read_text(encoding='utf-8'))['version']!='unknown'
 assert 'Runner starting (version '+runner.VERSION+') from ' in log

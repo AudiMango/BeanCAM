@@ -1,6 +1,6 @@
 {
   "name": "beancam",
-  "version": "0.1.0-alpha.1",
+  "version": "0.2.0-alpha.1",
   "private": true,
   "engines": {
     "node": ">=24.0.0"
@@ -12,24 +12,28 @@
     "prestart": "npm run prepare:local",
     "start": "next start --hostname 127.0.0.1 --port 3002",
     "typecheck": "tsc --noEmit",
-    "test": "node scripts/test-plate-orientation.cjs && node scripts/test-request-limit.cjs && node scripts/test-layout.cjs && node scripts/test-api.cjs && node scripts/test-cam-readiness.cjs && node scripts/test-tool-library.cjs && node scripts/test-profiles.cjs && node scripts/test-plate-recipe.cjs && node scripts/test-feature-artifacts.cjs && node scripts/test-runner-link.cjs && node scripts/test-nc-toolpath.cjs && node scripts/test-toolpath-viewer.cjs && node scripts/test-side-check.cjs && node scripts/test-gouge-check.cjs && node scripts/test-job-recovery.cjs && node scripts/test-remove.cjs && node scripts/test-combined-output.cjs && node scripts/test-host-check.cjs && node scripts/test-step-upload.cjs",
+    "test": "tsx --test tests/*.test.ts && node scripts/test-request-limit.cjs && node scripts/test-api.cjs && node scripts/test-tool-library.cjs && node scripts/test-profiles.cjs && node scripts/test-runner-link.cjs && node scripts/test-toolpath-viewer.cjs && node scripts/test-job-recovery.cjs && node scripts/test-remove.cjs && node scripts/test-host-check.cjs && node scripts/test-step-upload.cjs",
     "setup:runner": "node scripts/setup-runner.cjs",
-    "test:runner": "node scripts/run-python.cjs scripts/test-fusion-placement.py scripts/test-fusion-stock.py scripts/test-fusion-profiles.py scripts/test-fusion-output.py scripts/test-feature-fit.py scripts/test-feature-adapter.py scripts/test-bore-recognition.py scripts/test-pocket-recognition.py scripts/test-runner-connection.py scripts/test-runner-retry.py scripts/test-combined-post.py",
-    "start:lan": "next start --hostname 0.0.0.0 --port 3002"
+    "test:runner": "node scripts/run-python.cjs scripts/test-fusion-placement.py scripts/test-fusion-stock.py scripts/test-fusion-profiles.py scripts/test-fusion-output.py scripts/test-feature-fit.py scripts/test-feature-adapter.py scripts/test-bore-recognition.py scripts/test-pocket-recognition.py scripts/test-runner-connection.py scripts/test-runner-retry.py scripts/test-combined-post.py scripts/test-runner-package.py",
+    "start:lan": "next start --hostname 0.0.0.0 --port 3002",
+    "package:runner": "node scripts/run-python.cjs scripts/package-runner.py",
+    "format": "prettier --write \"src/**/*.{ts,tsx,css}\" \"tests/**/*.ts\""
   },
   "dependencies": {
+    "fflate": "0.8.3",
     "next": "15.5.28",
+    "occt-import-js": "0.0.23",
     "react": "19.1.0",
     "react-dom": "19.1.0",
-    "occt-import-js": "0.0.23",
-    "three": "0.186.1",
-    "fflate": "0.8.3"
+    "three": "0.186.1"
   },
   "devDependencies": {
-    "typescript": "5.8.3",
     "@types/node": "24.10.0",
     "@types/react": "19.1.2",
     "@types/react-dom": "19.1.2",
-    "@types/three": "0.186.0"
+    "@types/three": "0.186.0",
+    "tsx": "4.20.6",
+    "typescript": "5.8.3",
+    "prettier": "3.6.2"
   }
 }

@@ -1,198 +1,279 @@
 # BeanCAM architecture
 
-Code-checked October 27, 2026. Paths below are relative to the repository root.
-Read [decisions](../PROJECT-CONTEXT.md) and [status](../PROJECT-STATUS.md) first.
+Checked against the source on November 13, 2026. Paths are relative to the
+repository root. The intended behaviour is in the [specification](../PROJECT-CONTEXT.md);
+what has been verified is in the [status](../PROJECT-STATUS.md).
 
-## Runtime boundaries
+## Runtime parts
 
 ```mermaid
 flowchart LR
-  Browser[BeanCAM browser UI] -->|HTTP same origin| Web[Next.js Node server]
-  Browser --> Nest[Browser nesting worker]
-  Web --> CAD[Disposable Open Cascade worker]
-  Web --> DB[(Local SQLite files and metadata)]
-  Fusion[Fusion desktop add-in] -->|Authenticated polling / claims / results| Web
-  Fusion --> CAM[Fusion CAD and CAM APIs]
+  Browser[Browser UI] -->|HTTP, same origin| Web[Next.js Node server]
+  Browser --> Nest[Nesting worker in the browser]
+  Web --> CAD[STEP reader worker threads]
+  Web --> DB[(SQLite database per workspace)]
+  Fusion[Fusion add-in] -->|Polls with the runner key| Web
+  Fusion --> CAM[Fusion CAD and CAM]
 ```
 
-The browser does not call Fusion directly. The add-in initiates outbound HTTP;
-the server does not remotely launch Fusion. The web server requires Node's SQLite
-and worker-thread support, so it is not an Edge-runtime application. The server's
-working directory must be `app/`: CAD worker and local fixture paths depend on it.
-Fusion runs on a logged-in desktop with Autodesk's Python/API runtime, independently
-of the web app. No external queue broker, cloud storage, Redis, Python web server
-or BeanParts runtime is required for the standalone app.
+- The browser never talks to Fusion. The add-in makes outbound HTTP requests to the
+  server; the server never starts or reaches into Fusion.
+- The server needs Node's built-in SQLite and worker threads, so it is not an
+  Edge-runtime app. Its working directory must be `app/`.
+- Fusion runs on a logged-in Windows or macOS desktop using its own Python. It can
+  be on a different computer from the server.
+- Nothing else is required: no queue broker, cloud storage or second web server.
 
-Every API route answers only for this computer's own names/addresses plus
-`BEANCAM_ALLOWED_HOSTS` (`lib/host-check.ts`); browser writes also need a matching
-Origin (`guard` in `lib/store.ts`). `app/next.config.ts` adds framing, nosniff,
-referrer and API no-store headers. These are not login; see the
-[API reference](API-AND-DATA.md#access-and-error-behavior).
+**Access.** Every route answers only for this computer's own names and addresses
+plus `BEANCAM_ALLOWED_HOSTS` (`lib/host-check.ts`). Browser writes also need a
+matching Origin (`guard` in `lib/store.ts`). `app/next.config.ts` adds framing,
+nosniff, referrer and no-store headers. None of this is a login; see the
+[API reference](API-AND-DATA.md#access-and-errors).
+
+**Workspaces.** Every route asks `lib/workspace.ts` which workspace a request
+belongs to and opens that workspace's own database (`db(workspace)` in
+`lib/store.ts`). A self-hosted install has exactly one workspace, `local`, stored in
+`BEANCAM_DATA_DIR` or `app/data`. `requestWorkspace` always returns `local`;
+`runnerWorkspace` checks the runner key and returns `local`. Other workspace names
+would be stored under `<data>/workspaces/<name>/`, but nothing creates them: this is
+the seam for a later hosted version, not a feature.
 
 ## Source map
 
+Component files are in `app/src/components/`; `lib/` and `workers/` are under
+`app/src/`.
+
 | Area | Source | Responsibility |
 |---|---|---|
-| Entry/layout | `app/src/app/page.tsx`, `layout.tsx`, `app/next.config.ts` | Mount BeanCAM; dark-default theme initialization (`beancam.theme`) and CSS; security headers |
-| Styles | `globals.css`, `beanparts-theme.css`, `themes.css`, `vibe.css`, `profiles.css`, `step-viewer.css`, `toolpath-viewer.css` in `app/src/app/` | Base rules; BEANParts light/dark tokens (`themes.css`) and look (`vibe.css`, loaded last); editor/viewer styles |
-| App coordinator | `app/src/components/BeanCAM.tsx` | Selection, stock, setup state, API fetches, polling, screens |
-| Shared controls | `Icon.tsx`, `NumberField.tsx`, `ThemeToggle.tsx`, `PartSilhouette.tsx` | Line icons, clearable unit-scaled number input, theme toggle, part outlines |
-| Browser services | `lib/api-client.ts`, `lib/units.ts`, `lib/upload-limits.ts`, `lib/new-id.ts` | Plain-language API errors; display units/snap steps; upload limits shared with the server; IDs |
-| Arrangement | `ArrangementEditor.tsx`, `LayoutPreview.tsx` | Manual editor/history and static sheet layout |
-| Source viewing | `StepViewer.tsx`, `CadScene.tsx`, `lib/cad-thumbnail.ts`, `lib/cad-geometry.ts` | Lazy Three.js viewer and non-WebGL thumbnails |
-| Shared 3D setup | `lib/three-stage.ts` | Renderer, lights, Z-up camera, orbit controls, fit/zoom/views, disposal for both viewers |
-| CAM viewing/removal | `ToolpathViewer.tsx`, `RemoveDialog.tsx`, `JobProgress.tsx` | 3D posted-NC toolpath viewer with playback, confirmation and job progress (server clock) |
-| Profile/settings UI | `ProfileEditor.tsx`, `ToolLibraryPanel.tsx` | Editable profiles and original-library references |
-| Geometry/layout | `lib/domain.ts`, `shapes.ts`, `layout.ts`, `nesting.ts`, `plate-orientation.ts` | Projected dimensions, feature-up orientation, validation incl. thickness, spacing, placements, heuristic search |
-| Nest worker bridge | `lib/nest-client.ts`, `workers/nesting.ts` | Background browser nesting/cancellation (60-second limit) |
-| STEP parsing | `app/scripts/cad-worker.cjs` | `occt-import-js` parsing off server thread |
-| Request safety | `lib/host-check.ts`, `lib/request-limit.ts`, `lib/store.ts` `guard` | Host allow-list, size-limited body reads, Origin check |
-| Persistence | `lib/store.ts`, `profile-store.ts`, `job-progress.ts`, `setup-parts.ts`, `tool-library.ts` | SQLite, queue index and job summaries, profiles, template/tool-library parsing (cached), progress metadata |
-| Machining contracts | `lib/cam-profiles.ts`, `plate-recipe.ts`, `job-artifacts.ts`, `combined-output.ts` | Resolve/freeze recipe, candidates, output validation, stored check results |
-| UI preflight | `lib/cam-readiness.ts` | Actionable selection/stock/config checks |
-| Toolpath safety check | `lib/gouge-check.ts`, `lib/toolpath-check.ts`, `lib/side-check.ts` | Publish-time and stored per-job gouge check of posted NC against placed meshes; outline fallback |
-| Crash recovery / retry | `lib/job-recovery.ts` | Lease-expiry and temporary-failure requeue (3 attempts), attempt log, manual Retry |
-| NC reader | `lib/nc-toolpath.ts`, `workers/nc-toolpath.ts`, `lib/toolpath-client.ts` | Posted moves → 3D mm segments with kinds, lines, sections, pauses, time estimates and end points of moves from unknown positions; rejects unsupported modes; runs in a worker |
-| Toolpath viewer logic | `lib/toolpath-timeline.ts`, `lib/toolpath-scene.ts`, `lib/placement.ts`, `lib/rapid-rates.ts` | Sheet/program grouping, timeline, Three.js scene, runner-matching placement, rapid-limit setting |
-| HTTP handlers | `app/src/app/api/*/route.ts` | [API reference](API-AND-DATA.md) |
-| Fusion entry/event loop | `app/fusion/BeanCAM/BeanCAM.py` | Poll, claim, heartbeat, dispatch to Fusion thread, export/report |
-| Fusion helpers | `placement.py`, `profiles.py`, `output.py`, `feature_fit.py`, `feature_adapter.py`, `bore_recognition.py`, `pocket_recognition.py`, `combined.py` in add-in folder | Placement, temporary XML patching, grouping, recognition, cutter fit, one-path post |
-| Packaging/setup/tests | `setup-runner.cjs`, `package-runner.py`, `run-python.cjs`, `verify-source-checkpoint.py` in `app/scripts/` | Private local credentials; credential-free bundle; Python 3.9+ lookup for runner tests (`PYTHON` overrides); checkpoint hashes |
-
-Component filenames without a directory in this table are in `app/src/components/`;
-`lib/` paths are under `app/src/`. Keep these modules as the source of truth; the
-large coordinator is currently coupled to standalone endpoints and app chrome.
-It is not yet an exported BeanParts component or injected service client.
+| Entry and layout | `app/src/app/page.tsx`, `layout.tsx`, `app/next.config.ts` | Mounts the app; dark-default theme (`beancam.theme`); security headers |
+| Styles | `globals.css`, `base.css`, `themes.css`, `vibe.css`, `profiles.css`, `step-viewer.css`, `toolpath-viewer.css` in `app/src/app/` | Base rules, light/dark colour tokens, component look, editor and viewer styles |
+| App coordinator | `BeanCAM.tsx` | Selection, stock, setups, API calls, polling, all screens |
+| Shared controls | `Icon.tsx`, `NumberField.tsx`, `ThemeToggle.tsx`, `PartSilhouette.tsx` | Icons, unit-scaled number input, theme toggle, part outlines |
+| Browser services | `lib/api-client.ts`, `units.ts`, `upload-limits.ts`, `new-id.ts` | API errors in plain words; display units; limits shared with the server; IDs |
+| Arrangement | `ArrangementEditor.tsx`, `LayoutPreview.tsx`, `lib/minimum-stock.ts` | Manual editor with undo; sheet preview; smallest blank per sheet |
+| Source viewing | `StepViewer.tsx`, `CadScene.tsx`, `lib/cad-thumbnail.ts`, `cad-geometry.ts` | 3D STEP viewer and thumbnails |
+| Shared 3D setup | `lib/three-stage.ts` | Renderer, lights, Z-up camera, orbit, fit and views for both viewers |
+| Job views | `ToolpathViewer.tsx`, `JobProgress.tsx`, `RemoveDialog.tsx`, `ScrewRiskDialog.tsx` | Toolpath viewer, progress, confirmed removal, screw review (Approve / Cancel job) |
+| Settings UI | `ProfileEditor.tsx`, `ToolLibraryPanel.tsx` | Material list, tools, per-material cutter ticks and cutting values, recipes; tool-library reference |
+| Geometry and layout | `lib/domain.ts`, `shapes.ts`, `layout.ts`, `plate-orientation.ts` | Projected outlines, feature-up orientation, thickness and spacing checks |
+| Nesting | `lib/nesting.ts`, `nesting-pass.ts`, `nest-client.ts`, `workers/nesting.ts` | Timed multi-start search in a browser worker, progress and Stop |
+| STEP reading | `app/scripts/cad-worker.cjs` | `occt-import-js` in a worker thread |
+| Request safety | `lib/host-check.ts`, `request-limit.ts`, `store.ts` (`guard`) | Host allow-list, size- and time-limited body reads, Origin check |
+| Storage | `lib/workspace.ts`, `store.ts`, `profile-store.ts`, `job-progress.ts`, `setup-parts.ts`, `tool-library.ts` | Workspace → database, queue index and job summaries, profiles, template and tool-library parsing |
+| Machining contract | `lib/cam-profiles.ts`, `plate-recipe.ts`, `default-recipe.ts`, `model.ts`, `bean-feeds.ts` | Material list and cutter ticks; cutter roles by size; validate and freeze the recipe, workholding and cutter candidates; default plate recipe; default cutter strategy; the optional Team 1833 preset |
+| Preflight | `lib/cam-readiness.ts` | What is still missing before Create CAM |
+| Completion evidence | `lib/job-artifacts.ts`, `combined-output.ts` | Checks the add-in's files and run-order evidence before a job completes |
+| Posted-NC safety check | `lib/gouge-check.ts`, `toolpath-check.ts`, `side-check.ts` | Rejects NC that cuts into a placed part; stored per job |
+| Screw workholding | `lib/screw-check.ts`, `screw-selection.ts`, `screw-workholding.ts` | No-go holes, screw selection per part, the hold and its Approve/Cancel |
+| Recovery and retry | `lib/job-recovery.ts` | Requeue on lease expiry or temporary failure (3 attempts), attempt log, Retry |
+| NC reader | `lib/nc-toolpath.ts`, `workers/nc-toolpath.ts`, `toolpath-client.ts` | Posted moves → 3D segments with kinds, lines, sections, pauses and times |
+| Viewer logic | `lib/toolpath-timeline.ts`, `toolpath-scene.ts`, `contour-support.ts`, `placement.ts`, `rapid-rates.ts` | Timeline and screw stop, Three.js scene, screw overlay, contour support colours, placement matching the add-in |
+| Download names | `lib/output-names.ts` | Job-named NC downloads |
+| HTTP handlers | `app/src/app/api/*/route.ts` | See the [API reference](API-AND-DATA.md) |
+| Add-in entry | `app/fusion/BeanCAM/BeanCAM.py` | Poll, claim, heartbeat, run on Fusion's main thread, export, report |
+| Add-in helpers | `placement.py`, `profiles.py`, `output.py`, `feature_fit.py`, `feature_adapter.py`, `plate_geometry.py`, `bore_recognition.py`, `pocket_recognition.py`, `combined.py` | Placement, template patching, output grouping, cutter fit, geometry recognition, one-path post |
+| Setup and packaging | `setup-runner.cjs`, `package-runner.py`, `run-python.cjs` in `app/scripts/` | Runner key; add-in ZIP; finds Python 3.9+ |
+| Tests | `app/tests/*.test.ts`, `app/scripts/test-*.cjs`, `app/scripts/test-*.py` | See [Operations](OPERATIONS.md#tests) |
 
 ## Dependencies
 
-Exact direct versions in `app/package.json`; transitive graph in `app/pnpm-lock.yaml`
-(install with `pnpm install --frozen-lockfile`; there is no `package-lock.json`):
+Exact versions are in `app/package.json` and `app/pnpm-lock.yaml` (install with
+`pnpm install --frozen-lockfile`; there is no `package-lock.json`).
 
-| Dependency | Version / requirement | Use |
+| Dependency | Version | Use |
 |---|---|---|
-| Node.js | `>=24.0.0` | `node:sqlite`, worker threads, server runtime |
-| Next.js | 15.5.28 | App Router, Node API routes, build/start |
-| React / React DOM | 19.1.0 | UI |
-| TypeScript | 5.8.3 | Strict application typecheck |
-| `occt-import-js` | 0.0.23 | Local STEP parsing / WASM in worker |
-| `three` | 0.186.1 | Source STEP viewer and 3D toolpath viewer |
-| `fflate` | 0.8.3 | ZIP tool-library decoding in `lib/tool-library.ts` |
-| Python 3.9+ | Local test/packaging interpreter, found by `run-python.cjs` | Pure/SDK-shaped runner checks, viewer placement parity and ZIP tooling |
-| Autodesk Fusion | Installed desktop with Design/CAM APIs | Actual CAD, feature checks, toolpaths, post/export |
-| Fusion assets | Uploaded template, post and complete tool/material profiles | Required real CAM inputs, not shipped production presets |
+| Node.js | 24 or newer | `node:sqlite`, worker threads, server |
+| Next.js | 15.5.28 | App Router, API routes, build |
+| React / React DOM | 19.1.0 | Interface |
+| TypeScript | 5.8.3 | Strict typecheck |
+| `occt-import-js` | 0.0.23 | STEP reading (WASM) |
+| `three` | 0.186.1 | Both 3D viewers |
+| `fflate` | 0.8.3 | Reading zipped tool libraries |
+| `tsx`, `prettier` | 4.20.6, 3.6.2 | Development: test runner, formatting |
+| Python 3.9+ | Development only | Add-in tests and packaging |
+| Autodesk Fusion | Not pinned | CAD, toolpaths, posting, F3D export |
 
-`@types/node` 24.10.0, `@types/react` 19.1.2, `@types/react-dom` 19.1.2,
-`@types/three` 0.186.0 are development dependencies. There is no pinned/tested
-Fusion build requirement recorded; verify installed API compatibility during changes.
-Runner code uses the existing `CAM.postProcess` API; preserve tested posting behavior
-and validate any Autodesk API migration separately.
+No Fusion version is pinned or tested against. The add-in uses `CAM.postProcess`.
+The user's template, post and tool library are required inputs and are not shipped.
 
-## Generation lifecycle
+## How a job flows
 
-1. Multipart STEP upload checks each file's extension, size and header; a
-   reader thread parses meshes (at most two at a time; a reader is reused for up to
-   20 files, kept 10 s when idle and discarded after any failure). Good files are inserted
-   in one transaction, identical name+bytes duplicates are skipped, and failures are
-   reported per file.
-2. Browser projects geometry using the two largest model bounding axes. Model
-   geometry is mm; units shown in inputs can be inches without changing stored mm.
-   Mesh evidence turns partial-depth features upward; no general orientation solver.
-3. Browser worker searches configured rotations and sheet placements. Closed
-   interior holes remain reserved. Raster/square-buffer clearance is conservative;
-   grids coarser than 1 mm (large stock) add 2 mm spacing so automatic layouts pass
-   the 1 mm layout check. A part/rotation that found no room on a sheet is not
-   searched there again. Create CAM queues a valid hand-edited layout as is,
-   re-nests an automatic preview made for other quantities/settings, and stops with
-   the setup issues when a hand-edited layout has problems.
-4. Generate handler revalidates against server-side parts/assets/profiles. It
-   freezes layout, part names/geometry and resolved machining values into a job
-   and stores its queue summary. STEP bytes and selected base assets remain
-   separate DB records referenced by ID.
-5. Runner polls every 5 seconds. Claims are transactional, FIFO among compatible
-   jobs. Each claim gets a job token and 60-second lease; heartbeats and progress
-   extend it. A runner that claims again before reporting progress gets its job
-   back with a new token. Availability reflects a runner seen within 30 seconds,
-   not proof its task handler runs.
-6. A retained, uniquely registered Fusion custom event enters the main API thread.
-   Unstarted dispatches retry and fail clearly after 60 seconds. Cancellation
-   releases unstarted BUSY state; executing handlers own cleanup until they unwind.
-7. For each occupied sheet, import one component/solid per STEP instance, compose
-   reviewed placement with the original import transform, and check exact bounds.
-   Create exact stock and validate WCS against lower-left / stock-top.
-8. Patch a temporary downloaded XML template with frozen tool/material values.
-   Supported BRep features receive explicit selections, depth and cutter-fit checks.
-   Through-pocket roughing uses a native sketch profile with explicit inside side.
-9. Generate toolpaths and validate operations. Export editable F3D, split NC groups
-   and run-order JSON. Backend checks names/sizes, then coverage/order/tool
-   evidence/exact file set, then the posted-NC gouge check, before inserting
-   artifacts, storing an empty check result and publishing `complete` in one
-   transaction.
-10. UI downloads published outputs; the 3D toolpath viewer reads posted NC against
-    frozen layout geometry and placements. A job whose stored check is not empty
-    shows **Do not run** and hides its NC downloads. User edits to profiles later
-    do not change old job snapshots.
+1. **Upload.** Each STEP file's extension, size and header are checked; a reader
+   thread parses meshes (at most two at a time; a reader is reused for up to 20
+   files, kept 10 s when idle and discarded after any failure). Good files are
+   stored in one transaction, identical name-and-bytes duplicates are skipped, and
+   failures are reported per file.
+2. **Projection.** The browser projects each part onto its two largest bounding
+   axes and turns partial-depth features upward from mesh evidence. Geometry is
+   stored in mm whatever unit is displayed.
+3. **Nesting.** A browser worker runs a timed multi-start search (`nest` in
+   `lib/nesting.ts`). It ends after 8 s, 32 starts or 10 starts without improvement,
+   whichever comes first; the client ends it at 60 s regardless. It first places
+   every copy, then minimizes sheets, then blank area. In the arrangement editor
+   it continues from the current layout when that layout is valid.
+   A quick right-angle layout arrives first; later starts try the finer rotations,
+   narrower strips and reinsertion, and a final pass moves parts toward the origin
+   to remove raster padding. Every improvement is a complete layout sent to the
+   page ("N layouts tried"). **Stop arranging** keeps the best one so far. Enclosed
+   holes stay reserved. Spacing is the larger of the configured spacing and what
+   the outside cutter needs (`effectiveGap` in `lib/shapes.ts`).
+4. **Generate.** The server revalidates the setup against its own parts, assets and
+   profiles, resolves the recipe for the material, cutter strategy and workholding
+   (see [Cutter choice](#cutter-choice)), and freezes
+   layout, part names, geometry and machining values into a job snapshot. STEP
+   bytes and the template and post stay separate records referenced by ID.
+5. **Claim.** The add-in polls every 5 s. Claims are transactional and first-in,
+   first-out among jobs the runner's capabilities allow (new plate-recipe jobs
+   need `cutter-sets-v1`; an add-in without it makes the page show "Fusion add-in
+   needs update"). Each claim gets a token
+   and a 60 s lease that heartbeats and progress renew. A runner that claims again
+   before reporting progress gets its job back with a new token.
+6. **Fusion.** For each occupied sheet the add-in imports each STEP file once,
+   places every copy, checks bounds, creates the exact stock and reads back the
+   work origin. It patches a temporary copy of the template with the frozen tool
+   and cutting values, recognizes bores, pockets and contours on the solid, checks
+   each candidate cutter, generates toolpaths and exports the F3D, the NC files
+   and the run-order JSON. Details are in the [add-in guide](../app/fusion/README.md).
+7. **Complete.** The server checks, in order: file names and sizes; the run-order
+   evidence (`lib/job-artifacts.ts`); the posted-NC safety check; then computes the
+   screw check. One transaction stores the files, marks the job complete, stores an
+   empty safety result and the screw result. A failed check rejects the result and the job fails;
+   the screw check never fails a job.
+8. **Review.** The page lists downloads and opens the toolpath viewer. A job with a
+   non-empty safety result shows **Do not run**; a job held by the screw check
+   shows **Review screws**. In both cases its NC files are neither listed nor
+   downloadable. Later profile edits never change old job snapshots.
 
-Fusion Design geometry/placement conversions use cm internally; stored/browser
-geometry and tool values use mm. WCS matrix translation behavior required a
-separate tested treatment. Do not "simplify" those conversions without the
-placement/stock regression tests and actual readback.
+Fusion's design geometry is in cm; stored and browser geometry and tool values are
+in mm. Do not change those conversions without the placement and stock tests and a
+real readback.
 
-## Polling, caches and check results
+## Cutter choice
 
-The browser polls `GET /api/processing` 5 seconds after each poll finishes. The
-poll is light: job rows come from the `jobs_queue` index plus a stored summary per
-job (`job-summary:<id>`: parts and `retryOf`, created once for older jobs), so the
-snapshots, which embed part geometry, are not read. Machine/CAM configuration
-(profiles, template sources, tool libraries and numbers, machine settings, rapid
-rates, default post) comes only with `?config=1`, which the browser requests at
-start, after saving profiles and whenever the poll's `configRevision` changes. Templates and tool libraries are parsed once per server process (keyed by
-asset ID and hash).
+Nothing in the server names a cutter size or a material. `resolveProfile`
+(`lib/cam-profiles.ts`) works from three inputs:
 
-Posted-NC check results are stored per completed job (`job-checks:<id>`): `[]` at
-publication; a job completed before that is checked once, one per poll or when its
-preview opens. A check that cannot run is stored as a failed check. The height map
-of one sheet is held at a time (≤64 million cells). See the
-[API reference](API-AND-DATA.md) for the check's resolution and guarantees.
+- **The material** from the profiles' material list (`materialOf`), with its type:
+  metal, plastic or wood. A configuration saved without a list has the three
+  defaults.
+- **The ticked cutters** for that material (`enabledCutters`), largest first: at
+  most 6, one per diameter. A profile saved before ticks existed counts as ticked
+  only for 4, 5 and 6 mm tools, or 4 and 5 mm for polycarbonate (`cutterEnabled`).
+- **The cutter strategy.**
 
-## Storage and deployment constraints
+`stageCutters` (`lib/plate-recipe.ts`) turns these into each stage's ordered
+candidates:
 
-SQLite stores BLOBs as well as metadata. It uses WAL and a 5-second busy timeout;
-connections open/close per request. This is a single-host store, not a distributed
-persistence adapter. `CREATE TABLE IF NOT EXISTS` (and one `CREATE INDEX IF NOT
-EXISTS`) is initialization, not a versioned migration framework. Profile revision
-checks prevent lost profile writes; arrangements/setups are separately saved
-snapshots.
+| | Bores | Pockets | Outside contours |
+|---|---|---|---|
+| Metal, largest that fits | Smallest | All, largest first | All but the smallest (all, if only one) |
+| Plastic or wood, largest that fits | All | All | All |
+| Smallest cutter only | Smallest | Smallest | Smallest |
 
-Uploads/artifacts are not public-directory files. HTTP download routes read BLOBs.
-Only complete jobs expose artifacts. All-or-nothing publication must survive any
-future object-storage extraction. Progress rows are deleted when a job completes,
-is cancelled or an attempt ends; removing a job deletes its artifacts and its
-progress, attempt, summary and check rows.
+For plastic and wood the job is frozen as `singleTool:"single-cutter-v1"`: the
+add-in uses one candidate for the whole job and restarts with the next smaller one
+if a feature rejects it. A larger candidate is dropped before freezing when its
+values are incomplete; the smallest must be complete. The snapshot also gets
+`boreMaxDiameter` (1.875 × the smallest ticked cutter; a single-cutter job also
+carries `boreRange` so each attempt uses 1.875 × its own cutter) and
+`entryFallback:"quarter-helix-v1"`. The frozen fields are listed in the
+[API reference](API-AND-DATA.md#setup-and-snapshot); how the add-in applies them
+is in the [add-in guide](../app/fusion/README.md#what-the-runner-does).
 
-The current client uses absolute `/api/...`, root `/brand/...` and a worker URL.
-CSS has global document selectors; app layout owns `<html>`, theme initialization
-and navigation. Framing by another origin is blocked by `next.config.ts`, and a
-host that proxies or embeds BeanCAM must be in `BEANCAM_ALLOWED_HOSTS`. An iframe,
-nested route, embedded module and remote API deployment are different integration
-choices, none already implemented. See the
-[integration checklist](BEANPARTS-INTEGRATION.md).
+The wood rules are BeanCAM's own choice (the plastic rules), not a shop's practice.
 
-## Attribution and reference code
+## Completion evidence
 
-Earlier AutoCAM-FRC experiments are preserved in `reference-patches/README.md`
-with upstream/base commits. They are not required installs. The XML fixture used
-by profile tests retains `app/scripts/fixtures/AutoCAM-LICENSE` (MIT). Preserve
-license/attribution records when moving code or fixtures into BeanParts; do not
-replace them with assumptions about the host repository's license.
+For plate-recipe jobs `validateArtifacts` (`lib/job-artifacts.ts`) accepts a result
+only when, for every occupied sheet:
 
-## Optional combined post
+- exactly the expected files are present (F3D, run order, one NC per stage and
+  tool, and the one-path file when requested);
+- every planned operation is covered once, stages are in order, each NC file's
+  tool matches the job, and the screw-installation stop follows the last bore file
+  (a job with `workholding:"none"` must have no stop and no `screwHoles`, and may
+  have no bore file);
+- every recognized feature carries evidence: identity, cutting depth and tool; for
+  bores, the opening; for pockets and contours, each candidate cutter's test in
+  preference order (clearing offset, flute length, helical entry area), so that no
+  fitting preferred cutter was skipped and the chosen cutter passed;
+- an offset or entry Fusion could not compute is recorded as a rejection, never as
+  a pass;
+- a small-helix fallback appears only after every normal cutter failed, uses the
+  operation's smallest cutter with a helix a quarter of its diameter, and has its
+  own evidence;
+- counterbores carry Fusion's own toolpath result;
+- a single-cutter job uses one of its frozen candidates on every sheet, and every
+  bored hole is larger than that cutter.
 
-`app/fusion/BeanCAM/combined.py` plans the single-tool alternative and appends
-checked pause hooks to a temporary compatible grblHAL CPS. It groups by existing
-stage/tool group boundaries, not individual BRep features. It explicitly uses
-G53 machine zero, never the source post's default G28. Original assets are not
-modified. `lib/combined-output.ts` validates the manifest/posted policy, called
-from `job-artifacts.ts`. `machining.onePathManufacturing` is opt-in, frozen in
-new jobs and gated by runner capability `same-tool-pauses-v1`. Cutter-changing
-output must remain separate. See the API contract and current status for details.
+Jobs frozen with the older `4mm-quarter-helix-v1` and `polycarbonate-5-or-4-v1`
+values are still checked by their original rules (4 mm with a 1 mm helix; one 4 or
+5 mm tool in polycarbonate).
+
+Jobs made from a Fusion template without a plate recipe only need one F3D and one
+NC per sheet.
+
+## Screw workholding
+
+`lib/screw-check.ts` reads `screwHoles` from each sheet's run order and the NC
+that runs after the screw stop. A screw head is modelled as a cylinder (diameter,
+height and extra clearance from Settings). A hole is **no-go** when any later move,
+rapids included, brings the cutter into that cylinder, and always when it is
+counterbored. If a program cannot be read, no hole on that sheet counts as safe.
+
+`lib/screw-selection.ts` then selects screws per part: at least two separate
+positions, clear holes first, spread so that no area or arm of the part is left far
+from a screw. The spacing target depends on part width, thickness and the
+material's type: metals are treated as stiffer and allow wider spacing than
+plastics, wood and composites. It is a planning rule, not a strength calculation.
+
+A part needs a decision when it has fewer than two usable positions, a selected
+no-go hole, an unmeasurable hole, or an area without enough support. Then the job
+is held (`lib/screw-workholding.ts`): NC downloads answer 409 until
+`approve-screws` (with `acknowledged: true`) or `cancel-screws`, which marks the job
+cancelled and keeps its record. Jobs whose run order has no hole list are
+"unchecked" and are not held.
+
+A job made with **My own method** (`workholding:"none"`) skips all of this: no
+screw stop, no screw check, no hold. The poll reports its screws as `not-needed`.
+
+## Polling and stored results
+
+The browser polls `GET /api/processing` 5 s after each poll finishes. The poll
+reads job rows from the `jobs_queue` index plus a stored summary per job, so the
+large snapshots are not read. Configuration (profiles, template operations, tool
+libraries, machine settings, rapid rates, screw settings) is sent only with
+`?config=1`, which the browser requests at start, after saving, and whenever the
+poll's `configRevision` changes. Templates and tool libraries are parsed once per
+server process.
+
+Safety results are stored per completed job (`job-checks:<id>`) and screw results
+as `job-screws:<id>`. A job completed before safety results were stored is checked
+once, one per poll or when its viewer opens.
+
+## Storage
+
+SQLite holds files (as BLOBs) and metadata in one database per workspace, in WAL
+mode with a 5 s busy timeout; a connection is opened per request. Tables are created
+with `CREATE TABLE IF NOT EXISTS`; there is no migration framework. Profile saves
+use a revision check so two windows cannot overwrite each other.
+
+Uploads and outputs are never served as static files; download routes read the
+BLOBs, and only complete jobs expose outputs. Removing a job deletes its outputs
+and its progress, attempt, summary, safety and screw rows.
+
+## One path manufacturing
+
+`app/fusion/BeanCAM/combined.py` plans the single-cutter combined program and adds
+pause hooks to a temporary copy of a compatible grblHAL post. It groups by stage,
+not by feature, and uses `G53` machine zero, never the post's `G28`. The stored
+post is not modified. `lib/combined-output.ts` checks the resulting manifest and
+program. The option is frozen into new jobs, requires runner capability
+`same-tool-pauses-v1`, and is refused unless the job uses one cutter throughout
+and holds parts with screws.
+
+## Attribution
+
+Earlier experiments were based on [AutoCAM-FRC](https://github.com/AutoCAM-FRC).
+The template fixture used by the profile tests comes from it and keeps
+`app/scripts/fixtures/AutoCAM-LICENSE` (MIT). Keep that file with the fixture.

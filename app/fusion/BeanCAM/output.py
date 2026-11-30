@@ -21,8 +21,20 @@ def group_outputs(sheet, entries, screws=False):
     bores=[group for group in groups if group['stage']=='bores']
     if screws and bores: bores[-1]['installScrewsAfter']=True
     return dict(schema=1,sheet=sheet,groups=groups,instructions=[
-        'Secure the stock using toe clamps. No extra CAM clamp allowance is applied.',
+        'Secure the stock to the machine bed. No extra CAM clamp allowance is applied.',
         'Run every bore NC file before proceeding.',
-        'Stop after the last bore file. Install wood screws through part holes into the wasteboard.',
+        'Stop after the last bore file. Install workholding screws through the bored part holes into the spoilboard.',
         'Run remaining numbered files in sequence. Outside contours are last.',
     ] if screws else ['Run the numbered operation/tool files in sequence.'])
+
+def screw_holes(holes,placements):
+    """Bored holes as screw candidates: centre (work mm), diameter and placed part."""
+    result=[]
+    for hole in holes:
+        index=hole['model']
+        if not isinstance(index,int) or not 0<=index<len(placements):
+            raise RuntimeError('Bored hole does not belong to a placed part')
+        result.append(dict(placement=placements[index]['id'],x=round(hole['x'],4),
+                           y=round(hole['y'],4),diameter=round(hole['diameter'],4),
+                           **({'counterbored':True} if hole.get('counterbored') else {})))
+    return result
