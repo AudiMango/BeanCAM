@@ -51,7 +51,8 @@ In short:
 - **Placement and stock.** One solid plate per STEP file. Each part's import
   transform is combined with the arrangement from BeanCAM, bounds are checked, an
   exact stock solid is created and the work origin (lower-left, stock top) is read
-  back before anything is posted. The uploaded template and Fusion's tool library
+  back before anything is posted. A used sheet traced from a photo reaches the
+  add-in as its bounding rectangle only; the add-in ignores the outline. The uploaded template and Fusion's tool library
   are not modified; profiles are applied to a temporary copy.
 - **Cutters.** Cutters are chosen by diameter from the tools frozen in the job;
   no particular sizes are required. In pocket roughing, cutters of 5 mm and larger

@@ -58,7 +58,22 @@ and inspected):
 This evidence applies to the add-in as it was then. It does not cover any change
 made since.
 
+**Used sheets from a photo, December 7, 2026.** Automated tests only
+(`tests/used-sheet.test.ts`, `tests/photo-trace.test.ts`), plus one browser run:
+
+- Nesting, the layout check and adding a copy by hand keep parts on a made-up
+  L-shaped remnant and clear of its old cutout by the margin plus allowance.
+- Tracing was run on computer-drawn photos of a known sheet seen through a tilted,
+  rotated camera. Sheet size, edges and cutouts came back within 1.5 mm, and the
+  result was never mirrored.
+- One browser run traced such a photo, set the origin and nested two parts on it.
+
 ## Not verified
+
+- **Used sheets have not been tried with a real photo, in real Fusion or on a
+  machine.** Real photos bring glare, shadows, lens distortion, clear or shiny
+  material and benches coloured like the sheet; none of that is tested. Check every
+  traced outline against the sheet with a ruler before cutting.
 
 - **Add-in 0.9.0 has not been run in real Fusion from BeanCAM**, on Windows or
   macOS; neither was 0.8.0. That includes everything new in both: counterbores and
@@ -114,6 +129,13 @@ made since.
 - The screw selection and the contour support colours are planning aids, not a
   calculation of holding force.
 - Nesting is heuristic and may not find the tightest layout.
+- A used sheet's outline is only as good as its photo. Fusion still gets a plain
+  rectangle, the toolpath viewer draws a plain rectangle, and the screw check and
+  support colours ignore old cutouts, so a screw beside an old cutout may hold
+  less than shown. Automatic nesting keeps about 3 mm more clearance on a used
+  sheet than the layout check requires.
+- The reference blocks must be magenta to be found automatically; other blocks
+  are added by clicking their corners.
 - An interrupted job restarts from the beginning (up to three attempts); there is
   no resume part-way.
 - No login. Anyone who can reach the app can use it and, if removal is enabled,

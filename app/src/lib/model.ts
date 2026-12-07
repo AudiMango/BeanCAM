@@ -21,6 +21,15 @@ export type Stock = {
   rotations?: number[];
   operations?: SpacingOperation[];
   minimumWeb?: number;
+  usedSheet?: UsedSheet;
+};
+/** A partly used sheet traced from a photo, in mm from the work origin (X along the chosen
+ * bottom edge). `w` and `h` of the stock are its bounding rectangle. Parts keep the stock edge
+ * margin plus `allowance` away from the outline and from every old cutout. */
+export type UsedSheet = {
+  outline: number[][];
+  holes: number[][][];
+  allowance: number;
 };
 export type Setup = {
   qty: Record<string, number>;

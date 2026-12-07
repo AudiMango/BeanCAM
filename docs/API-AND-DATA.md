@@ -171,6 +171,11 @@ Types are in `app/src/lib/model.ts`. An illustrative setup (not cutting advice):
   (`{name,diameter,radialAllowance,leadReach,external}`), and
   `machining.onePathManufacturing` (refused unless a plate recipe is selected,
   one cutter is used throughout and workholding is `"screws"`).
+- Optional: `stock.usedSheet` = `{outline:[[x,y],…],holes:[[[x,y],…],…],allowance}`, a
+  partly used sheet in mm from the work origin. `stock.w` and `stock.h` are its
+  bounding rectangle. At most 20000 points in all; `allowance` 0 to 100 mm. With it,
+  every placement must be on sheet 1, on the outline's material and at least
+  `margin + allowance` from the outline and every hole.
 - Limits: 100 copies per part, 300 copies and 300 sheets per setup, 24 rotations,
   30 clearance operations.
 - Part and stock thickness must agree within 0.01 mm when a recipe

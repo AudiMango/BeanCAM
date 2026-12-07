@@ -1002,3 +1002,116 @@ section > article:first-child {
   list-style: none;
   overflow-wrap: anywhere;
 }
+/* Used sheet from a photo: the photo or top view with an SVG overlay of the same size. */
+.used-sheet-dialog {
+  width: min(1100px, calc(100vw - 32px));
+  max-height: 94vh;
+}
+.used-sheet-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px 16px;
+  margin: 12px 0;
+}
+.used-sheet-controls label {
+  margin: 0;
+}
+.used-sheet-controls label.button,
+.used-sheet-controls a.button {
+  display: inline-flex;
+  align-items: center;
+  padding: 7px 12px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--control, transparent);
+  color: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.used-sheet-controls label.button:focus-within {
+  outline: 2px solid var(--teal);
+}
+.used-sheet-stage {
+  position: relative;
+  width: 100%;
+  margin: 0 auto;
+  background: var(--canvas-bg);
+}
+.used-sheet-stage canvas,
+.used-sheet-stage svg {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+.used-sheet-stage svg.picking,
+.used-sheet-stage svg.painting {
+  cursor: crosshair;
+}
+.used-sheet-block {
+  fill: #74cbc433;
+  stroke: #74cbc4;
+  stroke-width: 2px;
+  cursor: pointer;
+}
+.used-sheet-corner {
+  fill: #ffa48b;
+}
+.used-sheet-outline {
+  fill: none;
+  stroke: #74cbc4;
+  stroke-width: 1.5px;
+}
+.used-sheet-pick {
+  stroke: #ffffff59;
+  stroke-width: 9px;
+  stroke-linecap: round;
+  cursor: pointer;
+}
+.used-sheet-pick:is(:hover, :focus-visible) {
+  stroke: #ffffffb0;
+  outline: none;
+}
+.used-sheet-bottom,
+.used-sheet-left {
+  stroke-width: 4px;
+  stroke-linecap: round;
+  pointer-events: none;
+}
+.used-sheet-bottom {
+  stroke: #eab875;
+}
+.used-sheet-left {
+  stroke: #ffa48b;
+}
+.used-sheet-origin {
+  pointer-events: none;
+}
+.used-sheet-origin line {
+  stroke: #fff;
+  stroke-width: 2px;
+}
+.used-sheet-origin circle,
+.used-sheet-origin text {
+  fill: #fff;
+}
+.used-sheet-shape path {
+  fill: var(--canvas-line);
+  fill-opacity: 0.45;
+  stroke: none;
+}
+.used-sheet-shape path.used-sheet-edge {
+  fill: none;
+  stroke: var(--canvas-line);
+  stroke-width: 1.5px;
+}
+.used-sheet-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.used-sheet-row button + button {
+  margin-left: 0;
+}

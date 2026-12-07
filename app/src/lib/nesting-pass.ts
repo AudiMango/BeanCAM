@@ -1,6 +1,7 @@
 import type { Placement, Stock } from './model';
 import type { Shape, Mask } from './shapes';
 import { effectiveGap, mask, rotated } from './shapes';
+import { blockedMap, nestingPad } from './used-sheet';
 export type NestCopy = { id: string; part: string; shape: Shape };
 export type PassResult = {
   placed: Placement[];
@@ -68,14 +69,26 @@ export function nestingPass(
   const boards: Board[] = [],
     placed: Placement[] = [...(options.fixed || [])],
     unplaced: string[] = [];
+  // A used sheet starts with everything off its material, and near its edges and old cutouts,
+  // already reserved. It is one physical sheet: no second board is opened for it.
+  const used = stock.usedSheet ? blockedMap(stock, resolution, nestingPad(stock)) : null;
   function board(): Board {
-    return {
+    const b = {
       pixels: new Uint8Array(w * h),
       prefix: new Uint32Array((w + 1) * h),
       maxX: 0,
       maxY: 0,
-      noFit: new Set(),
+      noFit: new Set<string>(),
     };
+    if (used)
+      for (let y = 0; y < h; y++) {
+        b.pixels.set(used.cells.subarray(y * used.cols, y * used.cols + w), y * w);
+        b.prefix.set(
+          used.prefix.subarray(y * (used.cols + 1), y * (used.cols + 1) + w + 1),
+          y * (w + 1),
+        );
+      }
+    return b;
   }
   function fits(b: Board, m: Mask, x: number, y: number) {
     for (let row = 0; row < m.height; row++) {
@@ -138,9 +151,15 @@ export function nestingPass(
       Math.round(p.y / resolution),
     );
   }
+  // The used sheet is scanned in full from the first copy: its free areas need not start at the origin.
+  if (used && !boards.length) boards.push(board());
   const fixedIds = new Set(placed.map((p) => p.id));
   let fallbackSheets = 0;
   function fallback(part: NestCopy, c: { rot: number }) {
+    if (used) {
+      unplaced.push(part.part);
+      return;
+    }
     placed.push({
       id: part.id,
       part: part.part,
@@ -172,7 +191,7 @@ export function nestingPass(
       area: number;
       contact: number;
     } | null = null;
-    for (let index = 0; index <= boards.length; index++) {
+    for (let index = 0; index <= boards.length && !(used && index > 0); index++) {
       const b = boards[index] || board();
       if (expired) {
         break;

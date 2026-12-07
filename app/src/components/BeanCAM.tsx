@@ -30,6 +30,7 @@ const ToolpathViewer = dynamic(() => import('./ToolpathViewer'), { ssr: false })
 import { defaultRapidRates, type RapidRates } from '../lib/nc-toolpath';
 import LayoutPreview from './LayoutPreview';
 import ArrangementEditor from './ArrangementEditor';
+import UsedSheetDialog from './UsedSheetDialog';
 import { startNesting } from '../lib/nest-client';
 import { effectiveGap } from '../lib/shapes';
 import { layoutReducer, initialHistory } from '../lib/layout';
@@ -52,6 +53,7 @@ const nestKey = (qty: Record<string, number>, s: Stock) =>
     s.rotations || [0, 90, 180, 270],
     s.operations || [],
     s.cutterStrategy || DEFAULT_CUTTER_STRATEGY,
+    s.usedSheet || null,
   ]);
 const isNc = (a: { name: string; kind?: string }) => a.kind === 'nc' || /\.nc$/i.test(a.name);
 export default function BeanCAM() {
@@ -194,6 +196,7 @@ export default function BeanCAM() {
     initialHistory,
   );
   const { stock, placed, sheetCount } = history.present;
+  const [usedSheetOpen, UsedSheetOpen] = useState(false);
   // A selected operation template owns the template choice and its "App operation" clearance rows; without one those rows go.
   useEffect(() => {
     const base = profiles.templates.find((t) => t.id === machining.profile)?.base;
@@ -527,7 +530,11 @@ export default function BeanCAM() {
       lastNest.current = { placed: result.placed, key };
       dispatch({ type: 'arrange', placed: result.placed, sheetCount: result.sheetCount });
       if (result.unplaced.length)
-        throw Error(`${result.unplaced.length} copies cannot fit the stock. Increase stock size.`);
+        throw Error(
+          stock.usedSheet
+            ? `${result.unplaced.length} ${result.unplaced.length === 1 ? 'copy does' : 'copies do'} not fit the used sheet. Use fewer copies or a full sheet.`
+            : `${result.unplaced.length} copies cannot fit the stock. Increase stock size.`,
+        );
       const errors = problems(arranged, parts, geo);
       if (errors.length) throw Error(errors.join(' '));
       if (stopped) {
@@ -930,6 +937,17 @@ export default function BeanCAM() {
           removed={removed}
         />
       )}{' '}
+      {usedSheetOpen && (
+        <UsedSheetDialog
+          unit={unit}
+          allowance={stock.usedSheet?.allowance}
+          close={() => UsedSheetOpen(false)}
+          apply={(sheet) => {
+            changeStock({ ...stock, ...sheet });
+            UsedSheetOpen(false);
+          }}
+        />
+      )}
       {heldJob && !previewJob && (
         <ScrewRiskDialog
           key={heldJob.id}
@@ -1252,6 +1270,12 @@ export default function BeanCAM() {
                         <NumberField
                           min="0.001"
                           max="10000"
+                          disabled={k !== 't' && !!stock.usedSheet}
+                          title={
+                            k !== 't' && stock.usedSheet
+                              ? 'Measured from the photo of the used sheet'
+                              : undefined
+                          }
                           value={stock[k]}
                           scale={unitScale(unit)}
                           digits={inputDigits(unit)}
@@ -1283,6 +1307,24 @@ export default function BeanCAM() {
                       </select>
                     </label>
                   </fieldset>
+                  <div className="used-sheet-row">
+                    <button
+                      disabled={busy || editorNesting}
+                      title="Trace a partly used sheet from a photo so parts are placed on what is left of it"
+                      onClick={() => UsedSheetOpen(true)}
+                    >
+                      {stock.usedSheet ? 'Retake used sheet photo' : 'Used sheet from a photo'}
+                    </button>
+                    {stock.usedSheet && (
+                      <button
+                        disabled={busy || editorNesting}
+                        title="Forget the traced outline and treat the stock as a full rectangle of this size"
+                        onClick={() => changeStock({ ...stock, usedSheet: undefined })}
+                      >
+                        Use a full sheet
+                      </button>
+                    )}
+                  </div>
                   {profiles.templates.find((p) => p.id === machining.profile)?.usePlateRules && (
                     <label>
                       Cutter strategy

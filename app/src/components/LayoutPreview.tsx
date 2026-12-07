@@ -6,6 +6,7 @@ import type { geometry } from '../lib/domain';
 import { rotated } from '../lib/shapes';
 import { length, type Unit } from '../lib/units';
 import { minimumStock } from '../lib/minimum-stock';
+import UsedSheetShape from './UsedSheetShape';
 type Props = {
   parts: Part[];
   placed: Placement[];
@@ -33,11 +34,14 @@ export default function LayoutPreview({
   const sheet = Math.min(active, sheets),
     picked = placed.find((p) => p.id === selected);
   // The smallest blank this sheet's layout needs, measured from the lower-left origin.
-  const blank = minimumStock(
-    stock,
-    placed,
-    parts.filter((p) => geo[p.id]).map((p) => ({ id: p.id, geometry: geo[p.id] })),
-  )?.find((b) => b.sheet === sheet);
+  // A used sheet is what it is: no smaller rectangle is suggested for it.
+  const blank = stock.usedSheet
+    ? undefined
+    : minimumStock(
+        stock,
+        placed,
+        parts.filter((p) => geo[p.id]).map((p) => ({ id: p.id, geometry: geo[p.id] })),
+      )?.find((b) => b.sheet === sheet);
   const name = (id: string) =>
     parts.find((p) => p.id === id)?.name.replace(/\.(step|stp)$/i, '') || id;
   return (
@@ -86,6 +90,7 @@ export default function LayoutPreview({
                   stroke="var(--canvas-line)"
                   vectorEffect="non-scaling-stroke"
                 />
+                <UsedSheetShape stock={stock} />
                 <rect
                   x={stock.margin}
                   y={stock.margin}

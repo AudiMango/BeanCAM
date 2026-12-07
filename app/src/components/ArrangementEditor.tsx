@@ -11,6 +11,8 @@ import { startNesting } from '../lib/nest-client';
 import type { History, Layout, LayoutAction } from '../lib/layout';
 import { length, unitScale, inputDigits, snapSteps, snapLabel, type Unit } from '../lib/units';
 import NumberField from './NumberField';
+import UsedSheetShape from './UsedSheetShape';
+import { usedSheetConflict } from '../lib/used-sheet';
 
 /** `onNesting` reports when automatic arranging starts and stops; `nested` receives each finished nest with the quantities and stock it used. */
 type Props = {
@@ -69,6 +71,16 @@ export default function ArrangementEditor({
           ids: [a.id],
           text: `${names[a.part]} on sheet ${a.sheet} crosses the edge margin.`,
         });
+      else if (stock.usedSheet && a.sheet > 1)
+        result.push({
+          ids: [a.id],
+          text: `${names[a.part]} is on sheet ${a.sheet}. A used sheet is one sheet.`,
+        });
+      else if (usedSheetConflict(a, geo[a.part], stock))
+        result.push({
+          ids: [a.id],
+          text: `${names[a.part]} is off the used sheet or too close to its edge or an old cutout.`,
+        });
       for (const b of placed.slice(i + 1))
         if (geo[b.part] && shapeConflict(a, geo[a.part], b, geo[b.part], effectiveGap(stock)))
           result.push({
@@ -120,7 +132,7 @@ export default function ArrangementEditor({
       select('');
       setMessage(
         result.unplaced.length
-          ? `${result.unplaced.length} ${result.unplaced.length === 1 ? 'copy does' : 'copies do'} not fit the stock.`
+          ? `${result.unplaced.length} ${result.unplaced.length === 1 ? 'copy does' : 'copies do'} not fit the ${stock.usedSheet ? 'used sheet' : 'stock'}.`
           : '',
       );
     } catch (e) {
@@ -264,7 +276,7 @@ export default function ArrangementEditor({
             </select>
           </label>
           <button
-            disabled={sheetCount >= 300}
+            disabled={sheetCount >= 300 || !!stock.usedSheet}
             onClick={() => {
               commit({ ...layout, sheetCount: sheetCount + 1 });
               setActiveSheet(sheetCount + 1);
@@ -402,6 +414,7 @@ export default function ArrangementEditor({
                   vectorEffect="non-scaling-stroke"
                 />
                 <g transform={`translate(0,${stock.h}) scale(1,-1)`}>
+                  <UsedSheetShape stock={stock} />
                   <rect
                     x={stock.margin}
                     y={stock.margin}

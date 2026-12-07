@@ -1,5 +1,6 @@
 import { rotated, shapeConflict, effectiveGap } from './shapes';
 import type { Placement, Stock } from './model';
+import { usedSheetConflict } from './used-sheet';
 
 export type Footprint = { w: number; h: number; triangles?: number[][] };
 export type Layout = { stock: Stock; placed: Placement[]; sheetCount: number };
@@ -108,11 +109,22 @@ export function findSpace(
   const ys = [s.margin, ...peers.map((p) => p.y + bounds(p, geo[p.part]).h + gap)].sort(
     (a, b) => a - b,
   );
+  // On a used sheet the free corners are rarely beside another part: also try a coarse grid.
+  if (s.usedSheet)
+    for (const [list, size] of [
+      [xs, s.w],
+      [ys, s.h],
+    ] as const)
+      for (let v = s.margin, step = Math.max(5, size / 60); v < size; v += step) list.push(v);
   for (const rot of s.rotations || [0, 90, 180, 270])
     for (const y of ys)
       for (const x of xs) {
         const p = { id: '', part, x, y, sheet, rot };
-        if (!crossesMargin(p, g, s) && !peers.some((b) => shapeConflict(p, g, b, geo[b.part], gap)))
+        if (
+          !crossesMargin(p, g, s) &&
+          !usedSheetConflict(p, g, s) &&
+          !peers.some((b) => shapeConflict(p, g, b, geo[b.part], gap))
+        )
           return p;
       }
   return null;

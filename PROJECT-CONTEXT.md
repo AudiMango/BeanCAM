@@ -61,6 +61,41 @@ Create CAM queues a valid hand-edited layout as it is, re-nests an automatic lay
 made for other quantities or settings, and shows the issues when a hand-edited
 layout has problems. It never silently re-nests over hand edits.
 
+## Used sheets from a photo
+
+A partly used sheet can stand in for a full one. The user lays printed square blocks
+of a known size on the sheet, photographs it from above, and BeanCAM traces the
+sheet's outline and old cutouts so parts are nested only on what is left.
+
+- Only the thickness is entered. Width and height come from the photo and are
+  locked while the traced outline is in use.
+- The blocks give the scale and correct camera tilt. One block is enough; several,
+  spread apart, are fitted together. The block's printed size is typed in after
+  measuring it, because printers rescale pages. The app serves a printable page of
+  blocks; blocks missed by the photo check can be added by clicking their corners.
+- The sheet is told from the bench by colour: sheet colours are learned around the
+  blocks, bench colours from the photo's border. The user can shift the balance and
+  paint sheet area in or out. The photo is processed in the browser and not stored;
+  only the outline is kept, with the setup.
+- **Work origin (owner decision, December 7, 2026).** X zero and Y zero each lie on
+  a real edge of the sheet. The user picks the straight bottom edge, which becomes
+  the X axis and Y zero, and may pick a left edge for X zero (otherwise the sheet's
+  leftmost point). The origin is where the two meet, even where that corner is cut
+  away or no part is placed near it. Material below or left of the origin is not used.
+- The stock sent to Fusion is unchanged in kind: the bounding rectangle from that
+  origin, lower-left stock-top origin. The add-in does not know about the outline;
+  cutters may pass over places where there is no material.
+- Parts keep the stock edge margin plus a **photo allowance** (default 3 mm, set
+  when tracing) from the sheet's edges and from every old cutout. The same check
+  runs in automatic nesting, the arrangement editor and on the server before a job
+  is queued.
+- A used sheet is one sheet: copies that do not fit stay unplaced, and no second
+  sheet is added.
+- Measuring the bottom edge with a ruler and typing its length rescales the trace.
+- Not corrected: lens distortion, blocks that are not flat on the sheet's top face,
+  and the sheet's own thickness seen at an angle. The screw check and the support
+  colours do not know about old cutouts.
+
 ## Machining decisions
 
 Changes to anything in this section need the owner's approval.

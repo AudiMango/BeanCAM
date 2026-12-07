@@ -3,6 +3,7 @@ import { shapeConflict, effectiveGap } from './shapes';
 import { nest } from './nesting';
 import type { Part, Setup, Stock } from './model';
 import { plateOrientation } from './plate-orientation';
+import { usedSheetConflict, validUsedSheet } from './used-sheet';
 export function geometry(p: Part) {
   const min = [Infinity, Infinity, Infinity],
     max = [-Infinity, -Infinity, -Infinity];
@@ -92,6 +93,7 @@ export function validSetup(value: unknown): asserts value is Setup {
     if (!Number.isFinite(v) || v < (k === 'gap' || k === 'margin' ? 0 : 0.001) || v > 10000)
       throw Error(`Invalid stock ${k}`);
   }
+  if (s.stock.usedSheet !== undefined) validUsedSheet(s.stock.usedSheet);
   if (
     s.sheetCount !== undefined &&
     (!Number.isInteger(s.sheetCount) ||
@@ -208,6 +210,10 @@ export function problems(
     const a = boxes[i];
     const ga = geo[a.part];
     if (crossesMargin(a, ga, s.stock)) errors.push('A part crosses the stock margin.');
+    else if (usedSheetConflict(a, ga, s.stock))
+      errors.push('A part is off the used sheet or too close to its edge or an old cutout.');
+    if (s.stock.usedSheet && a.sheet > 1)
+      errors.push('A used sheet is one sheet. Move every part to sheet 1 or use fewer copies.');
     for (const b of boxes.slice(i + 1))
       if (shapeConflict(a, ga, b, geo[b.part], effectiveGap(s.stock)))
         errors.push('Part shapes or machining clearances overlap.');

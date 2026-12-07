@@ -2,6 +2,7 @@ import { newId } from './new-id';
 import type { Placement, Stock } from './model';
 import { effectiveGap, mask, rotated, shapeConflict, type Shape } from './shapes';
 import { crossesMargin } from './layout';
+import { usedSheetConflict } from './used-sheet';
 import { nestingPass, type NestCopy, type PassResult } from './nesting-pass';
 
 export type NestPart = { id: string; shape: Shape };
@@ -58,6 +59,7 @@ function compact(layout: PassResult, shapes: Map<string, Shape>, stock: Stock, d
           const candidate = { ...p, [axis]: value };
           return (
             !crossesMargin(candidate, shape, stock) &&
+            !usedSheetConflict(candidate, shape, stock) &&
             placed.every(
               (other) =>
                 other === p ||
@@ -140,6 +142,8 @@ export function nest(
         p.sheet <= 300 &&
         allowed.includes(p.rot) &&
         !crossesMargin(p, shapes.get(p.part)!, stock) &&
+        (!stock.usedSheet || p.sheet === 1) &&
+        !usedSheetConflict(p, shapes.get(p.part)!, stock) &&
         initial
           .slice(i + 1)
           .every(
