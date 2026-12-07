@@ -154,3 +154,30 @@ test('photo trace: a photo without blocks is refused with a reason', () => {
   assert.equal(findBlocks(photo).length, 0);
   assert.throws(() => calibrate(photo, [], BLOCK), /No reference block/);
 });
+
+test('photo trace: a rectangular reference of known size works, whichever way it lies', () => {
+  // Two card-sized rectangles (85.6 × 54 mm), one turned a quarter turn from the other.
+  const scene = {
+    ...remnant,
+    blockSize: [85.6, 54],
+    blocks: [
+      [160, 20, 5],
+      [120, 220, 95],
+    ],
+  };
+  const photo = renderPhoto(
+    scene,
+    cameraOver(250, 190, 2.3, 1600, 1200, 17, 0.00012, -0.00018),
+    1600,
+    1200,
+    4,
+  );
+  const blocks = findBlocks(photo);
+  assert.equal(blocks.length, 2);
+  const calibration = calibrate(photo, blocks, 54, 85.6);
+  assert(calibration.fitError < 0.3, `fit ${calibration.fitError}`);
+  const view = topView(photo, calibration);
+  const outline = traceOutline(findSheet(view, calibration.blocks), view);
+  const f = framed(outline);
+  assert(Math.abs(f.w - 500) < 1.5 && Math.abs(f.h - 380) < 1.5, `${f.w} × ${f.h}`);
+});

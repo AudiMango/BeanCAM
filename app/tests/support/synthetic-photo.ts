@@ -35,13 +35,14 @@ export function renderPhoto(scene, camera, width, height, noise = 0) {
     const w = inv[6] * px + inv[7] * py + inv[8],
       x = (inv[0] * px + inv[1] * py + inv[2]) / w,
       y = (inv[3] * px + inv[4] * py + inv[5]) / w;
+    const [bw, bh] = scene.blockSize || [BLOCK, BLOCK];
     for (const [bx, by, angle] of scene.blocks) {
       const t = (-angle * Math.PI) / 180,
         lx = (x - bx) * Math.cos(t) - (y - by) * Math.sin(t),
         ly = (x - bx) * Math.sin(t) + (y - by) * Math.cos(t);
-      if (lx >= 0 && ly >= 0 && lx <= BLOCK && ly <= BLOCK) return [215, 40, 150];
+      if (lx >= 0 && ly >= 0 && lx <= bw && ly <= bh) return [215, 40, 150];
       // White paper left around the printed square.
-      if (lx >= -4 && ly >= -4 && lx <= BLOCK + 4 && ly <= BLOCK + 4) return [240, 240, 236];
+      if (lx >= -4 && ly >= -4 && lx <= bw + 4 && ly <= bh + 4) return [240, 240, 236];
     }
     if (inRing(scene.outline, x, y) && !scene.holes.some((r) => inRing(r, x, y)))
       return scene.sheet;

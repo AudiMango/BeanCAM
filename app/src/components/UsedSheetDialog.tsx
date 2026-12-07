@@ -54,6 +54,7 @@ export default function UsedSheetDialog({
     photoCanvas = useRef<HTMLCanvasElement>(null),
     viewCanvas = useRef<HTMLCanvasElement>(null);
   const [blockSize, BlockSize] = useState(50),
+    [blockOther, BlockOther] = useState(50),
     [photo, setPhoto] = useState<Photo | null>(null),
     [blocks, Blocks] = useState<Quad[]>([]),
     [adding, Adding] = useState<Pt[] | null>(null),
@@ -77,8 +78,11 @@ export default function UsedSheetDialog({
     const previous = document.activeElement as HTMLElement | null,
       dialog = ref.current;
     dialog?.showModal();
-    const saved = Number(localStorage.getItem(BLOCK_KEY));
-    if (saved > 0 && saved <= 1000) BlockSize(saved);
+    const saved = (localStorage.getItem(BLOCK_KEY) || '').split('x').map(Number);
+    if (saved[0] > 0 && saved[0] <= 1000) {
+      BlockSize(saved[0]);
+      BlockOther(saved[1] > 0 && saved[1] <= 1000 ? saved[1] : saved[0]);
+    }
     return () => {
       dialog?.close();
       previous?.focus();
@@ -148,9 +152,9 @@ export default function UsedSheetDialog({
     if (!photo) return;
     setError('');
     try {
-      const c = calibrate(photo, blocks, blockSize),
+      const c = calibrate(photo, blocks, blockSize, blockOther),
         v = topView(photo, c);
-      localStorage.setItem(BLOCK_KEY, String(blockSize));
+      localStorage.setItem(BLOCK_KEY, blockSize + 'x' + blockOther);
       paint.current = new Uint8Array(v.width * v.height);
       setCalibration(c);
       setView(v);
@@ -293,18 +297,28 @@ export default function UsedSheetDialog({
             <a className="button" href="/reference-blocks.html" target="_blank" rel="noreferrer">
               Print blocks
             </a>
-            <label title="Measure a printed block with a ruler. Printers often shrink the page slightly">
-              Block size ({unit})
-              <NumberField
-                value={blockSize}
-                scale={unitScale(unit)}
-                digits={inputDigits(unit)}
-                valid={(n) => n >= 5 && n <= 1000}
-                onValue={(n) => {
-                  if (n !== null) BlockSize(n);
-                }}
-              />
-            </label>
+            {(
+              [
+                ['Block length', blockSize, BlockSize],
+                ['Block width', blockOther, BlockOther],
+              ] as const
+            ).map(([label, value, set]) => (
+              <label
+                key={label}
+                title="Measure a printed block with a ruler; printers often shrink the page slightly. Any flat rectangle of a known size works: add it by clicking its corners"
+              >
+                {label} ({unit})
+                <NumberField
+                  value={value}
+                  scale={unitScale(unit)}
+                  digits={inputDigits(unit)}
+                  valid={(n) => n >= 5 && n <= 1000}
+                  onValue={(n) => {
+                    if (n !== null) set(n);
+                  }}
+                />
+              </label>
+            ))}
             <label
               className="button"
               title="Lay the blocks flat on the sheet, spread apart and away from its edges. Photograph the whole sheet from above with some bench showing all round"

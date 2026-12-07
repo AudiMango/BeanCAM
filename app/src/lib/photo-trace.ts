@@ -283,16 +283,26 @@ export type Calibration = {
   fitError: number;
 };
 
-/** Finds the mapping from photo pixels to mm on the sheet from one or more square blocks of the
- * same known size. The first block fixes the scale and tilt; with more blocks every side and
- * diagonal is fitted together, which steadies the tilt correction across the whole sheet. */
+/** Finds the mapping from photo pixels to mm on the sheet from one or more flat rectangles of
+ * the same known size (`size` × `other`; square when `other` is left out). The largest fixes the
+ * scale and tilt; with more, every side and diagonal is fitted together, which steadies the tilt
+ * correction across the whole sheet. Each rectangle's longer side in the photo is taken as its
+ * longer real side. */
 export function calibrate(
   photo: { width: number; height: number },
   blocks: Quad[],
   size: number,
+  other = size,
 ): Calibration {
   if (!blocks.length) throw Error('No reference block was found in the photo.');
-  if (!(size > 0)) throw Error('Enter the size of the reference block.');
+  if (!(size > 0 && other > 0)) throw Error('Enter the size of the reference block.');
+  const long = Math.max(size, other),
+    short = Math.min(size, other);
+  /** Real lengths of a quad's first and second sides. */
+  const sides = (q: Quad): [number, number] =>
+    dist(q[0], q[1]) + dist(q[2], q[3]) >= dist(q[1], q[2]) + dist(q[3], q[0])
+      ? [long, short]
+      : [short, long];
   // Work in centred, scaled photo coordinates so the fit is well conditioned.
   const cx = photo.width / 2,
     cy = photo.height / 2,
@@ -300,19 +310,22 @@ export function calibrate(
     norm = (p: Pt): Pt => [(p[0] - cx) / unit, (p[1] - cy) / unit],
     quads = blocks.map((q) => q.map(norm) as Quad);
   const largest = quads.reduce((a, b) => (quadArea(b) > quadArea(a) ? b : a));
+  const [a0, b0] = sides(largest);
   const first = fourPoint(largest, [
     [0, 0],
-    [size, 0],
-    [size, size],
-    [0, size],
+    [a0, 0],
+    [a0, b0],
+    [0, b0],
   ]);
   if (!first) throw Error('A reference block could not be measured. Retake the photo.');
   const residuals = (h: number[]) => {
     const r: number[] = [];
     for (const q of quads) {
       const p = q.map((c) => applyH([...h, 1], c));
-      for (let i = 0; i < 4; i++) r.push(dist(p[i], p[(i + 1) % 4]) - size);
-      r.push(dist(p[0], p[2]) - size * Math.SQRT2, dist(p[1], p[3]) - size * Math.SQRT2);
+      const [a, b] = sides(q),
+        diagonal = Math.hypot(a, b);
+      for (let i = 0; i < 4; i++) r.push(dist(p[i], p[(i + 1) % 4]) - (i % 2 ? b : a));
+      r.push(dist(p[0], p[2]) - diagonal, dist(p[1], p[3]) - diagonal);
     }
     return r;
   };
