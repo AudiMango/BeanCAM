@@ -23,7 +23,7 @@ import { DEFAULT_PHOTO_ALLOWANCE, validUsedSheet } from '../lib/used-sheet';
 import { length, unitScale, inputDigits, type Unit } from '../lib/units';
 import NumberField from './NumberField';
 
-type Tool = 'bottom' | 'left' | 'add' | 'remove';
+type Tool = 'bottom' | 'left' | 'add' | 'remove' | 'line';
 type Traced = { sheet: SheetMask; outline: SheetOutline };
 const BLOCK_KEY = 'beancam-reference-block-mm';
 const middle = (e: StraightEdge): Pt => [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2];
@@ -74,6 +74,7 @@ export default function UsedSheetDialog({
     [error, setError] = useState('');
   const paint = useRef<Uint8Array | null>(null),
     stroke = useRef<number | null>(null);
+  const [lineStart, LineStart] = useState<Pt | null>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null,
       dialog = ref.current;
@@ -145,7 +146,7 @@ export default function UsedSheetDialog({
     const cx = corners.reduce((s, c) => s + c[0], 0) / 4,
       cy = corners.reduce((s, c) => s + c[1], 0) / 4;
     corners.sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
-    Blocks([...blocks, refineQuad(photo, corners as Quad)]);
+    Blocks([...blocks, refineQuad(photo, corners as Quad, true)]);
     Adding(null);
   }
   function findTheSheet() {
@@ -181,9 +182,7 @@ export default function UsedSheetDialog({
         setError(
           !outline.edges.length
             ? 'No straight edge was found on the sheet. Add or remove sheet area to correct the outline.'
-            : sheet.split
-              ? 'The sheet came out in pieces. Add sheet area across the gap.'
-              : '',
+            : '',
         );
       } catch (e) {
         setTraced(null);
@@ -249,6 +248,32 @@ export default function UsedSheetDialog({
       context.arc(p[0], p[1], r, 0, 2 * Math.PI);
       context.fill();
     }
+  }
+  /** Two clicks draw a straight sheet edge the photo check missed: a thin "not sheet" line. */
+  function lineAt(e: PointerEvent<SVGSVGElement>) {
+    if (!view || !paint.current) return;
+    const p = svgPoint(e);
+    if (!p) return;
+    if (!lineStart) return LineStart(p);
+    const steps = Math.ceil(Math.hypot(p[0] - lineStart[0], p[1] - lineStart[1]) * 2) + 1,
+      r = Math.max(1.5, view.pxPerMm);
+    for (let k = 0; k <= steps; k++) {
+      const x = lineStart[0] + ((p[0] - lineStart[0]) * k) / steps,
+        y = lineStart[1] + ((p[1] - lineStart[1]) * k) / steps;
+      for (
+        let j = Math.max(0, Math.floor(y - r));
+        j <= Math.min(view.height - 1, Math.ceil(y + r));
+        j++
+      )
+        for (
+          let i = Math.max(0, Math.floor(x - r));
+          i <= Math.min(view.width - 1, Math.ceil(x + r));
+          i++
+        )
+          if (Math.hypot(i + 0.5 - x, j + 0.5 - y) <= r) paint.current[j * view.width + i] = 2;
+    }
+    LineStart(null);
+    Painted((n) => n + 1);
   }
   function pickEdge(edge: StraightEdge) {
     if (tool === 'bottom') {
@@ -400,7 +425,7 @@ export default function UsedSheetDialog({
         view && (
           <>
             <div className="used-sheet-controls">
-              <label title="Slide towards Sheet when parts of the sheet are missing, towards Bench when bench is taken for sheet">
+              <label title="Slide towards Sheet when parts of the sheet are missing, towards Bench when floor or bench is taken for sheet">
                 Bench ↔ Sheet
                 <input
                   type="range"
@@ -413,7 +438,13 @@ export default function UsedSheetDialog({
               </label>
               <label>
                 Click to
-                <select value={tool} onChange={(e) => Tool(e.target.value as Tool)}>
+                <select
+                  value={tool}
+                  onChange={(e) => {
+                    Tool(e.target.value as Tool);
+                    LineStart(null);
+                  }}
+                >
                   <option
                     value="bottom"
                     title="The straight edge that lies along the machine's X axis. Y zero is on it"
@@ -426,8 +457,18 @@ export default function UsedSheetDialog({
                   >
                     Set left edge
                   </option>
-                  <option value="add">Add sheet area</option>
-                  <option value="remove">Remove sheet area</option>
+                  <option value="add" title="Paint over sheet that was left out">
+                    Add sheet area
+                  </option>
+                  <option value="remove" title="Paint over floor or bench that was taken for sheet">
+                    Remove sheet area
+                  </option>
+                  <option
+                    value="line"
+                    title="Click the two ends of a sheet edge the photo check missed"
+                  >
+                    Draw a missed edge
+                  </option>
                 </select>
               </label>
               {(tool === 'add' || tool === 'remove') && (
@@ -477,9 +518,12 @@ export default function UsedSheetDialog({
               <canvas ref={viewCanvas} />
               <svg
                 viewBox={`0 0 ${view.width} ${view.height}`}
-                className={tool === 'add' || tool === 'remove' ? 'painting' : undefined}
+                className={
+                  tool === 'add' || tool === 'remove' || tool === 'line' ? 'painting' : undefined
+                }
                 aria-label="Sheet seen from above with its traced outline"
                 onPointerDown={(e) => {
+                  if (tool === 'line') return lineAt(e);
                   if (tool !== 'add' && tool !== 'remove') return;
                   stroke.current = e.pointerId;
                   e.currentTarget.setPointerCapture(e.pointerId);
@@ -535,6 +579,14 @@ export default function UsedSheetDialog({
                     vectorEffect="non-scaling-stroke"
                   />
                 )}
+                {lineStart && (
+                  <circle
+                    cx={lineStart[0]}
+                    cy={lineStart[1]}
+                    r={view.width / 200}
+                    className="used-sheet-corner"
+                  />
+                )}
                 {framed &&
                   (() => {
                     const o = px(framed.origin),
@@ -580,6 +632,7 @@ export default function UsedSheetDialog({
                 {traced!.outline.holes.length} old{' '}
                 {traced!.outline.holes.length === 1 ? 'cutout' : 'cutouts'}
                 {framed.corner !== null && ` · corner ${framed.corner.toFixed(1)}°`}
+                {calibration?.flat && ' · tilt not corrected (one small block)'}
                 {calibration && calibration.blocks.length > 1 && (
                   <> · blocks agree within {length(calibration.fitError, 'mm', 2)} mm</>
                 )}

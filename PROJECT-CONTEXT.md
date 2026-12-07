@@ -69,15 +69,17 @@ sheet's outline and old cutouts so parts are nested only on what is left.
 
 - Only the thickness is entered. Width and height come from the photo and are
   locked while the traced outline is in use.
-- The blocks give the scale and correct camera tilt. One block is enough; several,
-  spread apart, are fitted together. The block's printed size is typed in after
+- The blocks give the scale and correct camera tilt. Several, spread apart, are
+  fitted together. A single reference that is small in the photo gives the scale
+  only: tilt is not corrected and the screen says so. The block's printed size is typed in after
   measuring it, because printers rescale pages. The app serves a printable page of
   blocks; blocks missed by the photo check can be added by clicking their corners.
   Any flat rectangle of a known length and width can stand in for a block the same
   way; all references in one photo must be the same size.
-- The sheet is told from the bench by colour: sheet colours are learned around the
-  blocks, bench colours from the photo's border. The user can shift the balance and
-  paint sheet area in or out. The photo is processed in the browser and not stored;
+- The sheet is found by spreading out from the blocks until a long, continuous edge
+  line or a differently tinted surface is met. Brightness is not compared, because
+  glare changes it across a sheet. The user can make fainter lines count, paint
+  sheet area in or out, and draw a missed edge with two clicks. The photo is processed in the browser and not stored;
   only the outline is kept, with the setup.
 - **Work origin (owner decision, December 7, 2026).** X zero and Y zero each lie on
   a real edge of the sheet. The user picks the straight bottom edge, which becomes
