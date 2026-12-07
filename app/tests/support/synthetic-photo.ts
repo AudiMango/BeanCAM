@@ -115,3 +115,20 @@ export const remnant = {
   sheet: [168, 172, 178],
   bench: [112, 82, 52],
 };
+
+/** A real pinhole camera: `cameraOver` with no perspective, then the camera turned by `a` rad
+ * about the photo's horizontal axis and `b` about its vertical one. `f` is the focal length in
+ * units of half the photo's longer side. */
+export function cameraTilted(cx, cy, scale, width, height, rotationDeg, a, b, f = 1.3) {
+  const flat = cameraOver(cx, cy, scale, width, height, rotationDeg, 0, 0),
+    u = Math.max(width, height) / 2,
+    ca = Math.cos(a), sa = Math.sin(a), cb = Math.cos(b), sb = Math.sin(b),
+    // K · Rx(a)·Ry(b) · K⁻¹ in centred coordinates scaled by u.
+    r = [cb, 0, sb * f, sa * sb, ca, -sa * cb * f, (-ca * sb) / f, sa / f, ca * cb],
+    m = (p, q) => {
+      const out = new Array(9).fill(0);
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) for (let k = 0; k < 3; k++) out[i * 3 + j] += p[i * 3 + k] * q[k * 3 + j];
+      return out;
+    };
+  return m([u, 0, width / 2, 0, u, height / 2, 0, 0, 1], m(r, m([1 / u, 0, -width / (2 * u), 0, 1 / u, -height / (2 * u), 0, 0, 1], flat)));
+}

@@ -66,9 +66,13 @@ made since.
 - Measuring was run on computer-drawn photos of a known sheet seen through a
   tilted, rotated camera, with reference corners "clicked" a few pixels off. An
   area drawn on the true corners came back within 1.5 mm, and never mirrored.
+  With one small reference and a camera tilted about 9° and 6°, marking two
+  square corners brought the sides back within 6 mm of 500 and 380 mm and an
+  unmarked corner within 1° of square.
 - One browser run used a real photo (bare aluminium on a concrete floor, one
   sticky note as the reference): the reference was marked, a ten-corner area was
-  drawn and parts were nested inside it. Its dimensions were not checked against
+  drawn, its two bottom corners were marked square (the corner went from 84.8° to
+  90.0°) and parts were nested inside it. Its dimensions were not checked against
   the real sheet.
 
 ## Not verified

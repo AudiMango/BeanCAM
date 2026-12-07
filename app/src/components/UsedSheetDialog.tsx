@@ -6,6 +6,8 @@ import {
   refineQuad,
   calibrate,
   topView,
+  applyH,
+  invertH,
   drawnOutline,
   frameSheet,
   type Photo,
@@ -19,9 +21,10 @@ import { DEFAULT_PHOTO_ALLOWANCE, validUsedSheet } from '../lib/used-sheet';
 import { length, unitScale, inputDigits, type Unit } from '../lib/units';
 import NumberField from './NumberField';
 
-type Tool = 'area' | 'cutout' | 'bottom' | 'left';
-/** The area to use and the old cutouts inside it, as clicked (mm, y up, top-view frame). */
-type Drawn = { outline: Pt[] | null; holes: Pt[][] };
+type Tool = 'area' | 'cutout' | 'square' | 'bottom' | 'left';
+/** The area to use and the old cutouts inside it, as clicked, in photo pixels: they stay put when
+ * the tilt correction changes. `square` lists the area's corners known to be right angles. */
+type Drawn = { outline: Pt[] | null; holes: Pt[][]; square: number[] };
 const REFERENCE_KEY = 'beancam-reference-block-mm';
 const same = (a: Pt, b: Pt) => a[0] === b[0] && a[1] === b[1];
 
@@ -51,7 +54,7 @@ export default function UsedSheetDialog({
     [calibration, setCalibration] = useState<Calibration | null>(null),
     [view, setView] = useState<TopView | null>(null),
     [tool, Tool] = useState<Tool>('area'),
-    [drawn, Drawn] = useState<Drawn>({ outline: null, holes: [] }),
+    [drawn, Drawn] = useState<Drawn>({ outline: null, holes: [], square: [] }),
     [draft, Draft] = useState<Pt[]>([]),
     [bottom, Bottom] = useState<[Pt, Pt] | null>(null),
     [left, Left] = useState<[Pt, Pt] | null>(null),
@@ -143,42 +146,82 @@ export default function UsedSheetDialog({
     References([...references, refineQuad(photo, next as Quad, true)]);
     Corners([]);
   }
-  function flatten() {
-    if (!photo) return;
-    setError('');
+  /** Works out scale and tilt again, using the area's corners marked as square. */
+  function measure(next: Drawn) {
+    if (!photo) return false;
     try {
-      const c = calibrate(photo, references, referenceLength, referenceWidth);
+      const outline = next.outline || [],
+        n = outline.length,
+        c = calibrate(
+          photo,
+          references,
+          referenceLength,
+          referenceWidth,
+          next.square.map((i) => [outline[i], outline[(i + n - 1) % n], outline[(i + 1) % n]]),
+        );
       setView(topView(photo, c));
       setCalibration(c);
+      setError('');
+      return true;
+    } catch (e) {
+      setError((e as Error).message);
+      return false;
+    }
+  }
+  function flatten() {
+    if (!photo) return;
+    const empty = { outline: null, holes: [], square: [] };
+    if (measure(empty)) {
       localStorage.setItem(REFERENCE_KEY, referenceLength + 'x' + referenceWidth);
-      Drawn({ outline: null, holes: [] });
+      Drawn(empty);
       Draft([]);
       Bottom(null);
       Left(null);
       Measured(null);
       Tool('area');
       Stage('sheet');
-    } catch (e) {
-      setError((e as Error).message);
     }
   }
 
-  /** mm (y up) ↔ top-view pixels. */
+  /** mm on the sheet (y up) → top-view pixels. */
   const px = (p: Pt | number[]): Pt =>
     view ? [(p[0] - view.x0) * view.pxPerMm, (-p[1] - view.y0) * view.pxPerMm] : [0, 0];
-  const mm = (p: Pt): Pt =>
-    view ? [view.x0 + p[0] / view.pxPerMm, -(view.y0 + p[1] / view.pxPerMm)] : p;
+  const inverse = useMemo(() => calibration && invertH(calibration.homography), [calibration]);
+  /** Photo pixels → mm on the sheet (y up), and a top-view click → photo pixels. */
+  const mm = (p: Pt): Pt => {
+    if (!calibration) return p;
+    const m = applyH(calibration.homography, p);
+    return [m[0], -m[1]];
+  };
+  const photoPoint = (p: Pt): Pt =>
+    view && inverse
+      ? applyH(inverse, [view.x0 + p[0] / view.pxPerMm, view.y0 + p[1] / view.pxPerMm])
+      : p;
+  /** Photo pixels → top-view pixels. */
+  const show = (p: Pt) => px(mm(p));
   const shape = useMemo(() => {
     try {
-      return drawn.outline ? drawnOutline(drawn.outline, drawn.holes) : null;
+      return drawn.outline && calibration
+        ? drawnOutline(
+            drawn.outline.map(mm),
+            drawn.holes.map((h) => h.map(mm)),
+          )
+        : null;
     } catch {
       return null;
     }
-  }, [drawn]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawn, calibration]);
   /** The chosen edges follow their corners when those are dragged; the longest side is the
    * bottom edge until another is picked. */
   const edgeOf = (ends: [Pt, Pt] | null) =>
-    (ends && shape?.edges.find((e) => same(e.a, ends[0]) && same(e.b, ends[1]))) || null;
+    (ends && shape?.edges.find((e) => same(e.a, mm(ends[0])) && same(e.b, mm(ends[1])))) || null;
+  /** A side's two ends in photo pixels. */
+  const ends = (e: StraightEdge): [Pt, Pt] | null => {
+    const i = shape?.outline.findIndex((p) => same(p, e.a)) ?? -1,
+      o = drawn.outline;
+    return o && i >= 0 ? [o[i], o[(i + 1) % o.length]] : null;
+  };
   const bottomEdge = edgeOf(bottom) || shape?.edges[0] || null,
     leftEdge = edgeOf(left);
   const scale = bottomEdge && measured ? measured / bottomEdge.length : 1;
@@ -198,10 +241,11 @@ export default function UsedSheetDialog({
     const p = svgPoint(e);
     if (!p) return;
     if (draft.length >= 3) {
-      const first = px(draft[0]);
+      const first = show(draft[0]);
       if (Math.hypot(first[0] - p[0], first[1] - p[1]) < view.width / 50) {
         if (tool === 'area') {
-          Drawn({ outline: draft, holes: [] });
+          Drawn({ outline: draft, holes: [], square: [] });
+          if (drawn.square.length) measure({ outline: draft, holes: [], square: [] });
           Bottom(null);
           Left(null);
           Measured(null);
@@ -211,14 +255,14 @@ export default function UsedSheetDialog({
         return;
       }
     }
-    Draft([...draft, mm(p)]);
+    Draft([...draft, photoPoint(p)]);
   }
   function dragCorner(e: PointerEvent<SVGSVGElement>) {
     const d = dragging.current;
     if (!d || d.pointer !== e.pointerId || !drawn.outline) return;
     const p = svgPoint(e);
     if (!p) return;
-    const to = mm(p),
+    const to = photoPoint(p),
       from = (d.ring < 0 ? drawn.outline : drawn.holes[d.ring])[d.index],
       move = (ring: Pt[]) => ring.map((c, i) => (i === d.index ? to : c)),
       follow = (ends: [Pt, Pt] | null) =>
@@ -233,13 +277,33 @@ export default function UsedSheetDialog({
       Left(follow);
     }
   }
+  /** Dragging a corner of an area with square corners changes the tilt correction. */
+  function endDrag() {
+    if (dragging.current && drawn.square.length) measure(drawn);
+    dragging.current = null;
+  }
+  function toggleSquare(index: number) {
+    const square = drawn.square.includes(index)
+        ? drawn.square.filter((i) => i !== index)
+        : [...drawn.square, index],
+      next = { ...drawn, square };
+    if (measure(next)) Drawn(next);
+  }
   function pickEdge(edge: StraightEdge) {
     if (tool === 'bottom') {
-      Bottom([edge.a, edge.b]);
+      Bottom(ends(edge));
       Measured(null);
       if (leftEdge === edge) Left(null);
-    } else if (tool === 'left' && edge !== bottomEdge)
-      Left(leftEdge === edge ? null : [edge.a, edge.b]);
+    } else if (tool === 'left' && edge !== bottomEdge && shape && bottomEdge) {
+      if (leftEdge === edge) return Left(null);
+      // X zero is on the left edge, so it has to be at the left end of the bottom edge.
+      if (frameSheet(shape, bottomEdge, edge).w < 1)
+        return setError(
+          'That side is at the right end of the bottom edge. Pick the side at its left end.',
+        );
+      setError('');
+      Left(ends(edge));
+    }
   }
   function use() {
     if (!framed || !usable) return;
@@ -397,6 +461,12 @@ export default function UsedSheetDialog({
                         Draw a cutout
                       </option>
                       <option
+                        value="square"
+                        title="Click each corner of the area that is a true right angle on the sheet. Corrects camera tilt; two corners on the same side work best"
+                      >
+                        Mark square corners
+                      </option>
+                      <option
                         value="bottom"
                         title="The side that lies along the machine's X axis. Y zero is on it"
                       >
@@ -457,8 +527,8 @@ export default function UsedSheetDialog({
                 aria-label="Sheet seen from above"
                 onPointerDown={areaCorner}
                 onPointerMove={dragCorner}
-                onPointerUp={() => (dragging.current = null)}
-                onPointerCancel={() => (dragging.current = null)}
+                onPointerUp={endDrag}
+                onPointerCancel={endDrag}
               >
                 {shape && (
                   <path
@@ -502,14 +572,14 @@ export default function UsedSheetDialog({
                   <>
                     <polyline
                       className="used-sheet-outline"
-                      points={draft.map((p) => px(p).join(',')).join(' ')}
+                      points={draft.map((p) => show(p).join(',')).join(' ')}
                       vectorEffect="non-scaling-stroke"
                     />
                     {draft.map((p, i) => (
                       <circle
                         key={i}
-                        cx={px(p)[0]}
-                        cy={px(p)[1]}
+                        cx={show(p)[0]}
+                        cy={show(p)[1]}
                         r={view.width / (i ? 220 : 110)}
                         className="used-sheet-corner"
                       />
@@ -521,17 +591,28 @@ export default function UsedSheetDialog({
                     points.map((p, i) => (
                       <circle
                         key={r + ':' + i}
-                        cx={px(p)[0]}
-                        cy={px(p)[1]}
-                        r={view.width / 130}
-                        className="used-sheet-corner used-sheet-handle"
+                        cx={show(p)[0]}
+                        cy={show(p)[1]}
+                        r={view.width / (r === 0 && drawn.square.includes(i) ? 90 : 130)}
+                        className={
+                          'used-sheet-corner used-sheet-handle' +
+                          (r === 0 && drawn.square.includes(i) ? ' used-sheet-square' : '')
+                        }
                         onPointerDown={(e) => {
                           e.stopPropagation();
+                          if (tool === 'square') {
+                            if (r === 0) toggleSquare(i);
+                            return;
+                          }
                           dragging.current = { ring: r - 1, index: i, pointer: e.pointerId };
                           e.currentTarget.ownerSVGElement?.setPointerCapture(e.pointerId);
                         }}
                       >
-                        <title>Drag to move this corner</title>
+                        <title>
+                          {tool === 'square'
+                            ? 'Click if this corner is a right angle on the sheet'
+                            : 'Drag to move this corner'}
+                        </title>
                       </circle>
                     )),
                   )}
@@ -588,6 +669,9 @@ export default function UsedSheetDialog({
                 'Click each corner of the area to use'
               )}
               {calibration?.flat && ' · tilt not corrected (one small reference)'}
+              {calibration &&
+                calibration.squared > 0 &&
+                ` · tilt corrected from ${calibration.squared} square ${calibration.squared === 1 ? 'corner' : 'corners'}`}
               {calibration && calibration.blocks.length > 1 && (
                 <> · references agree within {length(calibration.fitError, 'mm', 2)} mm</>
               )}

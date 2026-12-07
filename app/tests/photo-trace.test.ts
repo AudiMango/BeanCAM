@@ -10,7 +10,7 @@ import {
   frameSheet,
 } from '../src/lib/photo-trace';
 import { validUsedSheet } from '../src/lib/used-sheet';
-import { renderPhoto, cameraOver, remnant, BLOCK } from './support/synthetic-photo';
+import { renderPhoto, cameraOver, cameraTilted, remnant, BLOCK } from './support/synthetic-photo';
 
 /** Where a point on the sheet (mm, y up) appears in the photo. */
 const project = (camera, [x, y]) => {
@@ -219,4 +219,63 @@ test('photo trace: an area drawn by hand becomes the sheet, with its sides as pi
   assert(f.outline.some((p) => Math.hypot(p[0], p[1]) < 0.02));
   assert(f.holes[0].some((p) => Math.hypot(p[0] - 50, p[1] - 50) < 0.02));
   validUsedSheet({ outline: f.outline, holes: f.holes, allowance: 3 });
+});
+
+test('photo trace: marking square corners corrects the tilt that one small reference cannot', () => {
+  // Camera tilted about 9° and 6°; one 50 mm reference on a 500 × 380 mm sheet.
+  const camera = cameraTilted(250, 190, 2.0, 1600, 1200, 12, 0.16, -0.1);
+  const scene = { ...remnant, blocks: [remnant.blocks[0]] };
+  const photo = renderPhoto(scene, camera, 1600, 1200, 4);
+  const reference = refineQuad(photo, sorted(clicked(camera, scene.blocks[0])), true);
+  const corner = (i) => {
+    const n = remnant.outline.length;
+    return [remnant.outline[i], remnant.outline[(i + n - 1) % n], remnant.outline[(i + 1) % n]].map(
+      (p) => project(camera, p),
+    );
+  };
+  const measureWith = (squares) => {
+    const calibration = calibrate(photo, [reference], BLOCK, BLOCK, squares);
+    const o = drawnOutline(drawn(camera, calibration, remnant.outline));
+    const longest = [...o.edges].sort((a, b) => b.length - a.length);
+    return {
+      calibration,
+      lengths: longest.map((e) => e.length),
+      f: frameSheet(o, longest[0], longest[1]),
+    };
+  };
+  const before = measureWith([]);
+  assert.equal(before.calibration.flat, true);
+  // Uncorrected, the sheet is visibly out of square and out of size.
+  assert(
+    Math.abs(before.f.corner - 90) > 1.5 || Math.abs(before.lengths[0] - 500) > 8,
+    JSON.stringify(before.lengths),
+  );
+  // The two bottom corners (0,0) and (500,0) are square.
+  const after = measureWith([corner(0), corner(1)]);
+  assert.equal(after.calibration.flat, false);
+  assert.equal(after.calibration.squared, 2);
+  assert(Math.abs(after.f.corner - 90) < 0.3, `corner ${after.f.corner}`);
+  // The inner corner of the L was not marked, so it checks the correction independently.
+  const o = drawn(camera, after.calibration, remnant.outline),
+    angleAt = (i) => {
+      const a = o[i],
+        p = o[i - 1],
+        q = o[i + 1];
+      return (
+        (Math.acos(
+          ((p[0] - a[0]) * (q[0] - a[0]) + (p[1] - a[1]) * (q[1] - a[1])) /
+            (Math.hypot(p[0] - a[0], p[1] - a[1]) * Math.hypot(q[0] - a[0], q[1] - a[1])),
+        ) *
+          180) /
+        Math.PI
+      );
+    };
+  assert(Math.abs(angleAt(3) - 90) < 1, `inner corner ${angleAt(3)}`);
+  assert(
+    Math.abs(after.lengths[0] - 500) < 6 && Math.abs(after.lengths[1] - 380) < 6,
+    JSON.stringify(after.lengths),
+  );
+  // One marked corner alone still helps and never makes the fit fail.
+  const one = measureWith([corner(0)]);
+  assert(Math.abs(one.f.corner - 90) < Math.abs(before.f.corner - 90) + 0.01);
 });

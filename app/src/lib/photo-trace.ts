@@ -232,18 +232,30 @@ export type Calibration = {
   fitError: number;
   /** Camera tilt was not corrected: there is only one reference and it is small in the photo. */
   flat: boolean;
+  /** Camera tilt was worked out from this many corners the user marked as square. */
+  squared: number;
 };
+/** A corner known to be a right angle on the sheet: the corner and a point along each side,
+ * in photo pixels. */
+export type SquareCorner = [Pt, Pt, Pt];
 
 /** Finds the mapping from photo pixels to mm on the sheet from one or more flat rectangles of
  * the same known size (`size` × `other`; square when `other` is left out). The largest fixes the
  * scale and tilt; with more, every side and diagonal is fitted together, which steadies the tilt
  * correction across the whole sheet. Each rectangle's longer side in the photo is taken as its
- * longer real side. */
+ * longer real side.
+ *
+ * `squares` are corners the user knows to be right angles on the real sheet. When given, the
+ * camera tilt is taken from them instead (the tilt that makes them square, for a typical phone
+ * lens) and the references only set the scale: corners far apart on the sheet show tilt far
+ * better than a small reference can. Two square corners sharing a side settle the tilt; with
+ * one, the smallest tilt that squares it is used. */
 export function calibrate(
   photo: { width: number; height: number },
   blocks: Quad[],
   size: number,
   other = size,
+  squares: SquareCorner[] = [],
 ): Calibration {
   if (!blocks.length) throw Error('No reference was marked in the photo.');
   if (!(size > 0 && other > 0)) throw Error('Enter the size of the reference.');
@@ -265,17 +277,95 @@ export function calibrate(
   // One small reference cannot show camera tilt: a pixel of error at its corners would bend the
   // whole sheet. Take only the scale from it and treat the photo as taken from straight above.
   const flat =
-    quads.length === 1 && Math.max(...largest.map((c, i) => dist(c, largest[(i + 1) % 4]))) < 0.5;
+    !squares.length &&
+    quads.length === 1 &&
+    Math.max(...largest.map((c, i) => dist(c, largest[(i + 1) % 4]))) < 0.5;
   const scale =
     (a0 + b0) / (largest.reduce((t, c, i) => t + dist(c, largest[(i + 1) % 4]), 0) / 2 || 1);
-  const first = flat
-    ? [scale, 0, 0, 0, scale, 0, 0, 0, 1]
-    : fourPoint(largest, [
-        [0, 0],
-        [a0, 0],
-        [a0, b0],
-        [0, b0],
-      ]);
+  /** Undoes a camera tilt of `a` about the photo's horizontal axis and `b` about its vertical
+   * one, for a lens whose focal length is 1.5 × half the photo's longer side (a typical phone
+   * main camera; the result is not sensitive to it). */
+  const untilt = (a: number, b: number) => {
+    const f = 1.5,
+      ca = Math.cos(a),
+      sa = Math.sin(a),
+      cb = Math.cos(b),
+      sb = Math.sin(b),
+      // Transpose of Rx(a)·Ry(b), between K = diag(f, f, 1) and its inverse.
+      m = [cb, sa * sb, -ca * sb * f, 0, ca, sa * f, sb / f, (-sa * cb) / f, ca * cb];
+    return m.map((v) => v / m[8]);
+  };
+  let tilt: number[] | null = null;
+  if (squares.length) {
+    const corners = squares.map((c) => c.map(norm) as SquareCorner);
+    /** Cosine of each marked corner once the tilt is undone, then a slight pull towards no tilt. */
+    const skew = ([a, b]: number[]) => {
+      const m = untilt(a, b),
+        r = corners.map((c) => {
+          const [o, p, q] = c.map((v) => applyH(m, v));
+          return (
+            ((p[0] - o[0]) * (q[0] - o[0]) + (p[1] - o[1]) * (q[1] - o[1])) /
+            (dist(o, p) * dist(o, q) || 1)
+          );
+        });
+      return [...r, 0.02 * a, 0.02 * b];
+    };
+    let angles = [0, 0],
+      r = skew(angles),
+      damping = 1e-3;
+    const total = (v: number[]) => v.reduce((t, x) => t + x * x, 0);
+    for (let iteration = 0; iteration < 60; iteration++) {
+      const jac = [0, 1].map((k) => {
+        const moved = [...angles];
+        moved[k] += 1e-6;
+        return skew(moved).map((v, i) => (v - r[i]) / 1e-6);
+      });
+      const jtj = jac.map((a) => jac.map((b) => a.reduce((t, v, i) => t + v * b[i], 0))),
+        jtr = jac.map((a) => -a.reduce((t, v, i) => t + v * r[i], 0)),
+        delta = solve(
+          jtj.map((row, i) => row.map((v, j) => (i === j ? v * (1 + damping) + 1e-12 : v))),
+          jtr,
+        );
+      if (!delta) break;
+      const next = angles.map((v, i) => Math.max(-1, Math.min(1, v + delta[i]))),
+        nr = skew(next);
+      if (total(nr) < total(r)) {
+        const gain = total(r) - total(nr);
+        angles = next;
+        r = nr;
+        damping = Math.max(1e-9, damping / 4);
+        if (gain < 1e-14) break;
+      } else {
+        damping *= 8;
+        if (damping > 1e6) break;
+      }
+    }
+    // Scale: least squares over every side of every reference once the tilt is undone.
+    const m = untilt(angles[0], angles[1]);
+    let top = 0,
+      under = 0;
+    for (const q of quads) {
+      const p = q.map((c) => applyH(m, c)),
+        [a, b] = sides(q);
+      for (let i = 0; i < 4; i++) {
+        const seen = dist(p[i], p[(i + 1) % 4]);
+        top += seen * (i % 2 ? b : a);
+        under += seen * seen;
+      }
+    }
+    const k = top / (under || 1);
+    tilt = [m[0] * k, m[1] * k, m[2] * k, m[3] * k, m[4] * k, m[5] * k, m[6], m[7], 1];
+  }
+  const first = tilt
+    ? tilt
+    : flat
+      ? [scale, 0, 0, 0, scale, 0, 0, 0, 1]
+      : fourPoint(largest, [
+          [0, 0],
+          [a0, 0],
+          [a0, b0],
+          [0, b0],
+        ]);
   if (!first) throw Error('The reference could not be measured. Mark its corners again.');
   const residuals = (h: number[]) => {
     const r: number[] = [];
@@ -292,7 +382,7 @@ export function calibrate(
   let h = first.slice(0, 8),
     r = residuals(h),
     lambda = 1e-3;
-  for (let iteration = 0; iteration < 80 && quads.length > 1; iteration++) {
+  for (let iteration = 0; iteration < 80 && quads.length > 1 && !tilt; iteration++) {
     const jac: number[][] = [];
     for (let k = 0; k < 8; k++) {
       const step = 1e-6 * (Math.abs(h[k]) + 1e-3),
@@ -339,6 +429,7 @@ export function calibrate(
     blocks: blocks.map((q) => q.map((p) => applyH(full, p)) as Quad),
     fitError: Math.sqrt(cost(r) / r.length),
     flat,
+    squared: squares.length,
   };
 }
 

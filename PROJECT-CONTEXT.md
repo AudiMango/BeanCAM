@@ -74,6 +74,11 @@ Parts are nested only inside the area they draw.
   moved onto the object's real edges. Several references of the same size, spread
   apart, also correct camera tilt. A single reference that is small in the photo
   gives the scale only: tilt is not corrected and the screen says so.
+- **Square corners.** The user can mark corners of the drawn area that are true
+  right angles on the sheet. The camera tilt is then taken from those corners
+  (assuming a typical phone lens) and the references set only the scale. Two
+  square corners on the same side settle the tilt; one gives the smallest tilt
+  that squares it.
 - **Area (owner decision, December 7, 2026).** Fully manual: the user clicks each
   corner of the area to use and the corners are joined by straight lines. Old
   cutouts inside it are drawn the same way. Corners can be dragged afterwards.

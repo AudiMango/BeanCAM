@@ -1124,3 +1124,6 @@ section > article:first-child {
   fill: #74cbc426;
   stroke-width: 2px;
 }
+.used-sheet-square {
+  fill: #eab875;
+}
