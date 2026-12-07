@@ -63,42 +63,43 @@ layout has problems. It never silently re-nests over hand edits.
 
 ## Used sheets from a photo
 
-A partly used sheet can stand in for a full one. The user lays printed square blocks
-of a known size on the sheet, photographs it from above, and BeanCAM traces the
-sheet's outline and old cutouts so parts are nested only on what is left.
+A partly used sheet can stand in for a full one. The user photographs it from above
+with a flat rectangle of known size lying on it, then marks everything by hand.
+Parts are nested only inside the area they draw.
 
-- Only the thickness is entered. Width and height come from the photo and are
-  locked while the traced outline is in use.
-- The blocks give the scale and correct camera tilt. Several, spread apart, are
-  fitted together. A single reference that is small in the photo gives the scale
-  only: tilt is not corrected and the screen says so. The block's printed size is typed in after
-  measuring it, because printers rescale pages. The app serves a printable page of
-  blocks; blocks missed by the photo check can be added by clicking their corners.
-  Any flat rectangle of a known length and width can stand in for a block the same
-  way; all references in one photo must be the same size.
-- The sheet is found by spreading out from the blocks until a long, continuous edge
-  line or a differently tinted surface is met. Brightness is not compared, because
-  glare changes it across a sheet. The user can make fainter lines count, paint
-  sheet area in or out, and draw a missed edge with two clicks. The photo is processed in the browser and not stored;
-  only the outline is kept, with the setup.
+- Only the thickness is entered. Width and height come from the drawn area and are
+  locked while it is in use.
+- **Reference.** The user types the length and width of the rectangle (a sheet of
+  paper, a sticky note) and clicks its four corners in the photo; the clicks are
+  moved onto the object's real edges. Several references of the same size, spread
+  apart, also correct camera tilt. A single reference that is small in the photo
+  gives the scale only: tilt is not corrected and the screen says so.
+- **Area (owner decision, December 7, 2026).** Fully manual: the user clicks each
+  corner of the area to use and the corners are joined by straight lines. Old
+  cutouts inside it are drawn the same way. Corners can be dragged afterwards.
+  BeanCAM does not find the sheet, its edges or its cutouts by itself; automatic
+  detection was tried and removed because it was unreliable on real photos.
+- The photo is processed in the browser and not stored; only the drawn area is
+  kept, with the setup.
 - **Work origin (owner decision, December 7, 2026).** X zero and Y zero each lie on
-  a real edge of the sheet. The user picks the straight bottom edge, which becomes
-  the X axis and Y zero, and may pick a left edge for X zero (otherwise the sheet's
-  leftmost point). The origin is where the two meet, even where that corner is cut
-  away or no part is placed near it. Material below or left of the origin is not used.
+  a real edge of the sheet. The user picks the side that is the bottom edge, which
+  becomes the X axis and Y zero, and may pick a left edge for X zero (otherwise the
+  area's leftmost point). The origin is where the two meet, even where that corner
+  is cut away or no part is placed near it. Material below or left of the origin is
+  not used.
 - The stock sent to Fusion is unchanged in kind: the bounding rectangle from that
-  origin, lower-left stock-top origin. The add-in does not know about the outline;
+  origin, lower-left stock-top origin. The add-in does not know about the area;
   cutters may pass over places where there is no material.
 - Parts keep the stock edge margin plus a **photo allowance** (default 3 mm, set
-  when tracing) from the sheet's edges and from every old cutout. The same check
-  runs in automatic nesting, the arrangement editor and on the server before a job
-  is queued.
+  on the same screen) from the area's sides and from every drawn cutout. The same
+  check runs in automatic nesting, the arrangement editor and on the server before
+  a job is queued.
 - A used sheet is one sheet: copies that do not fit stay unplaced, and no second
   sheet is added.
-- Measuring the bottom edge with a ruler and typing its length rescales the trace.
-- Not corrected: lens distortion, blocks that are not flat on the sheet's top face,
-  and the sheet's own thickness seen at an angle. The screw check and the support
-  colours do not know about old cutouts.
+- Measuring the bottom edge with a ruler and typing its length rescales the area.
+- Not corrected: lens distortion, a reference that is not flat on the sheet's top
+  face, curved edges (straight lines only), and anything the user does not draw.
+  The screw check and the support colours do not know about old cutouts.
 
 ## Machining decisions
 

@@ -1115,3 +1115,12 @@ section > article:first-child {
 .used-sheet-row button + button {
   margin-left: 0;
 }
+.used-sheet-handle {
+  cursor: grab;
+  stroke: #fff;
+  stroke-width: 1px;
+}
+.used-sheet-area {
+  fill: #74cbc426;
+  stroke-width: 2px;
+}

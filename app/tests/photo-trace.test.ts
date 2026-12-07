@@ -2,115 +2,130 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  findBlocks,
+  refineQuad,
   calibrate,
   topView,
-  findSheet,
-  traceOutline,
+  applyH,
+  drawnOutline,
   frameSheet,
 } from '../src/lib/photo-trace';
 import { validUsedSheet } from '../src/lib/used-sheet';
 import { renderPhoto, cameraOver, remnant, BLOCK } from './support/synthetic-photo';
 
+/** Where a point on the sheet (mm, y up) appears in the photo. */
+const project = (camera, [x, y]) => {
+  const w = camera[6] * x + camera[7] * y + camera[8];
+  return [
+    (camera[0] * x + camera[1] * y + camera[2]) / w,
+    (camera[3] * x + camera[4] * y + camera[5]) / w,
+  ];
+};
+/** The corners a person would click for one reference: a few pixels off the true ones. */
+function clicked(camera, [bx, by, angle], [w, h] = [BLOCK, BLOCK], miss = 3) {
+  const t = (angle * Math.PI) / 180;
+  return [
+    [0, 0],
+    [w, 0],
+    [w, h],
+    [0, h],
+  ].map(([lx, ly], i) => {
+    const p = project(camera, [
+      bx + lx * Math.cos(t) - ly * Math.sin(t),
+      by + lx * Math.sin(t) + ly * Math.cos(t),
+    ]);
+    return [Math.round(p[0]) + (i % 2 ? miss : -miss), Math.round(p[1]) + (i < 2 ? -miss : miss)];
+  });
+}
+/** Reference corners in click order (sorted round their centre, as the screen does). */
+const sorted = (q) => {
+  const cx = q.reduce((s, p) => s + p[0], 0) / 4,
+    cy = q.reduce((s, p) => s + p[1], 0) / 4;
+  return [...q].sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
+};
+/** Clicks exactly on the sheet's true corners, turned into top-view mm (y up). */
+const drawn = (camera, calibration, ring) =>
+  ring.map((p) => {
+    const m = applyH(calibration.homography, project(camera, p));
+    return [m[0], -m[1]];
+  });
 const area = (r) =>
   Math.abs(
     r.reduce((s, p, i) => s + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1], 0),
   ) / 2;
-/** Area centroid (vertices are unevenly spaced after simplification). */
-const centre = (r) => {
-  let a = 0,
-    x = 0,
-    y = 0;
-  r.forEach((p, i) => {
-    const q = r[(i + 1) % r.length],
-      c = p[0] * q[1] - q[0] * p[1];
-    a += c;
-    x += (p[0] + q[0]) * c;
-    y += (p[1] + q[1]) * c;
-  });
-  return [x / (3 * a), y / (3 * a)];
-};
 
-function trace(camera, width = 1600, height = 1200, noise = 4, scene = remnant) {
-  const photo = renderPhoto(scene, camera, width, height, noise);
-  const blocks = findBlocks(photo);
-  const calibration = calibrate(photo, blocks, BLOCK);
-  const view = topView(photo, calibration);
-  const sheet = findSheet(view, calibration.blocks);
-  const outline = traceOutline(sheet, view);
-  return { photo, blocks, calibration, view, sheet, outline };
-}
-/** The traced sheet in machine coordinates, using its long bottom edge and its left edge. */
-function framed(outline) {
-  const bottom = outline.edges[0];
-  const first = frameSheet(outline, bottom, null);
-  // The left edge is the long edge most nearly square to the bottom one, furthest left.
-  const candidates = outline.edges
-    .filter((e) => e !== bottom)
-    .map((e) => ({ e, f: frameSheet(outline, bottom, e) }));
-  const left = candidates
-    .filter((c) => Math.abs(c.f.corner - 90) < 3)
-    .sort((a, b) => b.f.w - a.f.w)[0];
-  return left ? left.f : first;
+function measure(camera, scene = remnant, size = [BLOCK, BLOCK], width = 1600, height = 1200) {
+  const photo = renderPhoto(scene, camera, width, height, 4);
+  const references = scene.blocks.map((b) =>
+    refineQuad(photo, sorted(clicked(camera, b, size)), true),
+  );
+  const calibration = calibrate(photo, references, size[0], size[1]);
+  const outline = drawnOutline(
+    drawn(camera, calibration, scene.outline),
+    scene.holes.slice(0, 1).map((h) => drawn(camera, calibration, h)),
+  );
+  // Bottom: the 500 mm side. Left: the 380 mm side.
+  const bottom = outline.edges.find((e) => Math.abs(e.length - 500) < 15),
+    left = outline.edges.find((e) => Math.abs(e.length - 380) < 15);
+  return {
+    photo,
+    calibration,
+    outline,
+    framed: bottom && frameSheet(outline, bottom, left || null),
+  };
 }
 
-test('photo trace: a tilted, rotated photo gives the sheet and its old cutouts within 1.5 mm', () => {
+test('photo trace: several references correct a tilted photo; a drawn area measures within 1.5 mm', () => {
   const camera = cameraOver(250, 190, 2.15, 1600, 1200, 17, 0.00012, -0.00018);
-  const { blocks, calibration, sheet, outline } = trace(camera);
-  assert.equal(blocks.length, 3);
-  assert(calibration.fitError < 0.3, `blocks disagree by ${calibration.fitError} mm`);
-  assert.equal(outline.holes.length, 2);
-  // The 500 mm bottom edge is the longest straight edge. Corners are traced up to 7 mm round, so
-  // the straight part is a little shorter than the side.
-  assert(Math.abs(outline.edges[0].length - 500) < 20, `bottom edge ${outline.edges[0].length}`);
-  const f = framed(outline);
-  assert(Math.abs(f.corner - 90) < 0.4, `corner ${f.corner}`);
-  assert(Math.abs(f.w - 500) < 1.5, `width ${f.w}`);
-  assert(Math.abs(f.h - 380) < 1.5, `height ${f.h}`);
-  assert(Math.abs(area(f.outline) - area(remnant.outline)) / area(remnant.outline) < 0.01);
-  // Old cutouts land where they are, at their size.
-  const square = f.holes.find((r) => Math.abs(area(r) - 80 * 70) < 300),
-    round = f.holes.find((r) => Math.abs(area(r) - Math.PI * 900) < 200);
-  assert(square && round, JSON.stringify(f.holes.map(area)));
-  assert(Math.hypot(centre(round)[0] - 380, centre(round)[1] - 90) < 1.5, String(centre(round)));
-  const xs = square.map((p) => p[0]),
-    ys = square.map((p) => p[1]);
-  for (const [got, want] of [
-    [Math.min(...xs), 60],
-    [Math.max(...xs), 140],
-    [Math.min(...ys), 60],
-    [Math.max(...ys), 130],
-  ])
-    assert(Math.abs(got - want) < 1.5, `square cutout edge ${got} vs ${want}`);
-  // The result is storable as a used sheet.
-  validUsedSheet({ outline: f.outline, holes: f.holes, allowance: 3 });
-  // The inner corner of the L is where it should be.
+  const { calibration, framed: f } = measure(camera);
+  assert.equal(calibration.flat, false);
+  assert(calibration.fitError < 0.3, `references disagree by ${calibration.fitError} mm`);
+  assert(Math.abs(f.w - 500) < 1.5 && Math.abs(f.h - 380) < 1.5, `${f.w} × ${f.h}`);
+  assert(Math.abs(f.corner - 90) < 0.3, `corner ${f.corner}`);
+  assert(Math.abs(area(f.outline) - area(remnant.outline)) / area(remnant.outline) < 0.005);
+  // The inner corner of the L and the drawn cutout are where they should be.
   assert(
-    f.outline.some((p) => Math.hypot(p[0] - 260, p[1] - 180) < 2),
+    f.outline.some((p) => Math.hypot(p[0] - 260, p[1] - 180) < 1.5),
     JSON.stringify(f.outline),
   );
+  for (const [x, y] of remnant.holes[0])
+    assert(f.holes[0].some((p) => Math.hypot(p[0] - x, p[1] - y) < 1.5));
+  validUsedSheet({ outline: f.outline, holes: f.holes, allowance: 3 });
 });
 
-test('photo trace: one block alone still sets the scale', () => {
+test('photo trace: one small reference sets the scale only and says tilt was not corrected', () => {
   const scene = { ...remnant, blocks: [remnant.blocks[0]] };
-  const camera = cameraOver(250, 190, 2.3, 1600, 1200, -8, 0, 0);
-  const { blocks, outline } = trace(camera, 1600, 1200, 3, scene);
-  assert.equal(blocks.length, 1);
-  const f = framed(outline);
+  const { calibration, framed: f } = measure(
+    cameraOver(250, 190, 2.3, 1600, 1200, -8, 0, 0),
+    scene,
+  );
+  assert.equal(calibration.flat, true);
   assert(Math.abs(f.w - 500) < 3 && Math.abs(f.h - 380) < 3, `${f.w} × ${f.h}`);
 });
 
+test('photo trace: clicked reference corners are moved onto the real edges', () => {
+  const camera = cameraOver(250, 190, 2.3, 1600, 1200, 0, 0, 0);
+  const photo = renderPhoto({ ...remnant, blocks: [remnant.blocks[0]] }, camera, 1600, 1200, 4);
+  const truth = sorted(clicked(camera, remnant.blocks[0], [BLOCK, BLOCK], 0));
+  const refined = refineQuad(
+    photo,
+    sorted(clicked(camera, remnant.blocks[0], [BLOCK, BLOCK], 5)),
+    true,
+  );
+  refined.forEach((p, i) =>
+    assert(Math.hypot(p[0] - truth[i][0], p[1] - truth[i][1]) < 1.2, `${p} vs ${truth[i]}`),
+  );
+});
+
 test('photo trace: the photo is never mirrored', () => {
-  // The L's missing corner is at the upper right in machine coordinates, whatever the camera angle.
+  // The L's missing corner stays at the upper right in machine coordinates, whatever the camera angle.
   for (const rotation of [0, 90, 200]) {
-    const { outline } = trace(
+    const { framed: f } = measure(
       cameraOver(250, 190, 1.4, 1000, 1000, rotation, 0.0001, 0.0001),
+      remnant,
+      [BLOCK, BLOCK],
       1000,
       1000,
-      2,
     );
-    const f = framed(outline);
-    // Rotations other than the bottom edge's are excluded by the frame; a mirror would move the notch.
     const inside = (x, y) => {
       let c = false;
       const r = f.outline;
@@ -126,34 +141,6 @@ test('photo trace: the photo is never mirrored', () => {
   }
 });
 
-test('photo trace: painted corrections override the colour guess', () => {
-  const camera = cameraOver(250, 190, 1.4, 1000, 800, 0, 0, 0);
-  const photo = renderPhoto(remnant, camera, 1000, 800, 2);
-  const calibration = calibrate(photo, findBlocks(photo), BLOCK);
-  const view = topView(photo, calibration);
-  const before = traceOutline(findSheet(view, calibration.blocks), view);
-  // Paint the whole round cutout as sheet.
-  const paint = new Uint8Array(view.width * view.height);
-  const hole = before.holes.find((r) => Math.abs(area(r) - Math.PI * 900) < 250);
-  const [hx, hy] = centre(hole);
-  for (let j = 0; j < view.height; j++)
-    for (let i = 0; i < view.width; i++) {
-      const x = view.x0 + (i + 0.5) / view.pxPerMm,
-        y = -(view.y0 + (j + 0.5) / view.pxPerMm);
-      if (Math.hypot(x - hx, y - hy) < 36) paint[j * view.width + i] = 1;
-    }
-  const after = traceOutline(findSheet(view, calibration.blocks, { paint }), view);
-  assert.equal(before.holes.length, 2);
-  assert.equal(after.holes.length, 1);
-});
-
-test('photo trace: a photo without blocks is refused with a reason', () => {
-  const scene = { ...remnant, blocks: [] };
-  const photo = renderPhoto(scene, cameraOver(250, 190, 1.2, 800, 600), 800, 600, 2);
-  assert.equal(findBlocks(photo).length, 0);
-  assert.throws(() => calibrate(photo, [], BLOCK), /No reference block/);
-});
-
 test('photo trace: a rectangular reference of known size works, whichever way it lies', () => {
   // Two card-sized rectangles (85.6 × 54 mm), one turned a quarter turn from the other.
   const scene = {
@@ -164,19 +151,72 @@ test('photo trace: a rectangular reference of known size works, whichever way it
       [120, 220, 95],
     ],
   };
-  const photo = renderPhoto(
-    scene,
+  const { calibration, framed: f } = measure(
     cameraOver(250, 190, 2.15, 1600, 1200, 17, 0.00012, -0.00018),
-    1600,
-    1200,
-    4,
+    scene,
+    [85.6, 54],
   );
-  const blocks = findBlocks(photo);
-  assert.equal(blocks.length, 2);
-  const calibration = calibrate(photo, blocks, 54, 85.6);
   assert(calibration.fitError < 0.3, `fit ${calibration.fitError}`);
-  const view = topView(photo, calibration);
-  const outline = traceOutline(findSheet(view, calibration.blocks), view);
-  const f = framed(outline);
   assert(Math.abs(f.w - 500) < 1.5 && Math.abs(f.h - 380) < 1.5, `${f.w} × ${f.h}`);
+});
+
+test('photo trace: the top view is the photo seen from straight above at a known scale', () => {
+  const camera = cameraOver(250, 190, 2.15, 1600, 1200, 17, 0.00012, -0.00018);
+  const { photo, calibration } = measure(camera);
+  const view = topView(photo, calibration);
+  // A sheet corner lands on sheet-coloured pixels just inside it and bench-coloured just outside.
+  const at = (p) => {
+    const m = applyH(calibration.homography, project(camera, p)),
+      i = Math.floor((m[0] - view.x0) * view.pxPerMm),
+      j = Math.floor((m[1] - view.y0) * view.pxPerMm);
+    return view.data[(j * view.width + i) * 4];
+  };
+  assert(Math.abs(at([200, 150]) - remnant.sheet[0]) < 12);
+  assert(Math.abs(at([400, 300]) - remnant.bench[0]) < 12);
+  assert(Math.abs(at([100, 100]) - remnant.bench[0]) < 12); // inside the square cutout
+});
+
+test('photo trace: without a reference, or with too few corners, there is a plain reason', () => {
+  assert.throws(() => calibrate({ width: 800, height: 600 }, [], BLOCK), /No reference/);
+  assert.throws(
+    () =>
+      drawnOutline([
+        [0, 0],
+        [1, 1],
+      ]),
+    /three corners/,
+  );
+});
+
+test('photo trace: an area drawn by hand becomes the sheet, with its sides as pickable edges', () => {
+  // The area in top-view mm (y up), turned 20 degrees; one drawn cutout.
+  const turn = (p) => [
+    p[0] * Math.cos(0.35) - p[1] * Math.sin(0.35) + 40,
+    p[0] * Math.sin(0.35) + p[1] * Math.cos(0.35) - 900,
+  ];
+  const shape = [
+    [0, 0],
+    [0, 300],
+    [200, 300],
+    [200, 420],
+    [320, 420],
+    [320, 0],
+  ].map(turn);
+  const cutout = [
+    [50, 50],
+    [50, 90],
+    [120, 90],
+    [120, 50],
+  ].map(turn);
+  const o = drawnOutline(shape, [cutout]);
+  assert.equal(o.edges.length, 6);
+  assert(Math.abs(o.edges[0].length - 420) < 1e-9);
+  const bottom = o.edges.find((e) => Math.abs(e.length - 320) < 1e-9),
+    left = o.edges.find((e) => Math.abs(e.length - 300) < 1e-9);
+  const f = frameSheet(o, bottom, left);
+  assert(Math.abs(f.w - 320) < 0.02 && Math.abs(f.h - 420) < 0.02, `${f.w} × ${f.h}`);
+  assert(Math.abs(f.corner - 90) < 1e-6);
+  assert(f.outline.some((p) => Math.hypot(p[0], p[1]) < 0.02));
+  assert(f.holes[0].some((p) => Math.hypot(p[0] - 50, p[1] - 50) < 0.02));
+  validUsedSheet({ outline: f.outline, holes: f.holes, allowance: 3 });
 });

@@ -3,42 +3,31 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import type { PointerEvent } from 'react';
 import type { UsedSheet } from '../lib/model';
 import {
-  findBlocks,
   refineQuad,
   calibrate,
   topView,
-  findSheet,
-  traceOutline,
+  drawnOutline,
   frameSheet,
   type Photo,
   type Pt,
   type Quad,
   type Calibration,
   type TopView,
-  type SheetMask,
-  type SheetOutline,
   type StraightEdge,
 } from '../lib/photo-trace';
 import { DEFAULT_PHOTO_ALLOWANCE, validUsedSheet } from '../lib/used-sheet';
 import { length, unitScale, inputDigits, type Unit } from '../lib/units';
 import NumberField from './NumberField';
 
-type Tool = 'bottom' | 'left' | 'add' | 'remove' | 'line';
-type Traced = { sheet: SheetMask; outline: SheetOutline };
-const BLOCK_KEY = 'beancam-reference-block-mm';
-const middle = (e: StraightEdge): Pt => [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2];
-/** The same physical edge after the outline was traced again, if it is still there. */
-const sameEdge = (previous: StraightEdge | null, edges: StraightEdge[]) =>
-  (previous &&
-    edges.find(
-      (e) =>
-        Math.hypot(middle(e)[0] - middle(previous)[0], middle(e)[1] - middle(previous)[1]) < 12 &&
-        Math.abs(e.length - previous.length) < 0.2 * previous.length,
-    )) ||
-  null;
+type Tool = 'area' | 'cutout' | 'bottom' | 'left';
+/** The area to use and the old cutouts inside it, as clicked (mm, y up, top-view frame). */
+type Drawn = { outline: Pt[] | null; holes: Pt[][] };
+const REFERENCE_KEY = 'beancam-reference-block-mm';
+const same = (a: Pt, b: Pt) => a[0] === b[0] && a[1] === b[1];
 
-/** Photo of a partly used sheet → its outline and old cutouts, placed at a work origin the user
- * picks. Printed blocks of a known size on the sheet give the scale; nothing is uploaded. */
+/** Photo of a partly used sheet → the area to use, placed at a work origin the user picks.
+ * Everything is marked by hand: the corners of a flat rectangle of known size give the scale,
+ * then the corners of the area are clicked and joined by straight lines. Nothing is uploaded. */
 export default function UsedSheetDialog({
   unit,
   allowance: initialAllowance,
@@ -53,36 +42,32 @@ export default function UsedSheetDialog({
   const ref = useRef<HTMLDialogElement>(null),
     photoCanvas = useRef<HTMLCanvasElement>(null),
     viewCanvas = useRef<HTMLCanvasElement>(null);
-  const [blockSize, BlockSize] = useState(50),
-    [blockOther, BlockOther] = useState(50),
+  const [referenceLength, ReferenceLength] = useState(50),
+    [referenceWidth, ReferenceWidth] = useState(50),
     [photo, setPhoto] = useState<Photo | null>(null),
-    [blocks, Blocks] = useState<Quad[]>([]),
-    [adding, Adding] = useState<Pt[] | null>(null),
+    [references, References] = useState<Quad[]>([]),
+    [corners, Corners] = useState<Pt[]>([]),
     [stage, Stage] = useState<'photo' | 'sheet'>('photo'),
     [calibration, setCalibration] = useState<Calibration | null>(null),
     [view, setView] = useState<TopView | null>(null),
-    [balance, Balance] = useState(0),
-    [painted, Painted] = useState(0),
-    [tool, Tool] = useState<Tool>('bottom'),
-    [brush, Brush] = useState(10),
-    [traced, setTraced] = useState<Traced | null>(null),
-    [bottom, Bottom] = useState<StraightEdge | null>(null),
-    [left, Left] = useState<StraightEdge | null>(null),
+    [tool, Tool] = useState<Tool>('area'),
+    [drawn, Drawn] = useState<Drawn>({ outline: null, holes: [] }),
+    [draft, Draft] = useState<Pt[]>([]),
+    [bottom, Bottom] = useState<[Pt, Pt] | null>(null),
+    [left, Left] = useState<[Pt, Pt] | null>(null),
     [measured, Measured] = useState<number | null>(null),
     [allowance, Allowance] = useState(initialAllowance ?? DEFAULT_PHOTO_ALLOWANCE),
     [busy, Busy] = useState(false),
     [error, setError] = useState('');
-  const paint = useRef<Uint8Array | null>(null),
-    stroke = useRef<number | null>(null);
-  const [lineStart, LineStart] = useState<Pt | null>(null);
+  const dragging = useRef<{ ring: number; index: number; pointer: number } | null>(null);
   useEffect(() => {
     const previous = document.activeElement as HTMLElement | null,
       dialog = ref.current;
     dialog?.showModal();
-    const saved = (localStorage.getItem(BLOCK_KEY) || '').split('x').map(Number);
+    const saved = (localStorage.getItem(REFERENCE_KEY) || '').split('x').map(Number);
     if (saved[0] > 0 && saved[0] <= 1000) {
-      BlockSize(saved[0]);
-      BlockOther(saved[1] > 0 && saved[1] <= 1000 ? saved[1] : saved[0]);
+      ReferenceLength(saved[0]);
+      ReferenceWidth(saved[1] > 0 && saved[1] <= 1000 ? saved[1] : saved[0]);
     }
     return () => {
       dialog?.close();
@@ -103,10 +88,9 @@ export default function UsedSheetDialog({
       const context = canvas.getContext('2d', { willReadFrequently: true })!;
       context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       const data = context.getImageData(0, 0, canvas.width, canvas.height);
-      const next = { width: data.width, height: data.height, data: data.data };
-      setPhoto(next);
-      Blocks(findBlocks(next));
-      Adding(null);
+      setPhoto({ width: data.width, height: data.height, data: data.data });
+      References([]);
+      Corners([]);
     } catch {
       setError('This photo could not be opened. Choose a JPEG or PNG.');
     } finally {
@@ -126,6 +110,15 @@ export default function UsedSheetDialog({
         0,
       );
   }, [photo, stage]);
+  useEffect(() => {
+    const canvas = viewCanvas.current;
+    if (!canvas || !view || stage !== 'sheet') return;
+    canvas.width = view.width;
+    canvas.height = view.height;
+    canvas
+      .getContext('2d')!
+      .putImageData(new ImageData(new Uint8ClampedArray(view.data), view.width, view.height), 0, 0);
+  }, [view, stage]);
 
   function svgPoint(e: {
     currentTarget: SVGSVGElement;
@@ -137,150 +130,116 @@ export default function UsedSheetDialog({
     const p = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse());
     return [p.x, p.y];
   }
-  function addCorner(e: PointerEvent<SVGSVGElement>) {
-    if (!adding || !photo) return;
+  /** Four clicks mark one reference; its sides are then moved onto the object's real edges. */
+  function referenceCorner(e: PointerEvent<SVGSVGElement>) {
+    if (!photo) return;
     const p = svgPoint(e);
     if (!p) return;
-    const corners = [...adding, p];
-    if (corners.length < 4) return Adding(corners);
-    const cx = corners.reduce((s, c) => s + c[0], 0) / 4,
-      cy = corners.reduce((s, c) => s + c[1], 0) / 4;
-    corners.sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
-    Blocks([...blocks, refineQuad(photo, corners as Quad, true)]);
-    Adding(null);
+    const next = [...corners, p];
+    if (next.length < 4) return Corners(next);
+    const cx = next.reduce((s, c) => s + c[0], 0) / 4,
+      cy = next.reduce((s, c) => s + c[1], 0) / 4;
+    next.sort((a, b) => Math.atan2(a[1] - cy, a[0] - cx) - Math.atan2(b[1] - cy, b[0] - cx));
+    References([...references, refineQuad(photo, next as Quad, true)]);
+    Corners([]);
   }
-  function findTheSheet() {
+  function flatten() {
     if (!photo) return;
     setError('');
     try {
-      const c = calibrate(photo, blocks, blockSize, blockOther),
-        v = topView(photo, c);
-      localStorage.setItem(BLOCK_KEY, blockSize + 'x' + blockOther);
-      paint.current = new Uint8Array(v.width * v.height);
+      const c = calibrate(photo, references, referenceLength, referenceWidth);
+      setView(topView(photo, c));
       setCalibration(c);
-      setView(v);
-      setTraced(null);
+      localStorage.setItem(REFERENCE_KEY, referenceLength + 'x' + referenceWidth);
+      Drawn({ outline: null, holes: [] });
+      Draft([]);
       Bottom(null);
       Left(null);
       Measured(null);
-      Balance(0);
+      Tool('area');
       Stage('sheet');
     } catch (e) {
       setError((e as Error).message);
     }
   }
-  // Trace again whenever the detection balance or the painted corrections change.
-  useEffect(() => {
-    if (!view || !calibration || stage !== 'sheet') return;
-    const timer = setTimeout(() => {
-      try {
-        const sheet = findSheet(view, calibration.blocks, { balance, paint: paint.current }),
-          outline = traceOutline(sheet, view);
-        setTraced({ sheet, outline });
-        Bottom((b) => sameEdge(b, outline.edges) || outline.edges[0] || null);
-        Left((l) => sameEdge(l, outline.edges));
-        setError(
-          !outline.edges.length
-            ? 'No straight edge was found on the sheet. Add or remove sheet area to correct the outline.'
-            : '',
-        );
-      } catch (e) {
-        setTraced(null);
-        setError((e as Error).message);
-      }
-    }, 120);
-    return () => clearTimeout(timer);
-  }, [view, calibration, balance, painted, stage]);
-  // Top view with everything that is not sheet dimmed.
-  useEffect(() => {
-    const canvas = viewCanvas.current;
-    if (!canvas || !view || stage !== 'sheet') return;
-    canvas.width = view.width;
-    canvas.height = view.height;
-    const pixels = new Uint8ClampedArray(view.data),
-      mask = traced?.sheet.mask;
-    if (mask)
-      for (let p = 0; p < mask.length; p++)
-        if (!mask[p]) {
-          pixels[p * 4] *= 0.3;
-          pixels[p * 4 + 1] *= 0.3;
-          pixels[p * 4 + 2] = pixels[p * 4 + 2] * 0.3 + 40;
-          pixels[p * 4 + 3] = 255;
-        }
-    canvas.getContext('2d')!.putImageData(new ImageData(pixels, view.width, view.height), 0, 0);
-  }, [view, traced, stage]);
 
+  /** mm (y up) ↔ top-view pixels. */
   const px = (p: Pt | number[]): Pt =>
     view ? [(p[0] - view.x0) * view.pxPerMm, (-p[1] - view.y0) * view.pxPerMm] : [0, 0];
-  const scale = bottom && measured ? measured / bottom.length : 1;
-  const framed = useMemo(() => {
-    if (!traced || !bottom) return null;
+  const mm = (p: Pt): Pt =>
+    view ? [view.x0 + p[0] / view.pxPerMm, -(view.y0 + p[1] / view.pxPerMm)] : p;
+  const shape = useMemo(() => {
     try {
-      return frameSheet(traced.outline, bottom, left, scale);
+      return drawn.outline ? drawnOutline(drawn.outline, drawn.holes) : null;
     } catch {
       return null;
     }
-  }, [traced, bottom, left, scale]);
+  }, [drawn]);
+  /** The chosen edges follow their corners when those are dragged; the longest side is the
+   * bottom edge until another is picked. */
+  const edgeOf = (ends: [Pt, Pt] | null) =>
+    (ends && shape?.edges.find((e) => same(e.a, ends[0]) && same(e.b, ends[1]))) || null;
+  const bottomEdge = edgeOf(bottom) || shape?.edges[0] || null,
+    leftEdge = edgeOf(left);
+  const scale = bottomEdge && measured ? measured / bottomEdge.length : 1;
+  const framed = useMemo(() => {
+    if (!shape || !bottomEdge) return null;
+    try {
+      return frameSheet(shape, bottomEdge, leftEdge === bottomEdge ? null : leftEdge, scale);
+    } catch {
+      return null;
+    }
+  }, [shape, bottomEdge, leftEdge, scale]);
   const usable = framed && framed.w > 0 && framed.h > 0 && framed.w <= 10000 && framed.h <= 10000;
 
-  function brushAt(e: PointerEvent<SVGSVGElement>) {
-    if (!view || !paint.current || (tool !== 'add' && tool !== 'remove')) return;
+  /** Each click adds a corner; clicking the first corner again closes the shape. */
+  function areaCorner(e: PointerEvent<SVGSVGElement>) {
+    if (!view || (tool !== 'area' && tool !== 'cutout')) return;
     const p = svgPoint(e);
     if (!p) return;
-    const r = Math.max(1, (brush / 2) * view.pxPerMm),
-      value = tool === 'add' ? 1 : 2,
-      context = viewCanvas.current?.getContext('2d');
-    for (
-      let j = Math.max(0, Math.floor(p[1] - r));
-      j <= Math.min(view.height - 1, Math.ceil(p[1] + r));
-      j++
-    )
-      for (
-        let i = Math.max(0, Math.floor(p[0] - r));
-        i <= Math.min(view.width - 1, Math.ceil(p[0] + r));
-        i++
-      )
-        if (Math.hypot(i + 0.5 - p[0], j + 0.5 - p[1]) <= r)
-          paint.current[j * view.width + i] = value;
-    if (context) {
-      context.fillStyle = tool === 'add' ? '#74cbc480' : '#00002880';
-      context.beginPath();
-      context.arc(p[0], p[1], r, 0, 2 * Math.PI);
-      context.fill();
+    if (draft.length >= 3) {
+      const first = px(draft[0]);
+      if (Math.hypot(first[0] - p[0], first[1] - p[1]) < view.width / 50) {
+        if (tool === 'area') {
+          Drawn({ outline: draft, holes: [] });
+          Bottom(null);
+          Left(null);
+          Measured(null);
+          Tool('bottom');
+        } else Drawn({ ...drawn, holes: [...drawn.holes, draft] });
+        Draft([]);
+        return;
+      }
     }
+    Draft([...draft, mm(p)]);
   }
-  /** Two clicks draw a straight sheet edge the photo check missed: a thin "not sheet" line. */
-  function lineAt(e: PointerEvent<SVGSVGElement>) {
-    if (!view || !paint.current) return;
+  function dragCorner(e: PointerEvent<SVGSVGElement>) {
+    const d = dragging.current;
+    if (!d || d.pointer !== e.pointerId || !drawn.outline) return;
     const p = svgPoint(e);
     if (!p) return;
-    if (!lineStart) return LineStart(p);
-    const steps = Math.ceil(Math.hypot(p[0] - lineStart[0], p[1] - lineStart[1]) * 2) + 1,
-      r = Math.max(1.5, view.pxPerMm);
-    for (let k = 0; k <= steps; k++) {
-      const x = lineStart[0] + ((p[0] - lineStart[0]) * k) / steps,
-        y = lineStart[1] + ((p[1] - lineStart[1]) * k) / steps;
-      for (
-        let j = Math.max(0, Math.floor(y - r));
-        j <= Math.min(view.height - 1, Math.ceil(y + r));
-        j++
-      )
-        for (
-          let i = Math.max(0, Math.floor(x - r));
-          i <= Math.min(view.width - 1, Math.ceil(x + r));
-          i++
-        )
-          if (Math.hypot(i + 0.5 - x, j + 0.5 - y) <= r) paint.current[j * view.width + i] = 2;
+    const to = mm(p),
+      from = (d.ring < 0 ? drawn.outline : drawn.holes[d.ring])[d.index],
+      move = (ring: Pt[]) => ring.map((c, i) => (i === d.index ? to : c)),
+      follow = (ends: [Pt, Pt] | null) =>
+        ends && (ends.map((c) => (same(c, from) ? to : c)) as [Pt, Pt]);
+    Drawn(
+      d.ring < 0
+        ? { ...drawn, outline: move(drawn.outline) }
+        : { ...drawn, holes: drawn.holes.map((h, i) => (i === d.ring ? move(h) : h)) },
+    );
+    if (d.ring < 0) {
+      Bottom(follow);
+      Left(follow);
     }
-    LineStart(null);
-    Painted((n) => n + 1);
   }
   function pickEdge(edge: StraightEdge) {
     if (tool === 'bottom') {
-      Bottom(edge);
+      Bottom([edge.a, edge.b]);
       Measured(null);
-      if (left === edge) Left(null);
-    } else if (tool === 'left' && edge !== bottom) Left(left === edge ? null : edge);
+      if (leftEdge === edge) Left(null);
+    } else if (tool === 'left' && edge !== bottomEdge)
+      Left(leftEdge === edge ? null : [edge.a, edge.b]);
   }
   function use() {
     if (!framed || !usable) return;
@@ -288,9 +247,7 @@ export default function UsedSheetDialog({
     try {
       validUsedSheet(usedSheet);
     } catch {
-      return setError(
-        'The outline is too detailed to keep. Retake the photo on a plain background.',
-      );
+      return setError('This area could not be kept. Draw it again with fewer corners.');
     }
     apply({ w: framed.w, h: framed.h, usedSheet });
   }
@@ -302,8 +259,9 @@ export default function UsedSheetDialog({
   const ring = (r: number[][]) => 'M' + r.map((p) => px(p).join(',')).join('L') + 'Z';
   const fit = (w: number, h: number) => ({
     aspectRatio: `${w}/${h}`,
-    maxWidth: `calc(58vh * ${w / h})`,
+    maxWidth: `calc(64vh * ${w / h})`,
   });
+  const drawing = tool === 'area' || tool === 'cutout';
   const axis = framed && view ? Math.max(40, 60 / view.pxPerMm) : 0;
   return (
     <dialog
@@ -319,18 +277,15 @@ export default function UsedSheetDialog({
       {stage === 'photo' ? (
         <>
           <div className="used-sheet-controls">
-            <a className="button" href="/reference-blocks.html" target="_blank" rel="noreferrer">
-              Print blocks
-            </a>
             {(
               [
-                ['Block length', blockSize, BlockSize],
-                ['Block width', blockOther, BlockOther],
+                ['Reference length', referenceLength, ReferenceLength],
+                ['Reference width', referenceWidth, ReferenceWidth],
               ] as const
             ).map(([label, value, set]) => (
               <label
                 key={label}
-                title="Measure a printed block with a ruler; printers often shrink the page slightly. Any flat rectangle of a known size works: add it by clicking its corners"
+                title="A flat rectangle of known size lying on the sheet, such as a sheet of paper. Measure it with a ruler"
               >
                 {label} ({unit})
                 <NumberField
@@ -346,7 +301,7 @@ export default function UsedSheetDialog({
             ))}
             <label
               className="button"
-              title="Lay the blocks flat on the sheet, spread apart and away from its edges. Photograph the whole sheet from above with some bench showing all round"
+              title="Photograph the whole sheet from straight above with the reference lying flat on it"
             >
               {photo ? 'Choose another photo' : 'Choose photo'}
               <input
@@ -360,15 +315,7 @@ export default function UsedSheetDialog({
                 }}
               />
             </label>
-            {photo && (
-              <button
-                aria-pressed={!!adding}
-                title="Click the four corners of a block the photo check missed"
-                onClick={() => Adding(adding ? null : [])}
-              >
-                {adding ? `Corner ${adding.length + 1} of 4` : 'Add block'}
-              </button>
-            )}
+            {corners.length > 0 && <button onClick={() => Corners([])}>Clear corners</button>}
           </div>
           {photo && (
             <>
@@ -376,11 +323,11 @@ export default function UsedSheetDialog({
                 <canvas ref={photoCanvas} />
                 <svg
                   viewBox={`0 0 ${photo.width} ${photo.height}`}
-                  className={adding ? 'picking' : undefined}
-                  onPointerDown={addCorner}
-                  aria-label="Photo with the reference blocks outlined"
+                  className="picking"
+                  onPointerDown={referenceCorner}
+                  aria-label="Photo. Click the four corners of the reference"
                 >
-                  {blocks.map((q, i) => (
+                  {references.map((q, i) => (
                     <polygon
                       key={i}
                       className="used-sheet-block"
@@ -388,21 +335,20 @@ export default function UsedSheetDialog({
                       vectorEffect="non-scaling-stroke"
                       role="button"
                       tabIndex={0}
-                      aria-label={`Remove block ${i + 1}`}
+                      aria-label={`Remove reference ${i + 1}`}
                       onPointerDown={(e) => {
-                        if (adding) return;
                         e.stopPropagation();
-                        Blocks(blocks.filter((_, j) => j !== i));
+                        References(references.filter((_, j) => j !== i));
                       }}
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || e.key === ' ')
-                          Blocks(blocks.filter((_, j) => j !== i));
+                          References(references.filter((_, j) => j !== i));
                       }}
                     >
-                      <title>Remove this block</title>
+                      <title>Remove this reference</title>
                     </polygon>
                   ))}
-                  {adding?.map((p, i) => (
+                  {corners.map((p, i) => (
                     <circle
                       key={i}
                       cx={p[0]}
@@ -414,9 +360,11 @@ export default function UsedSheetDialog({
                 </svg>
               </div>
               <p role="status" className="notice">
-                {blocks.length
-                  ? `${blocks.length} ${blocks.length === 1 ? 'block' : 'blocks'} found`
-                  : 'No block found. Add each block by clicking its corners.'}
+                {corners.length
+                  ? `Corner ${corners.length} of 4`
+                  : references.length
+                    ? `${references.length} ${references.length === 1 ? 'reference' : 'references'} marked`
+                    : 'Click the four corners of the reference'}
               </p>
             </>
           )}
@@ -425,82 +373,69 @@ export default function UsedSheetDialog({
         view && (
           <>
             <div className="used-sheet-controls">
-              <label title="Slide towards Sheet when parts of the sheet are missing, towards Bench when floor or bench is taken for sheet">
-                Bench ↔ Sheet
-                <input
-                  type="range"
-                  min="-1"
-                  max="1"
-                  step="0.05"
-                  value={balance}
-                  onChange={(e) => Balance(+e.target.value)}
-                />
-              </label>
               <label>
                 Click to
                 <select
                   value={tool}
                   onChange={(e) => {
                     Tool(e.target.value as Tool);
-                    LineStart(null);
+                    Draft([]);
                   }}
                 >
                   <option
-                    value="bottom"
-                    title="The straight edge that lies along the machine's X axis. Y zero is on it"
+                    value="area"
+                    title="Click each corner of the area to use, then the first corner again. Corners can be dragged afterwards"
                   >
-                    Set bottom edge
+                    Draw the area to use
                   </option>
-                  <option
-                    value="left"
-                    title="The edge you zero X on. Without one, X zero is the sheet's leftmost point"
-                  >
-                    Set left edge
-                  </option>
-                  <option value="add" title="Paint over sheet that was left out">
-                    Add sheet area
-                  </option>
-                  <option value="remove" title="Paint over floor or bench that was taken for sheet">
-                    Remove sheet area
-                  </option>
-                  <option
-                    value="line"
-                    title="Click the two ends of a sheet edge the photo check missed"
-                  >
-                    Draw a missed edge
-                  </option>
+                  {drawn.outline && (
+                    <>
+                      <option
+                        value="cutout"
+                        title="Click each corner of an old cutout inside the area, then the first corner again"
+                      >
+                        Draw a cutout
+                      </option>
+                      <option
+                        value="bottom"
+                        title="The side that lies along the machine's X axis. Y zero is on it"
+                      >
+                        Set bottom edge
+                      </option>
+                      <option
+                        value="left"
+                        title="The side you zero X on. Without one, X zero is the area's leftmost point"
+                      >
+                        Set left edge
+                      </option>
+                    </>
+                  )}
                 </select>
               </label>
-              {(tool === 'add' || tool === 'remove') && (
-                <label>
-                  Brush ({unit})
-                  <NumberField
-                    value={brush}
-                    scale={unitScale(unit)}
-                    digits={inputDigits(unit)}
-                    valid={(n) => n >= 1 && n <= 200}
-                    onValue={(n) => {
-                      if (n !== null) Brush(n);
-                    }}
-                  />
-                </label>
+              {drawing && draft.length > 0 && (
+                <button onClick={() => Draft(draft.slice(0, -1))}>Undo corner</button>
               )}
-              {bottom && (
-                <label title="Measure this edge with a ruler and type its length to correct the scale">
+              {drawn.holes.length > 0 && !draft.length && (
+                <button onClick={() => Drawn({ ...drawn, holes: drawn.holes.slice(0, -1) })}>
+                  Remove last cutout
+                </button>
+              )}
+              {bottomEdge && (
+                <label title="Measure this side with a ruler and type its length to correct the scale">
                   Bottom edge length ({unit})
                   <NumberField
-                    key={bottom.length}
-                    value={measured ?? bottom.length}
+                    key={bottomEdge.length}
+                    value={measured ?? bottomEdge.length}
                     scale={unitScale(unit)}
                     digits={inputDigits(unit)}
-                    valid={(n) => n > bottom.length * 0.8 && n < bottom.length * 1.25}
+                    valid={(n) => n > bottomEdge.length * 0.8 && n < bottomEdge.length * 1.25}
                     onValue={(n) => {
                       if (n !== null) Measured(n);
                     }}
                   />
                 </label>
               )}
-              <label title="Extra distance parts keep from the sheet's edges and old cutouts, on top of the stock edge margin, to cover errors in the photo">
+              <label title="Extra distance parts keep from the area's sides and old cutouts, on top of the stock edge margin, to cover errors in the photo and the clicks">
                 Photo allowance ({unit})
                 <NumberField
                   min="0"
@@ -518,39 +453,23 @@ export default function UsedSheetDialog({
               <canvas ref={viewCanvas} />
               <svg
                 viewBox={`0 0 ${view.width} ${view.height}`}
-                className={
-                  tool === 'add' || tool === 'remove' || tool === 'line' ? 'painting' : undefined
-                }
-                aria-label="Sheet seen from above with its traced outline"
-                onPointerDown={(e) => {
-                  if (tool === 'line') return lineAt(e);
-                  if (tool !== 'add' && tool !== 'remove') return;
-                  stroke.current = e.pointerId;
-                  e.currentTarget.setPointerCapture(e.pointerId);
-                  brushAt(e);
-                }}
-                onPointerMove={(e) => {
-                  if (stroke.current === e.pointerId) brushAt(e);
-                }}
-                onPointerUp={(e) => {
-                  if (stroke.current !== e.pointerId) return;
-                  stroke.current = null;
-                  Painted((n) => n + 1);
-                }}
-                onPointerCancel={() => {
-                  if (stroke.current !== null) Painted((n) => n + 1);
-                  stroke.current = null;
-                }}
+                className={drawing ? 'painting' : undefined}
+                aria-label="Sheet seen from above"
+                onPointerDown={areaCorner}
+                onPointerMove={dragCorner}
+                onPointerUp={() => (dragging.current = null)}
+                onPointerCancel={() => (dragging.current = null)}
               >
-                {traced && (
+                {shape && (
                   <path
-                    className="used-sheet-outline"
-                    d={[traced.outline.outline, ...traced.outline.holes].map(ring).join('')}
+                    className="used-sheet-outline used-sheet-area"
+                    fillRule="evenodd"
+                    d={[shape.outline, ...shape.holes].map(ring).join('')}
                     vectorEffect="non-scaling-stroke"
                   />
                 )}
                 {(tool === 'bottom' || tool === 'left') &&
-                  traced?.outline.edges.map((e, i) => (
+                  shape?.edges.map((e, i) => (
                     <line
                       key={i}
                       {...line(e)}
@@ -558,35 +477,64 @@ export default function UsedSheetDialog({
                       vectorEffect="non-scaling-stroke"
                       role="button"
                       tabIndex={0}
-                      aria-label={`Straight edge, ${length(e.length * scale, unit)} ${unit}`}
+                      aria-label={`Side, ${length(e.length * scale, unit)} ${unit}`}
                       onPointerDown={() => pickEdge(e)}
                       onKeyDown={(k) => {
                         if (k.key === 'Enter' || k.key === ' ') pickEdge(e);
                       }}
                     />
                   ))}
-                {left && (
+                {leftEdge && leftEdge !== bottomEdge && (
                   <line
-                    {...line(left)}
+                    {...line(leftEdge)}
                     className="used-sheet-left"
                     vectorEffect="non-scaling-stroke"
                   />
                 )}
-                {bottom && (
+                {bottomEdge && (
                   <line
-                    {...line(bottom)}
+                    {...line(bottomEdge)}
                     className="used-sheet-bottom"
                     vectorEffect="non-scaling-stroke"
                   />
                 )}
-                {lineStart && (
-                  <circle
-                    cx={lineStart[0]}
-                    cy={lineStart[1]}
-                    r={view.width / 200}
-                    className="used-sheet-corner"
-                  />
+                {draft.length > 0 && (
+                  <>
+                    <polyline
+                      className="used-sheet-outline"
+                      points={draft.map((p) => px(p).join(',')).join(' ')}
+                      vectorEffect="non-scaling-stroke"
+                    />
+                    {draft.map((p, i) => (
+                      <circle
+                        key={i}
+                        cx={px(p)[0]}
+                        cy={px(p)[1]}
+                        r={view.width / (i ? 220 : 110)}
+                        className="used-sheet-corner"
+                      />
+                    ))}
+                  </>
                 )}
+                {!draft.length &&
+                  [drawn.outline || [], ...drawn.holes].map((points, r) =>
+                    points.map((p, i) => (
+                      <circle
+                        key={r + ':' + i}
+                        cx={px(p)[0]}
+                        cy={px(p)[1]}
+                        r={view.width / 130}
+                        className="used-sheet-corner used-sheet-handle"
+                        onPointerDown={(e) => {
+                          e.stopPropagation();
+                          dragging.current = { ring: r - 1, index: i, pointer: e.pointerId };
+                          e.currentTarget.ownerSVGElement?.setPointerCapture(e.pointerId);
+                        }}
+                      >
+                        <title>Drag to move this corner</title>
+                      </circle>
+                    )),
+                  )}
                 {framed &&
                   (() => {
                     const o = px(framed.origin),
@@ -626,18 +574,24 @@ export default function UsedSheetDialog({
                   })()}
               </svg>
             </div>
-            {framed && usable && (
-              <p role="status" className="notice">
-                Sheet {length(framed.w, unit)} × {length(framed.h, unit)} {unit} ·{' '}
-                {traced!.outline.holes.length} old{' '}
-                {traced!.outline.holes.length === 1 ? 'cutout' : 'cutouts'}
-                {framed.corner !== null && ` · corner ${framed.corner.toFixed(1)}°`}
-                {calibration?.flat && ' · tilt not corrected (one small block)'}
-                {calibration && calibration.blocks.length > 1 && (
-                  <> · blocks agree within {length(calibration.fitError, 'mm', 2)} mm</>
-                )}
-              </p>
-            )}
+            <p role="status" className="notice">
+              {framed && usable ? (
+                <>
+                  Area {length(framed.w, unit)} × {length(framed.h, unit)} {unit}
+                  {drawn.holes.length > 0 &&
+                    ` · ${drawn.holes.length} ${drawn.holes.length === 1 ? 'cutout' : 'cutouts'}`}
+                  {framed.corner !== null && ` · corner ${framed.corner.toFixed(1)}°`}
+                </>
+              ) : draft.length >= 3 ? (
+                'Click the first corner again to finish'
+              ) : (
+                'Click each corner of the area to use'
+              )}
+              {calibration?.flat && ' · tilt not corrected (one small reference)'}
+              {calibration && calibration.blocks.length > 1 && (
+                <> · references agree within {length(calibration.fitError, 'mm', 2)} mm</>
+              )}
+            </p>
           </>
         )
       )}
@@ -652,14 +606,14 @@ export default function UsedSheetDialog({
         {stage === 'photo' ? (
           <button
             className="primary"
-            disabled={!photo || !blocks.length || !!adding}
-            onClick={findTheSheet}
+            disabled={!photo || !references.length || corners.length > 0}
+            onClick={flatten}
           >
-            Find sheet
+            Next
           </button>
         ) : (
           <button className="primary" disabled={!usable} onClick={use}>
-            Use this sheet
+            Use this area
           </button>
         )}
       </div>

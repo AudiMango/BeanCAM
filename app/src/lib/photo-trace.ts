@@ -1,9 +1,13 @@
-/** Traces a partly used sheet from one photo. Printed square blocks of a known size, lying on
- * the sheet, give the scale and correct the camera tilt; the sheet is then separated from the
- * background by colour and its outline and old cutouts are traced in mm.
+/** Measures a partly used sheet from one photo. The user clicks the corners of one or more flat
+ * rectangles of a known size lying on the sheet; these give the scale and, when there are
+ * several, correct the camera tilt. The photo is then redrawn as seen from straight above, and
+ * the user clicks the corners of the area to use.
  *
- * Everything here is plain arithmetic on pixel arrays so it runs in the browser and in tests.
- * It does not correct lens distortion, and it measures the plane the blocks lie on. */
+ * Nothing here finds the sheet by itself: automatic detection was tried and removed (December
+ * 2026) because it was unreliable on real photos such as bare aluminium on a concrete floor.
+ *
+ * Everything is plain arithmetic on pixel arrays so it runs in the browser and in tests. Lens
+ * distortion is not corrected, and lengths are measured in the plane the references lie on. */
 
 export type Photo = { width: number; height: number; data: Uint8ClampedArray | Uint8Array };
 export type Pt = [number, number];
@@ -14,12 +18,8 @@ export type Homography = number[];
 const dist = (a: Pt, b: Pt) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 // ---------------------------------------------------------------------------------------------
-// Reference blocks
+// Reference corners
 
-/** How strongly a pixel looks like the printed magenta: high red and blue, low green. */
-function magenta(d: Photo['data'], i: number) {
-  return Math.min(d[i], d[i + 2]) - d[i + 1];
-}
 /** Total-least-squares line through points: a point on it and its unit direction. */
 function fitLine(points: Pt[]): { p: Pt; d: Pt } {
   let cx = 0,
@@ -158,91 +158,6 @@ export function refineQuad(photo: Photo, quad: Quad, clicked = false): Quad {
   return refineOnce(photo, quad, Math.max(2, Math.min(4, side / 6)), 6);
 }
 
-/** Finds the printed blocks in a photo. Corners are returned clockwise as seen in the photo. */
-export function findBlocks(photo: Photo): Quad[] {
-  const { width: w, height: h, data } = photo,
-    histogram = new Uint32Array(256);
-  for (let i = 0; i < w * h; i++) {
-    const m = magenta(data, i * 4);
-    if (m > 0) histogram[m]++;
-  }
-  let peak = 0;
-  for (let v = 255; v > 0; v--)
-    if (histogram[v] >= 40) {
-      peak = v;
-      break;
-    }
-  const threshold = Math.max(25, peak * 0.4);
-  const seen = new Uint8Array(w * h),
-    stack = new Int32Array(w * h),
-    is = (i: number) => magenta(data, i * 4) > threshold;
-  const quads: Quad[] = [];
-  for (let start = 0; start < w * h; start++) {
-    if (seen[start] || !is(start)) continue;
-    let top = 0,
-      area = 0,
-      sx = 0,
-      sy = 0;
-    const edge: Pt[] = [];
-    stack[top++] = start;
-    seen[start] = 1;
-    while (top) {
-      const i = stack[--top],
-        x = i % w,
-        y = (i - x) / w;
-      area++;
-      sx += x;
-      sy += y;
-      let border = false;
-      for (const [nx, ny] of [
-        [x - 1, y],
-        [x + 1, y],
-        [x, y - 1],
-        [x, y + 1],
-      ]) {
-        if (nx < 0 || ny < 0 || nx >= w || ny >= h) {
-          border = true;
-          continue;
-        }
-        const n = ny * w + nx;
-        if (!is(n)) border = true;
-        else if (!seen[n]) {
-          seen[n] = 1;
-          stack[top++] = n;
-        }
-      }
-      if (border) edge.push([x, y]);
-    }
-    if (area < 120 || edge.length < 16) continue;
-    const centre: Pt = [sx / area, sy / area];
-    const farthest = (from: Pt) =>
-      edge.reduce((best, p) => (dist(p, from) > dist(best, from) ? p : best));
-    const c1 = farthest(centre),
-      c2 = farthest(c1),
-      span = dist(c1, c2);
-    const side = (p: Pt) =>
-      ((c2[0] - c1[0]) * (p[1] - c1[1]) - (c2[1] - c1[1]) * (p[0] - c1[0])) / span;
-    let c3 = edge[0],
-      c4 = edge[0];
-    for (const p of edge) {
-      if (side(p) > side(c3)) c3 = p;
-      if (side(p) < side(c4)) c4 = p;
-    }
-    if (side(c3) < span * 0.15 || side(c4) > -span * 0.15) continue;
-    const corners = [c1, c2, c3, c4].sort(
-      (a, b) =>
-        Math.atan2(a[1] - centre[1], a[0] - centre[0]) -
-        Math.atan2(b[1] - centre[1], b[0] - centre[0]),
-    ) as Quad;
-    const sides = corners.map((c, i) => dist(c, corners[(i + 1) % 4]));
-    if (Math.min(...sides) < 10 || Math.max(...sides) > 3 * Math.min(...sides)) continue;
-    const fill = area / quadArea(corners);
-    if (fill < 0.8 || fill > 1.2) continue;
-    quads.push(refineQuad(photo, corners));
-  }
-  return quads;
-}
-
 // ---------------------------------------------------------------------------------------------
 // Camera tilt and scale
 
@@ -330,8 +245,8 @@ export function calibrate(
   size: number,
   other = size,
 ): Calibration {
-  if (!blocks.length) throw Error('No reference block was found in the photo.');
-  if (!(size > 0 && other > 0)) throw Error('Enter the size of the reference block.');
+  if (!blocks.length) throw Error('No reference was marked in the photo.');
+  if (!(size > 0 && other > 0)) throw Error('Enter the size of the reference.');
   const long = Math.max(size, other),
     short = Math.min(size, other);
   /** Real lengths of a quad's first and second sides. */
@@ -361,7 +276,7 @@ export function calibrate(
         [a0, b0],
         [0, b0],
       ]);
-  if (!first) throw Error('A reference block could not be measured. Retake the photo.');
+  if (!first) throw Error('The reference could not be measured. Mark its corners again.');
   const residuals = (h: number[]) => {
     const r: number[] = [];
     for (const q of quads) {
@@ -414,7 +329,7 @@ export function calibrate(
     px = applyH(full, [cx + 1, cy]),
     py = applyH(full, [cx, cy + 1]);
   if ((px[0] - o[0]) * (py[1] - o[1]) - (px[1] - o[1]) * (py[0] - o[0]) <= 0)
-    throw Error('The reference blocks could not be measured. Retake the photo.');
+    throw Error('The references could not be measured. Mark their corners again.');
   const angle = -Math.atan2(px[1] - o[1], px[0] - o[0]),
     c = Math.cos(angle),
     s = Math.sin(angle);
@@ -434,8 +349,6 @@ export type TopView = {
   width: number;
   height: number;
   data: Uint8ClampedArray;
-  /** 0 outside the photo, 2 near the photo's border (assumed background), 1 elsewhere. */
-  valid: Uint8Array;
   pxPerMm: number;
   /** Plane mm (y down) of the top-left corner of pixel (0, 0). */
   x0: number;
@@ -474,8 +387,6 @@ export function topView(photo: Photo, calibration: Calibration, maxSide = 1600):
     height = Math.max(1, Math.round((y1 - y0) * pxPerMm));
   const inverse = invertH(h),
     data = new Uint8ClampedArray(width * height * 4),
-    valid = new Uint8Array(width * height),
-    band = 0.04 * Math.min(photo.width, photo.height),
     src = photo.data,
     row = photo.width * 4;
   for (let j = 0; j < height; j++)
@@ -495,576 +406,34 @@ export function topView(photo: Photo, calibration: Calibration, maxSide = 1600):
           src[s + row + k] * (1 - fx) * fy +
           src[s + row + 4 + k] * fx * fy;
       data[o + 3] = 255;
-      valid[j * width + i] =
-        sx < band || sy < band || sx > photo.width - band || sy > photo.height - band ? 2 : 1;
     }
-  return { width, height, data, valid, pxPerMm, x0, y0 };
-}
-
-// ---------------------------------------------------------------------------------------------
-// Sheet against background
-
-function distanceToQuad(q: Quad, x: number, y: number) {
-  let inside = true,
-    best = Infinity;
-  for (let i = 0; i < 4; i++) {
-    const a = q[i],
-      b = q[(i + 1) % 4],
-      dx = b[0] - a[0],
-      dy = b[1] - a[1];
-    if (dx * (y - a[1]) - dy * (x - a[0]) < 0) inside = false;
-    const t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy)));
-    best = Math.min(best, Math.hypot(x - a[0] - t * dx, y - a[1] - t * dy));
-  }
-  return inside ? 0 : best;
-}
-/** 5 × 5 median: removes chips and specks without blurring edges. */
-function median5(src: Float32Array, w: number, h: number) {
-  const out = new Float32Array(src.length),
-    win = new Float32Array(25);
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      let n = 0;
-      for (let j = Math.max(0, y - 2); j <= Math.min(h - 1, y + 2); j++)
-        for (let i = Math.max(0, x - 2); i <= Math.min(w - 1, x + 2); i++)
-          win[n++] = src[j * w + i];
-      // Partial selection sort up to the middle.
-      const mid = n >> 1;
-      for (let a = 0; a <= mid; a++) {
-        let m = a;
-        for (let b = a + 1; b < n; b++) if (win[b] < win[m]) m = b;
-        const t = win[a];
-        win[a] = win[m];
-        win[m] = t;
-      }
-      out[y * w + x] = win[mid];
-    }
-  return out;
-}
-function boxBlur(src: Float32Array, w: number, h: number, r: number) {
-  const tmp = new Float32Array(src.length),
-    out = new Float32Array(src.length);
-  for (let y = 0; y < h; y++) {
-    let sum = 0,
-      n = 0;
-    for (let x = -r; x < w; x++) {
-      if (x + r < w) ((sum += src[y * w + x + r]), n++);
-      if (x - r - 1 >= 0) ((sum -= src[y * w + x - r - 1]), n--);
-      if (x >= 0) tmp[y * w + x] = sum / n;
-    }
-  }
-  for (let x = 0; x < w; x++) {
-    let sum = 0,
-      n = 0;
-    for (let y = -r; y < h; y++) {
-      if (y + r < h) ((sum += tmp[(y + r) * w + x]), n++);
-      if (y - r - 1 >= 0) ((sum -= tmp[(y - r - 1) * w + x]), n--);
-      if (y >= 0) out[y * w + x] = sum / n;
-    }
-  }
-  return out;
-}
-/** Adds the squared Sobel gradient of one channel into `into`. */
-function addGradient(src: Float32Array, w: number, h: number, into: Float32Array) {
-  for (let y = 1; y < h - 1; y++)
-    for (let x = 1; x < w - 1; x++) {
-      const p = y * w + x,
-        gx =
-          src[p - w + 1] +
-          2 * src[p + 1] +
-          src[p + w + 1] -
-          src[p - w - 1] -
-          2 * src[p - 1] -
-          src[p + w - 1],
-        gy =
-          src[p + w - 1] +
-          2 * src[p + w] +
-          src[p + w + 1] -
-          src[p - w - 1] -
-          2 * src[p - w] -
-          src[p - w + 1];
-      into[p] += (gx * gx + gy * gy) / 64;
-    }
-}
-/** Grows a 0/1 mask by a square of the given radius. */
-function grow(mask: Uint8Array, w: number, h: number, radius: number) {
-  const pass = (
-    src: Uint8Array,
-    count: number,
-    stride: number,
-    lines: number,
-    lineStride: number,
-  ) => {
-    const out = new Uint8Array(src.length),
-      prefix = new Int32Array(count + 1);
-    for (let l = 0; l < lines; l++) {
-      const base = l * lineStride;
-      for (let i = 0; i < count; i++) prefix[i + 1] = prefix[i] + src[base + i * stride];
-      for (let i = 0; i < count; i++)
-        out[base + i * stride] =
-          prefix[Math.min(count, i + radius + 1)] - prefix[Math.max(0, i - radius)] > 0 ? 1 : 0;
-    }
-    return out;
-  };
-  return pass(pass(mask, w, 1, h, w), h, w, w, 1);
-}
-
-type Surface = {
-  /** How sharply brightness and colour change at each pixel, specks removed. */
-  strength: Float32Array;
-  cb: Float32Array;
-  cr: Float32Array;
-};
-const edgeCache = new WeakMap<TopView, Surface>();
-function surface(view: TopView): Surface {
-  const saved = edgeCache.get(view);
-  if (saved) return saved;
-  const { width: w, height: h, data } = view,
-    count = w * h,
-    luma = new Float32Array(count),
-    cb = new Float32Array(count),
-    cr = new Float32Array(count);
-  for (let i = 0; i < count; i++) {
-    const r = data[i * 4],
-      g = data[i * 4 + 1],
-      b = data[i * 4 + 2];
-    luma[i] = 0.299 * r + 0.587 * g + 0.114 * b;
-    cb[i] = -0.169 * r - 0.331 * g + 0.5 * b;
-    cr[i] = 0.5 * r - 0.419 * g - 0.081 * b;
-  }
-  const squared = new Float32Array(count);
-  addGradient(boxBlur(median5(luma, w, h), w, h, 1), w, h, squared);
-  addGradient(boxBlur(cb, w, h, 2), w, h, squared);
-  addGradient(boxBlur(cr, w, h, 2), w, h, squared);
-  for (let i = 0; i < count; i++) squared[i] = Math.sqrt(squared[i]);
-  const result = { strength: squared, cb, cr };
-  edgeCache.set(view, result);
-  return result;
-}
-/** k-means on 3-value samples, started from spread-out samples. */
-function clusters(samples: number[], k: number): { centre: number[]; share: number }[] {
-  const n = samples.length / 3;
-  if (!n) return [];
-  const at = (i: number) => [samples[i * 3], samples[i * 3 + 1], samples[i * 3 + 2]];
-  const d2 = (a: number[], i: number) =>
-    (a[0] - samples[i * 3]) ** 2 +
-    (a[1] - samples[i * 3 + 1]) ** 2 +
-    (a[2] - samples[i * 3 + 2]) ** 2;
-  const centres = [at(Math.floor(n / 2))];
-  while (centres.length < Math.min(k, n)) {
-    let far = 0,
-      farD = -1;
-    for (let i = 0; i < n; i++) {
-      const d = Math.min(...centres.map((c) => d2(c, i)));
-      if (d > farD) {
-        farD = d;
-        far = i;
-      }
-    }
-    centres.push(at(far));
-  }
-  let counts = centres.map(() => 0);
-  for (let iteration = 0; iteration < 10; iteration++) {
-    const sums = centres.map(() => [0, 0, 0]);
-    counts = centres.map(() => 0);
-    for (let i = 0; i < n; i++) {
-      let best = 0;
-      for (let c = 1; c < centres.length; c++)
-        if (d2(centres[c], i) < d2(centres[best], i)) best = c;
-      counts[best]++;
-      for (let j = 0; j < 3; j++) sums[best][j] += samples[i * 3 + j];
-    }
-    centres.forEach((c, i) => {
-      if (counts[i]) for (let j = 0; j < 3; j++) c[j] = sums[i][j] / counts[i];
-    });
-  }
-  return centres.map((centre, i) => ({ centre, share: counts[i] / n }));
-}
-
-export type SheetMask = {
-  /** 1 where the sheet is. */
-  mask: Uint8Array;
-};
-
-/** Finds the sheet by spreading out from the blocks. The spread stops at long, continuous edge
- * lines, and at surface whose tint differs from the sheet's around the blocks. Brightness is not
- * compared, because glare changes it across a sheet. Areas the spread cannot reach (old cutouts,
- * and patches cut off by a strong reflection or scratch) are left out. `balance` (-1 to 1) makes fainter lines count
- * as edges (negative) or ignores more of them (positive). `paint` holds the user's corrections
- * per pixel: 1 sheet, 2 not sheet; a painted "not sheet" stroke also acts as an edge. */
-export function findSheet(
-  view: TopView,
-  blocks: Quad[],
-  options: { balance?: number; paint?: Uint8Array | null } = {},
-): SheetMask {
-  const { width: w, height: h, valid, pxPerMm, x0, y0 } = view,
-    count = w * h,
-    { strength, cb, cr } = surface(view),
-    paint = options.paint;
-  // The blocks and a little around them are sheet by definition and hold no edges.
-  const near = new Uint8Array(count);
-  for (const q of blocks) {
-    const reach = 22,
-      i0 = Math.max(0, Math.floor((Math.min(...q.map((p) => p[0])) - reach - x0) * pxPerMm)),
-      i1 = Math.min(w - 1, Math.ceil((Math.max(...q.map((p) => p[0])) + reach - x0) * pxPerMm)),
-      j0 = Math.max(0, Math.floor((Math.min(...q.map((p) => p[1])) - reach - y0) * pxPerMm)),
-      j1 = Math.min(h - 1, Math.ceil((Math.max(...q.map((p) => p[1])) + reach - y0) * pxPerMm));
-    for (let j = j0; j <= j1; j++)
-      for (let i = i0; i <= i1; i++) {
-        const d = distanceToQuad(q, x0 + (i + 0.5) / pxPerMm, y0 + (j + 0.5) / pxPerMm);
-        if (d < 7) near[j * w + i] = 1;
-        else if (d >= 9 && d < reach && !near[j * w + i]) near[j * w + i] = 2;
-      }
-  }
-  // The sheet's tint, learned from a band around each block. `unlike` marks surface whose tint is
-  // nearer to something else seen in the photo.
-  const band: number[] = [];
-  for (let p = 0; p < count; p++) {
-    if (near[p] !== 2) continue;
-    near[p] = 0;
-    if (valid[p]) band.push(p);
-  }
-  const unlike = new Uint8Array(count);
-  if (band.length >= 30) {
-    // Grain (speckle) was tried as a third cue and dropped: chips and scratches make a used
-    // sheet as speckled as a concrete floor.
-    const density = new Float32Array(count),
-      tintB = boxBlur(cb, w, h, Math.max(1, Math.round(4 * pxPerMm))),
-      tintR = boxBlur(cr, w, h, Math.max(1, Math.round(4 * pxPerMm))),
-      mean = [0, 0, 0];
-    for (const p of band) {
-      mean[0] += tintB[p] / band.length;
-      mean[1] += tintR[p] / band.length;
-      mean[2] += density[p] / band.length;
-    }
-    const gap = (c: number[], p: number) =>
-      Math.hypot(c[0] - tintB[p], c[1] - tintR[p], c[2] - density[p]);
-    const others: number[] = [],
-      every = Math.max(1, Math.floor(count / 30000));
-    for (let p = 0; p < count; p += every)
-      if (valid[p] && !near[p] && gap(mean, p) > 16) others.push(tintB[p], tintR[p], density[p]);
-    const other = clusters(others, 4)
-      .filter(
-        (c) =>
-          c.share >= 0.04 &&
-          Math.hypot(c.centre[0] - mean[0], c.centre[1] - mean[1], c.centre[2] - mean[2]) > 16,
-      )
-      .map((c) => c.centre);
-    const ratio = 1.5 * Math.pow(2, options.balance || 0);
-    if (other.length)
-      for (let p = 0; p < count; p++) {
-        if (!valid[p] || near[p]) continue;
-        const own = gap(mean, p);
-        if (own <= 8) continue;
-        for (const c of other)
-          if (gap(c, p) * ratio < own) {
-            unlike[p] = 1;
-            break;
-          }
-      }
-  }
-  if (!near.some((v, p) => v && valid[p]))
-    throw Error('Lay each block flat on the sheet and retake the photo.');
-  // Thresholds relative to the photo's own grain: the typical change between neighbouring pixels.
-  const sample: number[] = [],
-    step = Math.max(1, Math.floor(count / 40000));
-  for (let p = 0; p < count; p += step) if (valid[p] && !near[p]) sample.push(strength[p]);
-  sample.sort((a, b) => a - b);
-  const grain = sample[sample.length >> 1] || 1,
-    factor = Math.pow(2, options.balance || 0),
-    strong = Math.max(4, grain * 4) * factor,
-    faint = strong * 0.5;
-  // Hysteresis: faint edge pixels count when they belong to a line that has strong pixels and is
-  // long. Short pieces are surface grain.
-  const edge = new Uint8Array(count),
-    stack = new Int32Array(count),
-    members = new Int32Array(count),
-    minSpan = 12 * pxPerMm;
-  // The photo's own border is not an edge of anything.
-  const outsidePhoto = new Uint8Array(count);
-  for (let p = 0; p < count; p++) outsidePhoto[p] = valid[p] ? 0 : 1;
-  const seen = grow(outsidePhoto, w, h, 3);
-  for (let start = 0; start < count; start++) {
-    if (seen[start] || near[start] || !valid[start] || strength[start] < strong) continue;
-    let top = 0,
-      n = 0,
-      minX = w,
-      maxX = 0,
-      minY = h,
-      maxY = 0;
-    stack[top++] = start;
-    seen[start] = 1;
-    while (top) {
-      const p = stack[--top],
-        x = p % w,
-        y = (p - x) / w;
-      members[n++] = p;
-      if (x < minX) minX = x;
-      if (x > maxX) maxX = x;
-      if (y < minY) minY = y;
-      if (y > maxY) maxY = y;
-      for (let dy = -1; dy <= 1; dy++)
-        for (let dx = -1; dx <= 1; dx++) {
-          const nx = x + dx,
-            ny = y + dy;
-          if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
-          const q = ny * w + nx;
-          if (seen[q] || near[q] || !valid[q] || strength[q] < faint) continue;
-          seen[q] = 1;
-          stack[top++] = q;
-        }
-    }
-    if (Math.max(maxX - minX, maxY - minY) >= minSpan)
-      for (let i = 0; i < n; i++) edge[members[i]] = 1;
-  }
-  // Two versions of the edge lines. The thick one seals gaps up to about 5 mm in a faint edge
-  // while the sheet is being found (sheet strips narrower than that are lost with them). The
-  // thin one is where the outline finally runs. The user's strokes apply to both.
-  const thicken = Math.max(1, Math.round(2.5 * pxPerMm)),
-    thick = grow(edge, w, h, thicken),
-    thin = grow(edge, w, h, 1);
-  for (const barrier of [thick, thin])
-    for (let p = 0; p < count; p++) {
-      if (!valid[p]) barrier[p] = 1;
-      if (near[p] && valid[p]) barrier[p] = 0;
-      if (paint?.[p] === 2) barrier[p] = 1;
-      else if (paint?.[p] === 1 && valid[p]) barrier[p] = 0;
-    }
-  if (paint) for (let p = 0; p < count; p++) if (paint[p] === 1) unlike[p] = 0;
-  const state = new Uint8Array(count), // 1 sheet, 2 other
-    queue = stack;
-  let tail = 0;
-  /** Advances a front one step from queue[from..to) into pixels `into` allows. */
-  const ring = (from: number, to: number, value: number, into: (q: number) => boolean) => {
-    const begin = tail;
-    for (let k = from; k < to; k++) {
-      const p = queue[k],
-        x = p % w;
-      for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w]) {
-        if (q < 0 || q >= count || state[q] || !into(q)) continue;
-        state[q] = value;
-        queue[tail++] = q;
-      }
-    }
-    return [begin, tail];
-  };
-  // 1. Spread from the blocks, stopping at thick lines and at surface unlike the sheet.
-  for (let p = 0; p < count; p++)
-    if (near[p] && valid[p] && paint?.[p] !== 2) {
-      state[p] = 1;
-      queue[tail++] = p;
-    }
-  let [from, to] = [0, tail];
-  while (from < to) [from, to] = ring(from, to, 1, (q) => !thick[q] && !unlike[q]);
-  // 2. Move up to the thin lines: only as far as the thickening reached.
-  [from, to] = [0, tail];
-  for (let step = 0; step < thicken + 2 && from < to; step++)
-    [from, to] = ring(from, to, 1, (q) => !thin[q] && !unlike[q]);
-  // 3. Share each thin line between the sheet and whatever lies on its other side, whichever is
-  // nearer, so the outline runs along its middle. Lines with sheet on both sides (scratches,
-  // reflections) become sheet.
-  let sheetFrom = 0,
-    sheetTo = tail;
-  for (let p = 0; p < count; p++)
-    if (!state[p] && !thin[p]) {
-      state[p] = 2;
-      queue[tail++] = p;
-    }
-  let otherFrom = sheetTo,
-    otherTo = tail;
-  const line = (q: number) => (valid[q] === 1 || valid[q] === 2 ? paint?.[q] !== 2 : false);
-  for (let step = 0; step < 6 && (sheetFrom < sheetTo || otherFrom < otherTo); step++) {
-    [sheetFrom, sheetTo] = ring(sheetFrom, sheetTo, 1, line);
-    [otherFrom, otherTo] = ring(otherFrom, otherTo, 2, line);
-  }
-  const mask = new Uint8Array(count);
-  for (let p = 0; p < count; p++)
-    mask[p] = state[p] === 1 || (paint?.[p] === 1 && valid[p]) ? 1 : 0;
-  // Fill specks under 3 mm² that are enclosed by sheet.
-  const label = new Int32Array(count),
-    filled = members;
-  const flood = (start: number, id: number) => {
-    let top = 0,
-      area = 0;
-    stack[top++] = start;
-    label[start] = id;
-    while (top) {
-      const p = stack[--top],
-        x = p % w;
-      filled[area++] = p;
-      for (const q of [x > 0 ? p - 1 : -1, x < w - 1 ? p + 1 : -1, p - w, p + w])
-        if (q >= 0 && q < count && !label[q] && !mask[q]) ((label[q] = id), (stack[top++] = q));
-    }
-    return area;
-  };
-  for (let i = 0; i < w; i++)
-    for (const p of [i, (h - 1) * w + i]) if (!mask[p] && !label[p]) flood(p, -1);
-  for (let j = 0; j < h; j++)
-    for (const p of [j * w, j * w + w - 1]) if (!mask[p] && !label[p]) flood(p, -1);
-  let next = 1;
-  for (let p = 0; p < count; p++) {
-    if (mask[p] || label[p]) continue;
-    const area = flood(p, next++);
-    if (area < 3 * pxPerMm * pxPerMm) for (let q = 0; q < area; q++) mask[filled[q]] = 1;
-  }
-  return { mask };
+  return { width, height, data, pxPerMm, x0, y0 };
 }
 
 // ---------------------------------------------------------------------------------------------
 // Outline
-
-/** Douglas–Peucker on a closed ring; returns the indices kept, in order. */
-function simplifyRing(ring: Pt[], tolerance: number): number[] {
-  const n = ring.length;
-  if (n <= 4) return ring.map((_, i) => i);
-  let far = 0;
-  for (let i = 1; i < n; i++) if (dist(ring[i], ring[0]) > dist(ring[far], ring[0])) far = i;
-  const keep = new Uint8Array(n);
-  keep[0] = keep[far] = 1;
-  const stack: [number, number][] = [
-    [0, far],
-    [far, n],
-  ];
-  while (stack.length) {
-    const [a, b] = stack.pop()!,
-      pa = ring[a],
-      pb = ring[b % n],
-      dx = pb[0] - pa[0],
-      dy = pb[1] - pa[1],
-      len = Math.hypot(dx, dy);
-    let worst = -1,
-      worstD = tolerance;
-    for (let i = a + 1; i < b; i++) {
-      const d = len
-        ? Math.abs(dx * (ring[i][1] - pa[1]) - dy * (ring[i][0] - pa[0])) / len
-        : dist(ring[i], pa);
-      if (d > worstD) {
-        worstD = d;
-        worst = i;
-      }
-    }
-    if (worst >= 0) {
-      keep[worst] = 1;
-      stack.push([a, worst], [worst, b]);
-    }
-  }
-  return ring.map((_, i) => i).filter((i) => keep[i]);
-}
 
 export type StraightEdge = { a: Pt; b: Pt; length: number };
 export type SheetOutline = {
   /** mm, y up, in the top view's frame. */
   outline: Pt[];
   holes: Pt[][];
-  /** Straight stretches of the outline, longest first. */
+  /** Sides long enough to serve as the bottom or left edge, longest first. */
   edges: StraightEdge[];
 };
 
-/** Traces the mask's outer boundary and its holes along pixel edges, then simplifies them. */
-export function traceOutline(sheet: SheetMask, view: TopView): SheetOutline {
-  const { width: w, height: h, pxPerMm, x0, y0 } = view,
-    m = sheet.mask,
-    vw = w + 1,
-    // Up to two boundary edges leave each pixel corner; material is kept on the right.
-    nextA = new Int32Array(vw * (h + 1)).fill(-1),
-    nextB = new Int32Array(vw * (h + 1)).fill(-1);
-  const add = (from: number, to: number) => {
-    if (nextA[from] < 0) nextA[from] = to;
-    else nextB[from] = to;
-  };
-  for (let y = 0; y < h; y++)
-    for (let x = 0; x < w; x++) {
-      if (!m[y * w + x]) continue;
-      const v = y * vw + x;
-      if (y === 0 || !m[(y - 1) * w + x]) add(v, v + 1);
-      if (x === w - 1 || !m[y * w + x + 1]) add(v + 1, v + 1 + vw);
-      if (y === h - 1 || !m[(y + 1) * w + x]) add(v + 1 + vw, v + vw);
-      if (x === 0 || !m[y * w + x - 1]) add(v + vw, v);
-    }
-  const right = (d: number) => (d === 1 ? vw : d === vw ? -1 : d === -1 ? -vw : 1);
-  const loops: Pt[][] = [];
-  for (let start = 0; start < nextA.length; start++)
-    while (nextA[start] >= 0) {
-      const loop: Pt[] = [];
-      let v = start,
-        direction = 0;
-      for (;;) {
-        let to = nextA[v];
-        if (nextB[v] >= 0 && direction && nextB[v] - v === right(direction)) {
-          to = nextB[v];
-          nextB[v] = -1;
-        } else {
-          nextA[v] = nextB[v];
-          nextB[v] = -1;
-        }
-        if (to - v !== direction) loop.push([v % vw, Math.floor(v / vw)]);
-        direction = to - v;
-        v = to;
-        // Back at the start. Where two loops touch at this corner, carry on only when the
-        // remaining edge is this loop's own continuation.
-        if (v === start && !(nextA[v] >= 0 && nextA[v] - v === right(direction))) break;
-      }
-      loops.push(loop);
-    }
-  const signed = (r: Pt[]) =>
-    r.reduce(
-      (s, p, i) => s + p[0] * r[(i + 1) % r.length][1] - r[(i + 1) % r.length][0] * p[1],
-      0,
-    ) / 2;
-  const mm = (p: Pt): Pt => [x0 + p[0] / pxPerMm, -(y0 + p[1] / pxPerMm)];
-  const outer = loops.filter((l) => signed(l) > 0).sort((a, b) => signed(b) - signed(a))[0];
-  if (!outer) throw Error('The sheet outline could not be traced.');
-  // Just over one pixel: a slanted edge's pixel steps are up to one pixel deep.
-  const tolerance = 1.1,
-    simple = (r: Pt[]) => simplifyRing(r, tolerance).map((i) => mm(r[i]));
-  // Slivers of a few mm² are tracing artefacts.
-  const holes = loops
-    .filter((l) => signed(l) < 0 && -signed(l) >= 3 * pxPerMm * pxPerMm)
-    .map((l) => {
-      const s = simple(l);
-      if (s.length >= 3) return s;
-      const xs = l.map((p) => p[0]),
-        ys = l.map((p) => p[1]);
-      return (
-        [
-          [Math.min(...xs), Math.min(...ys)],
-          [Math.max(...xs), Math.min(...ys)],
-          [Math.max(...xs), Math.max(...ys)],
-          [Math.min(...xs), Math.max(...ys)],
-        ] as Pt[]
-      ).map(mm);
+/** An outline the user drew by clicking its corners (mm, y up, top-view frame). Every side of
+ * the outline at least 25 mm long can serve as the bottom or left edge. */
+export function drawnOutline(outline: Pt[], holes: Pt[][] = []): SheetOutline {
+  if (outline.length < 3) throw Error('Click at least three corners.');
+  const edges = outline
+    .map((a, i) => {
+      const b = outline[(i + 1) % outline.length];
+      return { a, b, length: dist(a, b) };
     })
-    .filter((r) => Math.abs(signed(r)) >= 5);
-  // Straight edges: split the outline coarsely, then fit a line through every traced corner of
-  // each long stretch.
-  const dense = outer.map(mm),
-    coarse = simplifyRing(dense, 1.5),
-    edges: StraightEdge[] = [];
-  for (let k = 0; k < coarse.length; k++) {
-    const from = coarse[k],
-      to = coarse[(k + 1) % coarse.length] + (k + 1 === coarse.length ? dense.length : 0),
-      a = dense[from],
-      b = dense[to % dense.length];
-    if (dist(a, b) < 25) continue;
-    const points: Pt[] = [];
-    for (let i = from; i <= to; i++) {
-      const p = dense[i % dense.length],
-        q = dense[(i + 1) % dense.length];
-      // Pixel steps are uneven along a slanted edge; step mid-points lie closest to the true edge.
-      if (i < to) points.push([(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]);
-    }
-    const trimmed = points.filter((p) => dist(p, a) > 3 && dist(p, b) > 3),
-      line = fitLine(trimmed.length >= 2 ? trimmed : [a, b]),
-      project = (p: Pt): Pt => {
-        const t = (p[0] - line.p[0]) * line.d[0] + (p[1] - line.p[1]) * line.d[1];
-        return [line.p[0] + line.d[0] * t, line.p[1] + line.d[1] * t];
-      },
-      pa = project(a),
-      pb = project(b);
-    edges.push({ a: pa, b: pb, length: dist(pa, pb) });
-  }
-  edges.sort((p, q) => q.length - p.length);
-  return { outline: simple(outer), holes, edges };
+    .filter((e) => e.length >= 25)
+    .sort((p, q) => q.length - p.length);
+  return { outline, holes: holes.filter((h) => h.length >= 3), edges };
 }
 
 export type FramedSheet = {

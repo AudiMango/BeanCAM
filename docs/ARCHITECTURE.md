@@ -57,7 +57,7 @@ Component files are in `app/src/components/`; `lib/` and `workers/` are under
 | Settings UI | `ProfileEditor.tsx`, `ToolLibraryPanel.tsx` | Material list, tools, per-material cutter ticks and cutting values, recipes; tool-library reference |
 | Geometry and layout | `lib/domain.ts`, `shapes.ts`, `layout.ts`, `plate-orientation.ts` | Projected outlines, feature-up orientation, thickness and spacing checks |
 | Nesting | `lib/nesting.ts`, `nesting-pass.ts`, `nest-client.ts`, `workers/nesting.ts` | Timed multi-start search in a browser worker, progress and Stop |
-| Used sheets | `lib/photo-trace.ts`, `lib/used-sheet.ts`, `components/UsedSheetDialog.tsx`, `public/reference-blocks.html` | Photo → outline in mm (blocks, tilt, colour, tracing, origin); blocked-area map used by nesting and the layout check. `stock.usedSheet` holds the outline |
+| Used sheets | `lib/photo-trace.ts`, `lib/used-sheet.ts`, `components/UsedSheetDialog.tsx` | Photo → hand-drawn area in mm (reference corners, scale and tilt, top view, origin); blocked-area map used by nesting and the layout check. `stock.usedSheet` holds the area |
 | STEP reading | `app/scripts/cad-worker.cjs` | `occt-import-js` in a worker thread |
 | Request safety | `lib/host-check.ts`, `request-limit.ts`, `store.ts` (`guard`) | Host allow-list, size- and time-limited body reads, Origin check |
 | Storage | `lib/workspace.ts`, `store.ts`, `profile-store.ts`, `job-progress.ts`, `setup-parts.ts`, `tool-library.ts` | Workspace → database, queue index and job summaries, profiles, template and tool-library parsing |

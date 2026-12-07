@@ -59,26 +59,25 @@ This evidence applies to the add-in as it was then. It does not cover any change
 made since.
 
 **Used sheets from a photo, December 7, 2026.** Automated tests only
-(`tests/used-sheet.test.ts`, `tests/photo-trace.test.ts`), plus one browser run:
+(`tests/used-sheet.test.ts`, `tests/photo-trace.test.ts`), plus browser runs:
 
 - Nesting, the layout check and adding a copy by hand keep parts on a made-up
   L-shaped remnant and clear of its old cutout by the margin plus allowance.
-- Tracing was run on computer-drawn photos of a known sheet seen through a tilted,
-  rotated camera. Sheet size and cutouts came back within 1.5 mm, corners up to
-  about 7 mm round, and the result was never mirrored.
-- One browser run traced such a photo, set the origin and nested two parts on it.
+- Measuring was run on computer-drawn photos of a known sheet seen through a
+  tilted, rotated camera, with reference corners "clicked" a few pixels off. An
+  area drawn on the true corners came back within 1.5 mm, and never mirrored.
+- One browser run used a real photo (bare aluminium on a concrete floor, one
+  sticky note as the reference): the reference was marked, a ten-corner area was
+  drawn and parts were nested inside it. Its dimensions were not checked against
+  the real sheet.
 
 ## Not verified
 
-- **Used sheets have not been run in real Fusion or on a machine, and tracing is
-  not reliable on real photos yet.** One real photo has been tried (December 7,
-  2026): bare aluminium on a grey concrete floor with one sticky note as the
-  reference. The top-down view and the old cutouts came out right, but the sheet
-  leaked onto the floor where its edge was faint and lost areas behind reflections;
-  it needed several hand-drawn edges to correct. A background that contrasts with
-  the sheet has not been tried with a real photo. Check every traced outline
-  against the sheet with a ruler before cutting.
-
+- **Used sheets have not been run in real Fusion or on a machine, and no drawn
+  area has been compared with a ruler measurement of the real sheet.** Accuracy
+  depends on how carefully the corners are clicked, on the reference size typed
+  in, and on tilt when only one small reference is used. Measure one side of the
+  sheet and compare it with the size shown before cutting.
 - **Add-in 0.9.0 has not been run in real Fusion from BeanCAM**, on Windows or
   macOS; neither was 0.8.0. That includes everything new in both: counterbores and
   stepped pockets, the helix entry checks and the small-helix fallback,
@@ -133,13 +132,12 @@ made since.
 - The screw selection and the contour support colours are planning aids, not a
   calculation of holding force.
 - Nesting is heuristic and may not find the tightest layout.
-- A used sheet's outline is only as good as its photo. Fusion still gets a plain
-  rectangle, the toolpath viewer draws a plain rectangle, and the screw check and
-  support colours ignore old cutouts, so a screw beside an old cutout may hold
-  less than shown. Automatic nesting keeps about 3 mm more clearance on a used
-  sheet than the layout check requires.
-- The reference blocks must be magenta to be found automatically; other blocks
-  are added by clicking their corners.
+- A used sheet's area is drawn by hand with straight lines; curved edges must be
+  approximated and BeanCAM does not find the sheet or its cutouts by itself.
+  Fusion still gets a plain rectangle, the toolpath viewer draws a plain
+  rectangle, and the screw check and support colours ignore old cutouts, so a
+  screw beside an old cutout may hold less than shown. Automatic nesting keeps
+  about 3 mm more clearance on a used sheet than the layout check requires.
 - An interrupted job restarts from the beginning (up to three attempts); there is
   no resume part-way.
 - No login. Anyone who can reach the app can use it and, if removal is enabled,
